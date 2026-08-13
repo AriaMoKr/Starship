@@ -23,6 +23,11 @@ void Graphics_PushFrame(Gfx* data) {
 
 extern "C" void Timer_Update();
 
+#if defined(__ANDROID__)
+// src/port/AndroidBootstrap.cpp - first-boot APK asset extraction + ROM discovery.
+extern "C" void Android_Bootstrap(void);
+#endif
+
 // src/port/Engine.cpp - releases OpenXR on quit so no runtime thread outlives the window.
 extern "C" void GameEngine_TerminateVr(void);
 
@@ -52,6 +57,11 @@ int SDL_main(int argc, char **argv) {
 extern "C"
 #endif
 int main(int argc, char *argv[]) {
+#endif
+#if defined(__ANDROID__)
+    // First-boot APK asset extraction + ROM discovery. Runs before anything asks the app directory
+    // for a file, because on a fresh install it is empty.
+    Android_Bootstrap();
 #endif
     // VR enable decision: --vr forces VR on, --novr forces it off, otherwise auto-enable when a
     // headset is connected. Must run before GameEngine::Create() so the constructor can force the

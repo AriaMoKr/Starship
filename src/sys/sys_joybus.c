@@ -76,7 +76,8 @@ void Controller_Init(void) {
 //   right grip            bank right (R; double-squeeze = barrel roll right)
 //   right stick up        boost   (the game's stock boost button)
 //   right stick down      brake
-//   right stick right     answer ROB / radio calls (C-Right; off while right-stick turning is enabled)
+//   right stick right     answer ROB / radio calls (C-Right; only ever answers, so it coexists
+//                         with right-stick turning)
 //   right stick x-axis    steering, when gVRRightStickTurn is on
 //   right stick click     step to the next VR view mode (Third / First / Cockpit / Diorama / Theater)
 //   left stick click      open / close the settings menu (handled in the engine, not here)
@@ -87,6 +88,13 @@ void Controller_Init(void) {
 // motion controllers.
 bool GameEngine_GameInputBlocked(void); // src/port/Engine.cpp - true while the settings menu owns input
 extern s32 CVarGetInteger(const char* name, s32 defaultValue);
+// The physical sources' (pad + keyboard - everything EXCEPT the motion controllers) button state,
+// captured before the VR merge ORs into it: this tick's and last tick's. The press-edge derivation
+// in Controller_UpdateInput runs on the MERGED state, so a VR-side button stuck down (a docked
+// controller resting on its trigger, a chattering binding) holds the merged bit and swallows every
+// fresh press of the same button on the pad - "my A button won't work" while everything else is fine.
+static u16 sPadRawBtns = 0;
+static u16 sPadRawPrev = 0;
 static void Controller_MergeVr(void) {
     static unsigned sPrevVrBtns = 0; // last frame's VR buttons, for right-stick-click edge detection
     unsigned vr = vr_controller_buttons();
@@ -97,7 +105,11 @@ static void Controller_MergeVr(void) {
     s8 vx, vy;
     s32 rsTurn;
 
-    if (!vr_controllers_active()) {
+    sPadRawPrev = sPadRawBtns;
+    sPadRawBtns = sNextController[0].button;
+    // MOTION CTRLS off = play purely on the pad: awake-but-docked motion controllers can't steer,
+    // fire, or drag the menu pointer around from the shelf they're resting on.
+    if (!vr_controllers_active() || !CVarGetInteger("gVRMotionControls", 1)) {
         sPrevVrBtns = vr;
         return;
     }
@@ -143,10 +155,11 @@ static void Controller_MergeVr(void) {
     if (rs[1] < -0.5f) {
         b |= D_CBUTTONS;
     }
-    // Right stick right = C-Right (answer ROB / incoming messages). Requires a clearly sideways
-    // push - the dominant-axis bias keeps diagonal boost/brake flicks from false-triggering it.
-    // Retired while right-stick turning is on: a hard turn must not answer a call (Y still answers).
-    if (!rsTurn && (rs[0] > 0.6f) && (rs[0] > (rs[1] < 0 ? -rs[1] : rs[1]) * 1.2f)) {
+    // Right stick right = C-Right (answer ROB / incoming messages). Requires a clearly sideways,
+    // stick-dominant push so diagonal boost/brake flicks don't false-trigger it. Works with
+    // right-stick turning too: C-Right only ever ANSWERS, so a hard turn outside a call does
+    // nothing, and answering mid-turn is what you wanted anyway (Y also answers, always).
+    if ((rs[0] > 0.55f) && (rs[0] > (rs[1] < 0 ? -rs[1] : rs[1]))) {
         b |= R_CBUTTONS;
     }
 
@@ -220,6 +233,11 @@ void Controller_UpdateInput(void) {
             gControllerHold[i] = sNextController[i];
             gControllerPress[i].button =
                 (gControllerHold[i].button ^ sPrevController[i].button) & gControllerHold[i].button;
+            if (i == 0) {
+                // Re-add the pad's own fresh presses, taken against its pre-merge state, so a stuck
+                // VR-side button can never mask them (see sPadRawBtns above). No-op when the masks agree.
+                gControllerPress[0].button |= (u16) (sPadRawBtns & ~sPadRawPrev);
+            }
             Controller_AddDeadZone(i);
         } else {
             gControllerHold[i].button = gControllerHold[i].stick_x = gControllerHold[i].stick_y =
@@ -257,7 +275,8 @@ void Controller_Rumble(void) {
 
     // Feel it in the hands: the game pulses gControllerRumbleFlags each tick while rumbling, which
     // re-arms a short burst on both motion controllers - the buzz dies on its own when the pulses stop.
-    if (vr_controllers_active() && (gControllerRumbleFlags[0] != 0)) {
+    // Skipped with MOTION CTRLS off, so docked controllers don't buzz on the shelf while a pad plays.
+    if (vr_controllers_active() && CVarGetInteger("gVRMotionControls", 1) && (gControllerRumbleFlags[0] != 0)) {
         vr_controller_rumble(0.7f, 0.08f);
     }
 

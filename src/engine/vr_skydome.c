@@ -129,6 +129,16 @@ Gfx* build_sky_dome_vr(void) {
         zr = 0;
         zg = 0;
         zb = 0; // pure black zenith
+    } else if (gCurrentLevel == LEVEL_SOLAR) {
+        // Solar flies over a sea of lava - the generic blue sky reads completely wrong there. A hot
+        // sky instead: near-black scorched red overhead falling to a molten orange glow at the horizon
+        // (the level's own panorama layers over the lower bands as usual).
+        zr = 46;
+        zg = 8;
+        zb = 4;
+        hr = 232;
+        hg = 116;
+        hb = 40;
     } else {
         // A VIVID sky, only lightly tinted (25%) by the level's fog colour - using the fog colour straight
         // made a flat desaturated grey-blue that read as "in fog". Deep saturated blue at the zenith fading

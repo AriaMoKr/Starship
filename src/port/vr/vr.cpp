@@ -22,6 +22,8 @@ static bool sRequested = false;
 extern "C" void vr_request_enable(void) { sRequested = true; }
 extern "C" bool vr_is_requested(void) { return sRequested; }
 
+#if defined(_WIN32) || defined(__ANDROID__)
+
 #if defined(_WIN32)
 
 #define WIN32_LEAN_AND_MEAN
@@ -34,6 +36,36 @@ extern "C" bool vr_is_requested(void) { return sRequested; }
 #define XR_USE_PLATFORM_WIN32
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+
+// Struct-layout-identical per-platform aliases so the rest of this file stays platform-agnostic:
+// only instance creation and the session graphics binding actually branch.
+typedef XrSwapchainImageOpenGLKHR VrXrSwapchainImage;
+typedef PFN_xrGetOpenGLGraphicsRequirementsKHR VrPfnGfxReq;
+#define VR_XR_TYPE_SWAPCHAIN_IMAGE XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR
+#define VR_GFX_EXTENSION           XR_KHR_OPENGL_ENABLE_EXTENSION_NAME
+
+#else // __ANDROID__ (Quest standalone): GLES3 + EGL, loader initialized through the activity
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <jni.h>
+#include <SDL2/SDL.h> // SDL_AndroidGetJNIEnv / SDL_AndroidGetActivity for the loader init
+#include <android/log.h>
+
+// stdout does not reach logcat on Android - route this file's diagnostics there wholesale.
+#define printf(...) __android_log_print(ANDROID_LOG_INFO, "StarshipVR", __VA_ARGS__)
+
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#define XR_USE_PLATFORM_ANDROID
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+
+typedef XrSwapchainImageOpenGLESKHR VrXrSwapchainImage;
+typedef PFN_xrGetOpenGLESGraphicsRequirementsKHR VrPfnGfxReq;
+#define VR_XR_TYPE_SWAPCHAIN_IMAGE XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR
+#define VR_GFX_EXTENSION           XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME
+
+#endif
 
 // libultraship console-variable bridge (extern "C") - lets the in-game VR options menu drive the
 // tunables below by reading the CVars each frame.
@@ -78,7 +110,7 @@ static XrView                  sViews[2];
 typedef struct {
     XrSwapchain handle;
     uint32_t w, h, imgCount;
-    XrSwapchainImageOpenGLKHR* images;
+    VrXrSwapchainImage* images;
 } VrSwapchain;
 static VrSwapchain sEye[2];
 
@@ -164,6 +196,18 @@ static bool  sPanelAnchorValid = false;
 static float sPanelAnchorPos[3] = { 0, 0, 0 };
 static float sPanelAnchorQy = 0.0f, sPanelAnchorQw = 1.0f;
 
+// App-side recenter: "bring the world to my gaze", available from inside the game (hold the left
+// stick click, or the RECENTER row in the VR menu) - the runtime's own recenter lives in a system
+// dash many players never open, and a LOCAL space that comes up rotated (or flat-out upside down on
+// a bad tracking boot) otherwise stays wrong for the whole session. The correction is a yaw+position
+// remap applied to every located view pose, so the eyes, the HUD plane, and the panel anchor all
+// agree. Captured ABSOLUTE from the raw runtime pose each time (never composed with itself), and
+// dropped entirely when the runtime itself recenters (its new LOCAL space supersedes ours).
+static bool  sRecenterSet = false;
+static bool  sRecenterRequest = false;
+static float sRcQy = 0.0f, sRcQw = 1.0f; // conjugate of the captured head yaw twist
+static float sRcPos[2] = { 0, 0 };       // captured head x/z (height stays real-world)
+
 // Head-locked HUD plane: the in-game 2D HUD (item box, positions, lap, etc.) is repositioned in the eye
 // render onto a view-space quad so it sits at a comfortable distance instead of at your face. Built per
 // eye from the symmetric fov; zero eye-offset -> zero disparity (relaxed, far-feeling), head-locked.
@@ -179,7 +223,7 @@ static float sHudYawOffset   = 0.0f;   // yaw applied to the HUD plane this fram
 static float sHudDistM = 2.90f; // HUD plane distance (meters); pushed back so the wide course-name banner
                                 // (shares this plane) isn't in your face. Live-tunable via gVRHudDist.
 
-static PFN_xrGetOpenGLGraphicsRequirementsKHR pfnGetGLReq = NULL;
+static VrPfnGfxReq pfnGetGLReq = NULL;
 
 extern "C" const float* vr_hud_viewproj(int eye) {
     return (eye >= 0 && eye < 2) ? &sHudVP[eye][0][0] : NULL;
@@ -859,9 +903,46 @@ static int64_t vr_choose_swapchain_format(void) {
     return chosen;
 }
 
+#if defined(__ANDROID__)
+// The loader needs the JavaVM/activity BEFORE any other XR call on Android - one-shot, both
+// handles scavenged from SDL (libultraship runs on SDL2, same as the shipping Quest builds).
+static bool vr_android_init_loader(void) {
+    static bool tried = false, ok = false;
+    if (tried) { return ok; }
+    tried = true;
+    PFN_xrInitializeLoaderKHR pfnInitLoader = NULL;
+    if (XR_FAILED(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR",
+            (PFN_xrVoidFunction*)&pfnInitLoader)) || pfnInitLoader == NULL) {
+        printf("[VR] xrInitializeLoaderKHR not available");
+        return false;
+    }
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    JavaVM* vm = NULL;
+    if (env == NULL || env->GetJavaVM(&vm) != 0 || vm == NULL) {
+        printf("[VR] no JavaVM for loader init");
+        return false;
+    }
+    XrLoaderInitInfoAndroidKHR lii = { XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR };
+    lii.applicationVM = vm;
+    lii.applicationContext = (void*)SDL_AndroidGetActivity();
+    ok = XR_SUCCEEDED(pfnInitLoader((const XrLoaderInitInfoBaseHeaderKHR*)&lii));
+    printf("[VR] loader init: %s", ok ? "OK" : "FAILED");
+    return ok;
+}
+// Boot retry: on standalone the runtime can refuse xrGetSystem in the app's first frames, so a
+// failed boot re-arms itself instead of parking VR off forever.
+static int sBootRetryIn = 0;
+// Quest clock levels and the refresh rate we can actually hold.
+static bool sHasPerfSettings = false; // XR_EXT_performance_settings
+static bool sHasRefreshExt   = false; // XR_FB_display_refresh_rate
+#endif
+
 // Lightweight startup probe: is a VR headset connected right now?
 extern "C" bool vr_headset_present(void) {
-    const char* exts[1] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
+#if defined(__ANDROID__)
+    if (!vr_android_init_loader()) { return false; }
+#endif
+    const char* exts[1] = { VR_GFX_EXTENSION };
     XrInstanceCreateInfo ici = { XR_TYPE_INSTANCE_CREATE_INFO };
     ici.enabledExtensionCount = 1;
     ici.enabledExtensionNames = exts;
@@ -896,17 +977,25 @@ static void vr_boot(void) {
                     if (strcmp(ep[i].extensionName, "XR_META_touch_controller_plus")      == 0) sHasTouchPlus = true;
                     if (strcmp(ep[i].extensionName, "XR_EXT_hp_mixed_reality_controller") == 0) sHasHpMR = true;
                     if (strcmp(ep[i].extensionName, XR_FB_PASSTHROUGH_EXTENSION_NAME)      == 0) sHasPassthrough = true;
+#if defined(__ANDROID__)
+                    if (strcmp(ep[i].extensionName, "XR_EXT_performance_settings")        == 0) sHasPerfSettings = true;
+                    if (strcmp(ep[i].extensionName, "XR_FB_display_refresh_rate")         == 0) sHasRefreshExt = true;
+#endif
                 }
             }
             free(ep);
         }
     }
-    const char* exts[4];
+    const char* exts[6];
     uint32_t nexts = 0;
-    exts[nexts++] = XR_KHR_OPENGL_ENABLE_EXTENSION_NAME;
+    exts[nexts++] = VR_GFX_EXTENSION;
     if (sHasTouchPlus)   exts[nexts++] = "XR_META_touch_controller_plus";
     if (sHasHpMR)        exts[nexts++] = "XR_EXT_hp_mixed_reality_controller";
     if (sHasPassthrough) exts[nexts++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+#if defined(__ANDROID__)
+    if (sHasPerfSettings) exts[nexts++] = "XR_EXT_performance_settings";
+    if (sHasRefreshExt)   exts[nexts++] = "XR_FB_display_refresh_rate";
+#endif
     XrInstanceCreateInfo ici = { XR_TYPE_INSTANCE_CREATE_INFO };
     ici.enabledExtensionCount = nexts;
     ici.enabledExtensionNames = exts;
@@ -922,7 +1011,16 @@ static void vr_boot(void) {
 
     XrSystemGetInfo sgi = { XR_TYPE_SYSTEM_GET_INFO };
     sgi.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-    if (!xrok(xrGetSystem(sInstance, &sgi, &sSystemId), "xrGetSystem")) { vr_shutdown(); return; }
+    if (!xrok(xrGetSystem(sInstance, &sgi, &sSystemId), "xrGetSystem")) {
+        vr_shutdown();
+#if defined(__ANDROID__)
+        // Standalone: the runtime often is not ready this early - retry in ~2s of frames.
+        sBootTried = false;
+        sBootRetryIn = 180;
+        printf("[VR] xrGetSystem refused - will retry");
+#endif
+        return;
+    }
 
     // Enumerate environment blend modes. ALPHA_BLEND lets runtimes that DON'T expose XR_FB_passthrough
     // (e.g. some streaming runtimes like Virtual Desktop) still composite the real room behind our
@@ -942,6 +1040,7 @@ static void vr_boot(void) {
         printf("[VR] MR ALPHA_BLEND fallback: %s\n", sHasAlphaBlend ? "AVAILABLE" : "not available");
     }
 
+#if defined(_WIN32)
     if (!xrok(xrGetInstanceProcAddr(sInstance, "xrGetOpenGLGraphicsRequirementsKHR",
             (PFN_xrVoidFunction*)&pfnGetGLReq), "get xrGetOpenGLGraphicsRequirementsKHR")) { vr_shutdown(); return; }
     XrGraphicsRequirementsOpenGLKHR glReq = { XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR };
@@ -954,6 +1053,34 @@ static void vr_boot(void) {
     XrGraphicsBindingOpenGLWin32KHR gb = { XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR };
     gb.hDC = hdc;
     gb.hGLRC = glrc;
+#else
+    // GLES: same handshake, ES entry point; then bind the session to SDL's already-current EGL
+    // context. SDL never hands out the EGLConfig it picked, so recover it from the context's
+    // config id.
+    if (!xrok(xrGetInstanceProcAddr(sInstance, "xrGetOpenGLESGraphicsRequirementsKHR",
+            (PFN_xrVoidFunction*)&pfnGetGLReq), "get xrGetOpenGLESGraphicsRequirementsKHR")) { vr_shutdown(); return; }
+    XrGraphicsRequirementsOpenGLESKHR glReq = { XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR };
+    if (!xrok(pfnGetGLReq(sInstance, sSystemId, &glReq), "xrGetOpenGLESGraphicsRequirementsKHR")) { vr_shutdown(); return; }
+
+    EGLDisplay eglDpy = eglGetCurrentDisplay();
+    EGLContext eglCtx = eglGetCurrentContext();
+    if (eglDpy == EGL_NO_DISPLAY || eglCtx == EGL_NO_CONTEXT) {
+        printf("[VR] no current EGL context - is the GL backend active?");
+        vr_shutdown();
+        return;
+    }
+    EGLint cfgId = 0;
+    eglQueryContext(eglDpy, eglCtx, EGL_CONFIG_ID, &cfgId);
+    EGLConfig eglCfg = NULL;
+    EGLint numCfg = 0;
+    const EGLint cfgAttribs[] = { EGL_CONFIG_ID, cfgId, EGL_NONE };
+    eglChooseConfig(eglDpy, cfgAttribs, &eglCfg, 1, &numCfg);
+
+    XrGraphicsBindingOpenGLESAndroidKHR gb = { XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR };
+    gb.display = eglDpy;
+    gb.config = eglCfg;
+    gb.context = eglCtx;
+#endif
     XrSessionCreateInfo sci = { XR_TYPE_SESSION_CREATE_INFO };
     sci.next = &gb;
     sci.systemId = sSystemId;
@@ -1014,7 +1141,14 @@ static void vr_boot(void) {
         // twice per eye per interpolation step is heavy, and falling behind the headset frame budget
         // slows the game tick + underruns the audio (crackling). 0.8x trades a little sharpness for the
         // headroom to keep pace; falls back further under GPU-memory pressure.
+#if defined(__ANDROID__)
+        // Quest: 0.9x recommended. Full size is affordable in quiet scenes but Star Fox's
+        // all-range battles are the load that matters, and a missed 13.9 ms deadline shows as
+        // judder. Falls back further only under GPU-memory pressure.
+        static const float scEyeScales[] = { 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f };
+#else
         static const float scEyeScales[] = { 0.8f, 0.7f, 0.6f, 0.5f, 0.4f };
+#endif
         XrResult scRes = XR_ERROR_RUNTIME_FAILURE;
         for (int s = 0; s < (int)(sizeof(scEyeScales) / sizeof(scEyeScales[0])); s++) {
             scci.width  = (uint32_t)(sViewConfigs[e].recommendedImageRectWidth  * scEyeScales[s]);
@@ -1035,12 +1169,27 @@ static void vr_boot(void) {
 
         uint32_t imgN = 0;
         xrEnumerateSwapchainImages(sEye[e].handle, 0, &imgN, NULL);
-        sEye[e].images = (XrSwapchainImageOpenGLKHR*)calloc(imgN, sizeof(XrSwapchainImageOpenGLKHR));
-        for (uint32_t i = 0; i < imgN; i++) sEye[e].images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR;
+        sEye[e].images = (VrXrSwapchainImage*)calloc(imgN, sizeof(VrXrSwapchainImage));
+        for (uint32_t i = 0; i < imgN; i++) sEye[e].images[i].type = VR_XR_TYPE_SWAPCHAIN_IMAGE;
         xrEnumerateSwapchainImages(sEye[e].handle, imgN, &imgN, (XrSwapchainImageBaseHeader*)sEye[e].images);
         sEye[e].imgCount = imgN;
     }
 
+#if defined(__ANDROID__)
+    // GLES always encodes on writes/blits into sRGB targets, but our frames arrive ALREADY
+    // gamma-encoded (the desktop path stores them raw: FRAMEBUFFER_SRGB defaults off in desktop
+    // GL, so the WGL build never re-encodes). Without this the eye blit double-encodes and the
+    // whole image reads washed-out bright. GL_EXT_sRGB_write_control restores desktop semantics.
+    {
+        const char* glexts = (const char*)glGetString(GL_EXTENSIONS);
+        if (glexts && strstr(glexts, "GL_EXT_sRGB_write_control")) {
+            glDisable(0x8DB9 /* GL_FRAMEBUFFER_SRGB_EXT */);
+            printf("[VR] sRGB write control: encode disabled (desktop semantics)");
+        } else {
+            printf("[VR] WARNING: no GL_EXT_sRGB_write_control - image will read bright");
+        }
+    }
+#endif
     glGenFramebuffers(1, &sEyeFbo);
     glGenFramebuffers(1, &sBlitReadFbo);
     glGenRenderbuffers(1, &sEyeDepthRB);
@@ -1063,8 +1212,8 @@ static void vr_boot(void) {
     if (xrok(xrCreateSwapchain(sSession, &oci, &sHud.handle), "xrCreateSwapchain(hud)")) {
         uint32_t hn = 0;
         xrEnumerateSwapchainImages(sHud.handle, 0, &hn, NULL);
-        sHud.images = (XrSwapchainImageOpenGLKHR*)calloc(hn, sizeof(XrSwapchainImageOpenGLKHR));
-        for (uint32_t i = 0; i < hn; i++) sHud.images[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR;
+        sHud.images = (VrXrSwapchainImage*)calloc(hn, sizeof(VrXrSwapchainImage));
+        for (uint32_t i = 0; i < hn; i++) sHud.images[i].type = VR_XR_TYPE_SWAPCHAIN_IMAGE;
         xrEnumerateSwapchainImages(sHud.handle, hn, &hn, (XrSwapchainImageBaseHeader*)sHud.images);
         sHud.imgCount = hn;
         glGenFramebuffers(1, &sOverlayFbo);
@@ -1093,6 +1242,33 @@ static void vr_poll_events(void) {
                 if (xrok(xrBeginSession(sSession, &sbi), "xrBeginSession")) {
                     sRunning = true;
                     printf("[VR] session running.\n");
+#if defined(__ANDROID__)
+                    // Standalone: ask for sustained-high CPU+GPU clocks - the default balanced
+                    // levels throttle a full per-eye double render into slow motion.
+                    if (sHasPerfSettings) {
+                        PFN_xrPerfSettingsSetPerformanceLevelEXT pfnPerf = NULL;
+                        if (XR_SUCCEEDED(xrGetInstanceProcAddr(sInstance, "xrPerfSettingsSetPerformanceLevelEXT",
+                                (PFN_xrVoidFunction*)&pfnPerf)) && pfnPerf) {
+                            pfnPerf(sSession, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+                            pfnPerf(sSession, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+                            printf("[VR] perf levels: SUSTAINED_HIGH cpu+gpu");
+                        }
+                    }
+                    // Pin 72 Hz. The per-eye chain (xrWaitFrame plus two full scene walks and
+                    // blits) has more serial latency than 90 Hz's 11.1 ms budget, and a runtime
+                    // that cannot hold the rate phase-locks to a submultiple instead. 72 is the
+                    // honest ceiling until the render is restructured; raise it only after a
+                    // measured run holds 90.
+                    if (sHasRefreshExt) {
+                        PFN_xrRequestDisplayRefreshRateFB pfnReqHz = NULL;
+                        if (XR_SUCCEEDED(xrGetInstanceProcAddr(sInstance, "xrRequestDisplayRefreshRateFB",
+                                (PFN_xrVoidFunction*)&pfnReqHz)) && pfnReqHz) {
+                            if (XR_SUCCEEDED(pfnReqHz(sSession, 72.0f))) {
+                                printf("[VR] display refresh pinned to 72 Hz");
+                            }
+                        }
+                    }
+#endif
                 }
             } else if (e->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(sSession);
@@ -1109,6 +1285,11 @@ static void vr_poll_events(void) {
             sPanelAnchorValid = false;
             sHeadRestSet = false;
             sHeadWarmup = 0;
+            // The runtime's new LOCAL space replaces any app-side correction (ours was captured in
+            // the old space and would double-rotate the fresh one).
+            sRecenterSet = false;
+            sRcQy = 0.0f;
+            sRcQw = 1.0f;
             printf("[VR] reference space recentered; anchors reset.\n");
         }
         ev.type = XR_TYPE_EVENT_DATA_BUFFER;
@@ -1186,9 +1367,21 @@ extern "C" void  vr_reset_defaults(void) {
     printf("[VR] reset to defaults.\n");
 }
 
+// Ask for an in-game recenter; it lands on the next located frame (see vr_begin_frame).
+extern "C" void vr_recenter(void) {
+    sRecenterRequest = true;
+}
+
 extern "C" void vr_begin_frame(void) {
     if (!sRequested) return;
-    if (!sBootTried) { sBootTried = true; vr_boot(); }
+    if (!sBootTried) {
+#if defined(__ANDROID__)
+        if (sBootRetryIn > 0) { sBootRetryIn--; } else { sBootTried = true; vr_boot(); }
+#else
+        sBootTried = true;
+        vr_boot();
+#endif
+    }
     if (sSession == XR_NULL_HANDLE) return;
 
     vr_poll_events();
@@ -1297,6 +1490,47 @@ extern "C" void vr_begin_frame(void) {
             sViewsValid = true;
             sPoseTracked = (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0
                         && (vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)    != 0;
+            // In-game recenter: capture from the RAW runtime pose (before any correction), so the
+            // stored remap is absolute and repeated recenters can't compound. Yaw twist = the
+            // normalized (y, w) of the head quaternion, the same extraction the panel anchor uses.
+            if (sRecenterRequest) {
+                sRecenterRequest = false;
+                float ty = sViews[0].pose.orientation.y, tw = sViews[0].pose.orientation.w;
+                float tn = sqrtf(ty * ty + tw * tw);
+                if (tn > 1e-6f) {
+                    sRcQy = -ty / tn; // conjugate: undo the captured yaw
+                    sRcQw = tw / tn;
+                    sRcPos[0] = 0.5f * (sViews[0].pose.position.x + sViews[1].pose.position.x);
+                    sRcPos[1] = 0.5f * (sViews[0].pose.position.z + sViews[1].pose.position.z);
+                    sRecenterSet = true;
+                    sPanelAnchorValid = false; // panel re-parks in front of the new forward
+                    sHeadRestSet = false;      // 6DoF rest re-captures against the new origin
+                    sHeadWarmup = 0;
+                    vr_controller_rumble(0.5f, 0.1f); // the confirmation tick in the hands
+                    printf("[VR] in-game recenter: view yaw + position re-zeroed.\n");
+                }
+            }
+            // Apply the active correction to both view poses; everything downstream (eye matrices,
+            // HUD plane, panel anchor) reads sViews, so one remap keeps them all consistent.
+            if (sRecenterSet) {
+                const float c = 1.0f - 2.0f * sRcQy * sRcQy; // rotation-about-Y terms for quat (0,qy,0,qw)
+                const float s = 2.0f * sRcQy * sRcQw;
+                for (int i = 0; i < 2; i++) {
+                    XrPosef* p = &sViews[i].pose;
+                    // position: translate to the captured origin (x/z only - keep real height), then yaw
+                    float px = p->position.x - sRcPos[0];
+                    float pz = p->position.z - sRcPos[1];
+                    p->position.x = c * px + s * pz;
+                    p->position.z = -s * px + c * pz;
+                    // orientation: q' = qc * q, with qc = (0, sRcQy, 0, sRcQw)
+                    float qx = p->orientation.x, qy = p->orientation.y, qz = p->orientation.z,
+                          qw = p->orientation.w;
+                    p->orientation.x = sRcQw * qx + sRcQy * qz;
+                    p->orientation.y = sRcQw * qy + sRcQy * qw;
+                    p->orientation.z = sRcQw * qz - sRcQy * qx;
+                    p->orientation.w = sRcQw * qw - sRcQy * qy;
+                }
+            }
             vr_build_eye_matrix(0);
             vr_build_eye_matrix(1);
         }
@@ -1736,7 +1970,7 @@ extern "C" void vr_shutdown(void) {
     sViewCount = 0;
 }
 
-#else // !_WIN32 - VR is Windows/WGL-only for now; stub out elsewhere.
+#else // no XR platform here (macOS, Linux, consoles) - stub the surface out.
 
 extern "C" bool vr_is_active(void) { return false; }
 extern "C" int  vr_display_refresh_hz(void) { return 0; }
@@ -1787,6 +2021,7 @@ extern "C" float vr_fp_forward_game_units(void) { return 0.0f; }
 extern "C" const float* vr_hud_viewproj(int e) { (void)e; return 0; }
 extern "C" const float* vr_full2d_viewproj(int e) { (void)e; return 0; }
 extern "C" void  vr_reset_defaults(void) {}
+extern "C" void  vr_recenter(void) {}
 extern "C" float vr_head_yaw_rad(void) { return 0; }
 extern "C" float vr_head_pitch_rad(void) { return 0; }
 extern "C" bool  vr_controllers_active(void) { return false; }

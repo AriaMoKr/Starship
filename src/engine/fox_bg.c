@@ -534,6 +534,10 @@ void Background_DrawBackdrop(void) {
 
     switch (levelType) {
         case LEVELTYPE_PLANET:
+            // NOTE: do NOT draw the panorama with fog disabled to fix its VR darkness - the fog is
+            // also what fades out the panorama's side/rear segments, and killing it exposes them as
+            // huge pale floating panels. Any brightness fix has to keep the fade (needs an in-headset
+            // tuning pass).
             RCP_SetupDL(&gMasterDisp, SETUPDL_17);
             switch (levelId) {
                 case LEVEL_FORTUNA:

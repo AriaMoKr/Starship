@@ -30,9 +30,13 @@ The VR controllers work as the first pad, in gameplay and in every menu:
 - left grip: bank left - double-squeeze for a barrel roll left (Z)
 - right grip: bank right - double-squeeze for a barrel roll right (R)
 - right stick forward: boost; right stick back: brake
-- right stick right (a clear sideways flick): answer ROB and incoming radio calls (C-Right)
+- right stick right (a clear sideways flick): answer ROB and incoming radio calls (C-Right); works
+  whether or not right-stick turning is on
 - right stick click: step to the next view mode
 - left stick click: open / close the settings menu (it shows on a panel in the headset)
+- recenter: use your headset's own recenter (long-press the system button on Quest, or the SteamVR
+  dash) - the game follows it and re-parks the menu in front of you. There's also a RECENTER row in
+  the VR options menu for runtimes where the system recenter is buried.
 - menu button: pause (Start)
 - Y: answer ROB and incoming radio calls (C-Right)
 - X: pause - for controllers whose menu button belongs to the system (PSVR2)
@@ -46,7 +50,9 @@ Rumble from the game reaches both controllers.
 ## View modes
 
 Third Person (the chase cam in stereo, default), First Person (riding at the pilot's seat), Cockpit
-(the game's own in-cockpit camera, with dash comm screen, adjustable seat and optional glass), Diorama
+(the game's own in-cockpit camera, with dash comm screen, adjustable seat, optional glass, and a
+COCKPIT ROLL toggle - turn it off to keep the horizon level while banking; it also works in
+all-range battles now, where it keeps you inside the ship instead of kicking to the chase cam), Diorama
 (the level shrunk to a tabletop - a great fit for all-range arenas), and Theater (flat screen floating
 in front of you, max comfort). Mixed Reality passthrough (Quest) puts the Diorama tabletop in your
 real room.

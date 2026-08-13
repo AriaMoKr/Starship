@@ -14,6 +14,7 @@
 #include "port/notification/notification.h"
 #include "utils/StringHelper.h"
 #include "properties.h" // VR_PORT_VERSION_STR - the release version shown at the top of the VR menu
+#include "port/vr/vr.h" // vr_recenter - the Recenter View button below
 
 #ifdef __SWITCH__
 #include <port/switch/SwitchImpl.h>
@@ -772,6 +773,23 @@ void DrawEnhancementsMenu() {
                 .tooltip = "In First Person, roll the whole view with the ship - so barrel rolls spin you and "
                            "flying upside down puts you upside down. Turn off to keep the horizon level "
                            "(more comfortable). Cockpit always rolls with the ship; Third Person stays level.",
+                .defaultValue = true,
+            });
+            if (ImGui::Button("Recenter View")) {
+                // Re-zero the view yaw/position where the player is looking and re-park the panel.
+                // Same action as holding the left stick click or the RECENTER row in the VR menu.
+                vr_recenter();
+            }
+            UIWidgets::CVarCheckbox("Motion Controllers", "gVRMotionControls", {
+                .tooltip = "Read the VR motion controllers as flight input. Turn OFF to play purely on a "
+                           "gamepad: controllers resting in their dock can't press phantom buttons, drift "
+                           "the menu pointer, or swallow the pad's fire button.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarCheckbox("Cockpit Roll", "gVRCockpitRoll", {
+                .tooltip = "In Cockpit view, roll the view with the ship's bank (the stock cockpit camera). "
+                           "Turn OFF to keep the horizon level while banking - much easier steering, and "
+                           "warp-zone gates become flyable. Loops/somersaults still pitch through either way.",
                 .defaultValue = true,
             });
             UIWidgets::CVarCheckbox("Right Stick Turning", "gVRRightStickTurn", {

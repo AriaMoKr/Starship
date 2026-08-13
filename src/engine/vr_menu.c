@@ -26,6 +26,10 @@ extern void CVarSetInteger(const char* name, s32 value);
 // The N64 pads (sys_joybus.c). Player 1 drives the menu.
 extern OSContPad gControllerHold[4];
 extern OSContPad gControllerPress[4];
+// Leave the level the way the end of a mission does (fox_play.c): 0 = to the map, 1 = to the title.
+// Declared up here because the row handler below calls it - a call ahead of the declaration would
+// implicitly type it as returning int and then clash with the real prototype.
+extern void VrGame_ExitLevel(s32 toTitle);
 
 // Row kinds for the data-driven menu table.
 enum { RT_MODE, RT_FLOATV, RT_TOGGLE, RT_ACTION, RT_FOG };
@@ -49,9 +53,11 @@ static const VrMenuRow kRows[] = {
     { "FLIP CAM",      "gVRFlipCam",              RT_TOGGLE, 0, 0, 0, 1 },
     { "LOOP CAM",      "gVRLoopCam",              RT_TOGGLE, 0, 0, 0, 1 },
     { "RS TURN",       "gVRRightStickTurn",       RT_TOGGLE, 0, 0, 0, 0 },
+    { "MOTION CTRLS",  "gVRMotionControls",       RT_TOGGLE, 0, 0, 0, 1 },
     { "COCKPIT FWD",   "gVRCockpitFwd",           RT_FLOATV, -5.0f, 20.0f, 0.25f, 0.0f },
     { "COCKPIT HT",    "gVRCockpitHeight",        RT_FLOATV, -2.0f, 5.0f, 0.05f, -0.15f },
     { "COCKPIT GLASS", "gVRCockpitGlass",         RT_TOGGLE, 0, 0, 0, 1 },
+    { "COCKPIT ROLL",  "gVRCockpitRoll",          RT_TOGGLE, 0, 0, 0, 1 },
     { "COMM SCREEN",   "gVRCockpitComm",          RT_TOGGLE, 0, 0, 0, 1 },
     { "VR CUTSCENES",  "gVRCutscenes",            RT_TOGGLE, 0, 0, 0, 0 },
     { "DIORAMA DIST",  "gVRDioramaDist",          RT_FLOATV, 0.1f, 3.0f, 0.01f, 0.25f },
@@ -63,6 +69,7 @@ static const VrMenuRow kRows[] = {
     { "HIDE HUD",      "gVRHideHud",              RT_TOGGLE, 0, 0, 0, 0 },
     { "SKY DOME",      "gVRSkyDome",              RT_TOGGLE, 0, 0, 0, 1 },
     { "BACKDROP",      "gVRLevelBackdrop",        RT_TOGGLE, 0, 0, 0, 1 },
+    { "FLAT SKYBOX",   "gVRFlatSkybox",           RT_TOGGLE, 0, 0, 0, 0 },
     { "SKY BRIGHT",    "gVRSkyBright",            RT_FLOATV, 0.2f, 2.0f, 0.05f, 1.0f },
     { "CLOUD ALPHA",   "gVRCloudAlpha",           RT_FLOATV, 0.0f, 3.0f, 0.1f, 1.0f },
     { "CLOUD COVER",   "gVRCloudCover",           RT_FLOATV, 0.0f, 1.0f, 0.05f, 1.0f },
@@ -74,7 +81,10 @@ static const VrMenuRow kRows[] = {
     { "RESOLUTION",    "gInternalResolution",     RT_FLOATV, 0.5f, 4.0f, 0.1f, 1.0f },
     { "COCKPIT FLOOR", "gVRCockpitFloor",         RT_TOGGLE, 0, 0, 0, 1 },
     { "FLOOR HEIGHT",  "gVRCockpitFloorY",        RT_FLOATV, -50.0f, 20.0f, 1.0f, -6.0f },
+    { "RECENTER",      NULL,                      RT_ACTION, 0, 0, 0, 0 },
     { "DEFAULTS",      NULL,                      RT_ACTION, 0, 0, 0, 0 },
+    { "TO MAP",        NULL,                      RT_ACTION, 0, 0, 0, 0 },
+    { "TO TITLE",      NULL,                      RT_ACTION, 0, 0, 0, 0 },
     { "RESUME",        NULL,                      RT_ACTION, 0, 0, 0, 0 },
 };
 #define ROW_COUNT ((s32) (sizeof(kRows) / sizeof(kRows[0])))
@@ -142,6 +152,14 @@ static void row_change(s32 row, s32 dir, s32 activate) {
             if (activate) {
                 if (strcmp(r->label, "RESUME") == 0) {
                     sOpen = 0;
+                } else if (strcmp(r->label, "RECENTER") == 0) {
+                    vr_recenter(); // re-zero the view + re-park this panel where you're looking
+                } else if (strcmp(r->label, "TO MAP") == 0) {
+                    sOpen = 0;
+                    VrGame_ExitLevel(0); // fade out and hand back to the Lylat map / level select
+                } else if (strcmp(r->label, "TO TITLE") == 0) {
+                    sOpen = 0;
+                    VrGame_ExitLevel(1); // ... or all the way back to the main menu
                 } else {
                     reset_defaults();
                 }
@@ -216,6 +234,23 @@ static u16 sPrevPadBtns = 0;   // last frame's RAW gamepad hold mask - our own e
 static s32 sSwallowTick = 0;   // 1 = the menu closed last tick; swallow one more pad tick, because the
                                // zeroed hold state makes sys_joybus re-report every still-held button as
                                // a fresh press (R would toggle the pause screen's reticles on close).
+static u16 sPrevSdlBtns = 0;   // last frame's SDL-direct pad state (bit 0 = right trigger, bit 1 = the
+                               // east face button) - see GameEngine_SdlPadMenuButtons in Engine.cpp.
+
+// SDL-direct gamepad controls (Engine.cpp): players reach for the right trigger to open this menu -
+// same as the motion controllers - and the east face button (Xbox B / PS Circle) to back out.
+extern void GameEngine_SdlPadMenuButtons(s32* rtHeld, s32* eastHeld);
+
+// Sample + edge-detect the SDL-direct pad buttons (returns freshly-pressed bits, updates sPrevSdlBtns).
+static u16 sdl_menu_edges(void) {
+    s32 rtH = 0, eastH = 0;
+    u16 now, edge;
+    GameEngine_SdlPadMenuButtons(&rtH, &eastH);
+    now = (rtH ? 1 : 0) | (eastH ? 2 : 0);
+    edge = now & (u16) ~sPrevSdlBtns;
+    sPrevSdlBtns = now;
+    return edge;
+}
 
 // The native VR menu reads its own inputs (not the pause screen's), so the trigger meaning is unambiguous
 // and the pause UI never competes for the same buttons. With motion controllers: opened while paused with
@@ -233,16 +268,20 @@ void VrMenu_Update(void) {
         sOpen = 0;
         sPrevBtns = 0;
         sPrevPadBtns = 0;
+        sPrevSdlBtns = 0;
         sSwallowTick = 0;
         return;
     }
-    vrPads = vr_controllers_active();
+    // With MOTION CTRLS off the menu listens to the merged pad instead, so the toggle can always be
+    // flipped back from whichever device is actually in hand.
+    vrPads = vr_controllers_active() && CVarGetInteger("gVRMotionControls", 1);
     // Only reachable while paused -> never competes with live flight input, and auto-closes on unpause.
     // Tracking the raw hold mask here means pausing with a button already down can't edge-fire the menu.
     if (gPlayState != PLAY_PAUSE) {
         sOpen = 0;
         sPrevBtns = vrPads ? vr_controller_buttons() : 0;
         sPrevPadBtns = gControllerHold[0].button;
+        (void) sdl_menu_edges(); // keep the SDL edge base fresh, so pausing with RT down can't edge-fire
         sSwallowTick = 0;
         return;
     }
@@ -262,11 +301,12 @@ void VrMenu_Update(void) {
         // holds fold into the stick axes and share the same repeat throttle.
         u16 hold = gControllerHold[0].button;
         u16 padEdge = hold & ~sPrevPadBtns;
+        u16 sdlEdge = sdl_menu_edges(); // right trigger opens/closes, east face button closes
         sPrevPadBtns = hold;
         sPrevBtns = 0;
-        openMenu = (padEdge & R_TRIG) != 0;
+        openMenu = ((padEdge & R_TRIG) != 0) || ((sdlEdge & 1) != 0);
         activate = (padEdge & A_BUTTON) != 0;
-        close = (padEdge & (R_TRIG | B_BUTTON)) != 0;
+        close = ((padEdge & (R_TRIG | B_BUTTON)) != 0) || (sdlEdge != 0);
         ls[0] = gControllerHold[0].stick_x / 80.0f; // N64 stick range ~ +-80, +y up
         ls[1] = gControllerHold[0].stick_y / 80.0f;
         if (hold & L_JPAD) {
@@ -360,8 +400,9 @@ void VrMenu_Draw(void) {
             Graphics_FillRectangle(&gMasterDisp, 58, 221, 262, 236, 8, 10, 26, 150);
             RCP_SetupDL(&gMasterDisp, SETUPDL_83_POINT);
             gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, 255);
-            Graphics_DisplayLargeText(64, 225, 0.5f, 0.5f,
-                                      vr_controllers_active() ? "R TRIGGER - VR OPTIONS" : "R BUTTON - VR OPTIONS");
+            // Same gesture on both kinds of controller now: the right trigger opens it (gamepads can
+            // also use the R shoulder button, the older binding).
+            Graphics_DisplayLargeText(64, 225, 0.5f, 0.5f, "R TRIGGER - VR OPTIONS");
         }
         return;
     }

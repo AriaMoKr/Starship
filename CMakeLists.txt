@@ -113,8 +113,9 @@ add_compile_definitions(
     GBI_FLOATS=1
 )
 
-# Find necessary libraries
-if (UNIX AND NOT APPLE)
+# Find necessary libraries. Android is UNIX but has no desktop GL: the GLES3/EGL libraries
+# come from the NDK sysroot in the OpenXR block below.
+if (UNIX AND NOT APPLE AND NOT USE_OPENGLES)
 find_package(OpenGL REQUIRED)
 endif()
 
@@ -183,6 +184,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
         MACOSX_BUNDLE_INFO_PLIST ${IOS_DIR}/plist.in
         RESOURCE "${IMAGE_FILES};${STORYBOARD_FILE};${ICON_FILES}"
     )
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # SDL's Java side loads the game as libmain.so (System.loadLibrary("main") in SDLActivity),
+    # so the game builds as a shared library named main instead of an executable.
+    add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME main)
 else()
     add_executable(${PROJECT_NAME} ${ALL_FILES})
 endif()
@@ -283,6 +289,23 @@ if (WIN32)
     find_package(GLEW REQUIRED)
     target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader GLEW::GLEW opengl32)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1 GLEW_STATIC)
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # Quest standalone: the Khronos OpenXR loader vendored under src/port/vr/openxr-android,
+    # the same .so the shipping Quest APKs carry. vr.cpp binds via EGL/GLES3
+    # (XR_KHR_opengl_es_enable); the loader ships in the APK beside libmain.so.
+    add_library(openxr_loader SHARED IMPORTED)
+    set_target_properties(openxr_loader PROPERTIES IMPORTED_LOCATION
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/port/vr/openxr-android/arm64-v8a/libopenxr_loader.so)
+    target_include_directories(${PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/port/vr/openxr-android/include)
+    # GLES3 + EGL from the NDK sysroot (libultraship's GLES backend targets ES 3.0).
+    find_library(GLES3_LIBRARY GLESv3 REQUIRED)
+    find_library(EGL_LIBRARY EGL REQUIRED)
+    find_library(ANDROID_LOG_LIBRARY log REQUIRED)
+    find_library(ANDROID_PLATFORM_LIBRARY android REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE openxr_loader
+        ${GLES3_LIBRARY} ${EGL_LIBRARY} ${ANDROID_LOG_LIBRARY} ${ANDROID_PLATFORM_LIBRARY})
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
@@ -365,6 +388,42 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
     )
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${DEVKITPRO}/portlibs/wiiu/include/
+    )
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # No system Ogg/Vorbis in the NDK - build both from source, same versions vcpkg carries.
+    # OVERRIDE_FIND_PACKAGE lets vorbis' own find_package(Ogg) resolve to the fetched ogg.
+    include(FetchContent)
+    set(BUILD_TESTING OFF)
+    set(INSTALL_DOCS OFF)
+    set(INSTALL_PKG_CONFIG_MODULE OFF)
+    # ogg/vorbis 1.3.x declare ancient cmake_minimum_required versions CMake 4 refuses outright.
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    FetchContent_Declare(
+        Ogg
+        GIT_REPOSITORY https://github.com/xiph/ogg.git
+        GIT_TAG v1.3.5
+        OVERRIDE_FIND_PACKAGE
+    )
+    FetchContent_MakeAvailable(Ogg)
+    FetchContent_Declare(
+        Vorbis
+        GIT_REPOSITORY https://github.com/xiph/vorbis.git
+        GIT_TAG v1.3.7
+        OVERRIDE_FIND_PACKAGE
+    )
+    FetchContent_MakeAvailable(Vorbis)
+    # vorbis' in-tree build exports plain targets only; the namespaced ones exist just in its
+    # installed config, so alias them here to match what the link lines below expect.
+    foreach(vorbis_tgt vorbis vorbisenc vorbisfile)
+      if (TARGET ${vorbis_tgt} AND NOT TARGET Vorbis::${vorbis_tgt})
+        add_library(Vorbis::${vorbis_tgt} ALIAS ${vorbis_tgt})
+      endif()
+    endforeach()
+    set(ADDITIONAL_LIBRARY_DEPENDENCIES
+        "Ogg::ogg"
+        "Vorbis::vorbis"
+        "Vorbis::vorbisenc"
+        "Vorbis::vorbisfile"
     )
 else()
     find_package(Ogg REQUIRED)
@@ -576,7 +635,9 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
   else()
       if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
         set(CPU_OPTION -msse2 -mfpmath=sse)
-      elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+      elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+        # -mcpu=native asks the compiler about the machine it is running on, which is the wrong
+        # answer in a cross build. The NDK toolchain already targets armv8-a for arm64-v8a.
         set(CPU_OPTION -mcpu=native)
       endif()
 
@@ -608,6 +669,12 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
   endif()
 endif()
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # The NDK turns format-security into a hard error by default. A generic -Wno-error does not
+    # undo a per-warning -Werror=, so it has to be named: ImGui::Text(label) trips it everywhere.
+    target_compile_options(${PROJECT_NAME} PRIVATE -Wno-error=format-security)
+endif()
+
 add_custom_command(
 	TARGET ${PROJECT_NAME} POST_BUILD
 	COMMENT "Copying asset yamls..."
@@ -615,7 +682,10 @@ add_custom_command(
 	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/" "$<TARGET_FILE_DIR:Starship>/assets/"
 )
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+# Android: no host-tool builds inside the cross build - sf64.o2r and starship.o2r come from
+# the desktop build and ship in the APK assets, so TorchExternal and the extract targets are
+# skipped. Torch itself still links into the game for on-device o2r generation.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
 include(ExternalProject)
 ExternalProject_Add(TorchExternal
 	PREFIX TorchExternal

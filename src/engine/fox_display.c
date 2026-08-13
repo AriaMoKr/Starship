@@ -2051,10 +2051,22 @@ void Display_Update(void) {
         bigJump = true;
     }
 
+    // VR: the Andross fight + escape sequence (backdrop phases 2..7) teleports its set pieces and
+    // tunnel segments between ticks, and frame interpolation lerps those jumps into giant polygons
+    // smearing across the view (the level's port code is still tagged WIP). Render the sequence
+    // uninterpolated in VR - a lower animation rate reads far better in a headset than geometry
+    // sweeping through the cockpit. Flat play is untouched.
+    bool vrAndrossSkip = vr_is_active() && (gCurrentLevel == LEVEL_VENOM_ANDROSS) && (gDrawBackdrop >= 2);
+    if (vrAndrossSkip) {
+        bigJump = true;
+    }
+
     if (bigJump) {
         // @port Skip interpolation
         FrameInterpolation_ShouldInterpolateFrame(false);
-        printf("CAMERA 1 SKIPED: %d\n", camSkipTimes++);
+        if (!vrAndrossSkip) { // the VR Andross skip is deliberate and per-frame - don't spam the log
+            printf("CAMERA 1 SKIPED: %d\n", camSkipTimes++);
+        }
         gCamera1Skipped = true;
     } else {
         FrameInterpolation_RecordOpenChild("GamePlayCam", camPlayer->num);
@@ -2112,6 +2124,12 @@ void Display_Update(void) {
     if (vrFpFlying && (CVarGetInteger("gVRFlipCam", 1) != 0)) {
         camRollDeg = -(camPlayer->bankAngle + camPlayer->rockAngle);
     }
+    // VR cockpit roll lock: with COCKPIT ROLL off, keep the horizon LEVEL while the ship banks - the
+    // full bank-follows-view roll makes steering (and especially warp-zone gates) brutal for some
+    // players. Loops/somersaults are pitch, handled by LOOP CAM above, so they keep working either way.
+    if (vrFlying && (vrMode == VR_VIEW_COCKPIT) && (CVarGetInteger("gVRCockpitRoll", 1) == 0)) {
+        camRollDeg = 0.0f;
+    }
     Matrix_RotateZ(gCalcMatrix, -camRollDeg * M_DTOR, MTXF_APPLY);
     tempVec.x = 0.0f;
     tempVec.y = 100.0f;
@@ -2161,12 +2179,34 @@ void Display_Update(void) {
                                gPlayCamAt.z);
         Background_DrawStarfield();
     }
-    // gVRLevelBackdrop (default on): the 2D backdrop panorama layered over the dome, per the sky-layering
-    // note above. Off = dome-only sky, for players who find a level's panorama too dark - only honoured
-    // while the dome actually covers the sky, so the stages whose backdrop IS the level (Aquas, the Venom
-    // routes, the warp zone - where the dome yields) never lose their scenery. Flat play is untouched.
-    if (!vr_sky_dome_active() || (CVarGetInteger("gVRLevelBackdrop", 1) != 0)) {
-        Background_DrawBackdrop();
+    // The level's flat 2D backdrop panorama. It is CAMERA-SPACE geometry (drawn before the world lookAt
+    // below) laid out for the flat screen: a strip of 6 tiles at z=-6000, scrolled by the ship's yaw and
+    // pitch to fake a panorama. None of that survives stereo. The substituted per-eye matrix glues the
+    // strip to the HEAD instead of the world, and a headset's field of view is far wider than the strip
+    // is, so you see straight past its edges - the tile seams and the strip's boundary read as big pale
+    // translucent panels hanging over the level, and the space levels' planet drifts and wraps across
+    // the sky. Both were reported (the "weird skybox panel" and the "random planet on the HUD"), and
+    // neither is a shading problem: do NOT try to fix it with fog or alpha, the strip is simply in the
+    // wrong place. So in the stereo views the dome IS the sky and the strip is skipped.
+    //   - gVRFlatSkybox (default OFF) forces the strip back on in stereo, for a look at what a level's
+    //     own panorama adds - a new CVar rather than flipping gVRLevelBackdrop's shipped default, which
+    //     saved configs would pin anyway.
+    //   - Theater / Diorama render through the flat projection, so they keep it as before.
+    //   - The dome-excluded stages (Aquas, the Venom routes, Zoness, the warp zone) keep it too: there
+    //     the backdrop IS the level, and losing it leaves empty sky. Re-anchoring the panorama as real
+    //     world geometry (the dome's own pattern) is the proper fix for those and needs an in-headset
+    //     calibration pass.
+    {
+        s32 vrStereo = vr_is_active() && (vr_get_view_mode() <= 2);
+        s32 drawBackdrop;
+        if (vr_sky_dome_active() && vrStereo) {
+            drawBackdrop = CVarGetInteger("gVRFlatSkybox", 0);
+        } else {
+            drawBackdrop = !vr_sky_dome_active() || (CVarGetInteger("gVRLevelBackdrop", 1) != 0);
+        }
+        if (drawBackdrop) {
+            Background_DrawBackdrop();
+        }
     }
     Background_DrawSun();
 

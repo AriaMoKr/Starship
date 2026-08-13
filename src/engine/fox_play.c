@@ -5975,14 +5975,12 @@ void Player_Update(Player* player) {
             // VR: Cockpit is its own view mode, so keep the game's in-cockpit camera (alternateView) locked
             // to it - selecting VR_VIEW_COCKPIT turns it on, any other mode turns it off - instead of the
             // manual C-Up toggle above. Same eligibility as that toggle (Arwing, or versus Landmaster).
+            // All-range battles keep the in-ship camera too: the stock C-Up view has no on-rails gate, so
+            // neither does this - the interior art doesn't exist off-rails, but staying inside the ship
+            // beats being thrown to the chase camera mid-battle (the immersion break testers reported).
             if (vr_is_active() && !player->somersault &&
                 ((player->form == FORM_ARWING) || (gVersusMode && (player->form == FORM_LANDMASTER)))) {
-                // On-rails only: the game never draws the cockpit interior in all-range battles, so
-                // engaging alternateView there strands the player in a bare in-ship camera. The view
-                // cycle already skips Cockpit off-rails; this covers a stage TRANSITIONING to all-range
-                // (training, Bolse) while Cockpit is the selected mode - it falls back to the external
-                // camera until the rails resume.
-                s32 wantCockpit = (vr_get_view_mode() == VR_VIEW_COCKPIT) && (gLevelMode == LEVELMODE_ON_RAILS);
+                s32 wantCockpit = (vr_get_view_mode() == VR_VIEW_COCKPIT);
 
                 if (player->alternateView != wantCockpit) {
                     player->alternateView = wantCockpit;
@@ -6195,6 +6193,16 @@ void Player_Update(Player* player) {
                             gNextGameState = GSTATE_MAP;
                             gLastGameState = GSTATE_PLAY;
                             gDrawMode = DRAW_NONE;
+                            break;
+                        // VR: "TO TITLE" in the VR options menu (VrGame_ExitLevel). Same sequence the
+                        // training level uses to hand control back to the main menu, minus its level check.
+                        case 9:
+                            gGameState = GSTATE_MENU;
+                            gNextGameStateTimer = 2;
+                            gOptionMenuStatus = OPTION_WAIT;
+                            gDrawMode = DRAW_NONE;
+                            gLastGameState = GSTATE_PLAY;
+                            gStarCount = 0;
                             break;
                         default:
                             gDrawMode = DRAW_NONE;
@@ -7287,13 +7295,31 @@ s32 VrGame_IsCinematic(void) {
     }
 }
 
-// Step to the next VR view mode (right stick click - motion controller or gamepad). Cockpit only
-// exists on on-rails stages (the game never draws the cockpit interior in all-range battles), so the
-// cycle skips it there instead of landing on a mode with nothing to show.
+// Step to the next VR view mode (right stick click - motion controller or gamepad). Cockpit is
+// selectable everywhere: all-range battles use the game's own in-ship camera (no interior art
+// off-rails, but you stay inside the ship instead of snapping to the chase camera).
 void VrGame_CycleViewMode(void) {
-    s32 next = (vr_get_view_mode() + 1) % 5;
-    if ((next == VR_VIEW_COCKPIT) && (gLevelMode != LEVELMODE_ON_RAILS)) {
-        next = (next + 1) % 5;
+    vr_set_view_mode((vr_get_view_mode() + 1) % 5);
+}
+
+// Leave the level from the pause menu: toTitle 0 = back to the Lylat map (where the level select
+// lives), 1 = back to the main menu. Rides the game's OWN end-of-level path rather than forcing a
+// game state - PLAYERSTATE_NEXT fades the screen to black and then runs the full teardown (object
+// data, audio voice, ring counts) before dispatching on gFadeoutType, so the map/menu is entered
+// exactly as it is at the end of a mission. Unpauses so that state machine can actually run.
+void VrGame_ExitLevel(s32 toTitle) {
+    Player* player = &gPlayer[0];
+
+    if ((gGameState != GSTATE_PLAY) || (player->state == PLAYERSTATE_NEXT)) {
+        return; // already leaving, or not in a level
     }
-    vr_set_view_mode(next);
+    player->state = PLAYERSTATE_NEXT;
+    player->csTimer = 0;
+    player->csState = 0;
+    Audio_FadeOutAll(10);
+    gFillScreenRed = gFillScreenGreen = gFillScreenBlue = 0;
+    gFillScreenAlphaTarget = 255;
+    gFillScreenAlphaStep = 16; // PLAYERSTATE_NEXT sets the target but not the step
+    gFadeoutType = toTitle ? 9 : 4; // 9 = the VR menu's "to the main menu" (see Play_Update)
+    gPlayState = PLAY_UPDATE;
 }

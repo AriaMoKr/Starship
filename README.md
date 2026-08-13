@@ -1,13 +1,5 @@
 # Star Fox 64 VR
 
-## Get it through the Multiverse VR Hub
-
-The easiest way to install this port now is the [Multiverse VR Hub](https://github.com/RaYRoD-TV/MVRH): one small exe that installs the VR patch onto your own copy of the game & keeps it updated. The standalone Quest version comes next.
-
-Download: https://github.com/RaYRoD-TV/MVRH/releases/latest
-
-This repo stays the home for the source, the patches & bug reports. The zips on the releases page here still work; the hub is just where current builds live now.
-
 A full PCVR port of Star Fox 64, built on [Starship](https://github.com/HarbourMasters/Starship)
 (the HarbourMasters PC port) with an OpenXR layer on top. Put on a headset and you're flying the
 Arwing for real: the scene renders once per eye with full head tracking, and the motion controllers
