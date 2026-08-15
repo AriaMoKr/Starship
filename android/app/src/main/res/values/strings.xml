@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- What the headset library shows under the icon. The port upstream is
-         called Starship, but nobody browsing their Quest is looking for that:
-         they are looking for the game. -->
-    <string name="app_name">Star Fox 64 VR</string>
-</resources>
