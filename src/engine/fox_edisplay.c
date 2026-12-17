@@ -1157,11 +1157,13 @@ void Actor_DrawOnRails(Actor* this) {
                     Matrix_MultVec3f(gGfxMatrix, &sp34, &gTeamArrowsViewPos[this->aiType]);
                 }
             }
-            if ((this->lockOnTimers[TEAM_ID_FOX] != 0) && (gReflectY > 0)) {
+            // @coop: each view places the lock-on reticle of the player it belongs to (was Player 1's only)
+            s32 lockPlayer = gCoopMode ? gPlayerNum : TEAM_ID_FOX;
+            if ((this->lockOnTimers[lockPlayer] != 0) && (gReflectY > 0)) {
                 sp34.y += this->info.targetOffset;
-                Matrix_MultVec3f(gGfxMatrix, &sp34, &gLockOnTargetViewPos[TEAM_ID_FOX]);
-                if (gLockOnTargetViewPos[TEAM_ID_FOX].z > -200.0f) {
-                    this->lockOnTimers[TEAM_ID_FOX] = 0;
+                Matrix_MultVec3f(gGfxMatrix, &sp34, &gLockOnTargetViewPos[lockPlayer]);
+                if (gLockOnTargetViewPos[lockPlayer].z > -200.0f) {
+                    this->lockOnTimers[lockPlayer] = 0;
                 }
             }
         }
@@ -1270,6 +1272,10 @@ void Actor_DrawAllRange(Actor* this) {
     }
 
     for (playerNum = 0; playerNum < gCamCount; playerNum++) {
+        // @coop: sViewPos is in this view's camera space, so it only places this view's player's reticle
+        if (gCoopMode && (playerNum != gPlayerNum)) {
+            continue;
+        }
         if (this->lockOnTimers[playerNum] != 0) {
             gLockOnTargetViewPos[playerNum] = sViewPos;
             gLockOnTargetViewPos[playerNum].y += this->info.targetOffset;
@@ -1579,7 +1585,7 @@ void Object_SetSfxSourceToPos(f32* sfxSrc, Vec3f* pos) {
     Vec3f src;
     Vec3f dest;
 
-    if (gCamCount != 1) {
+    if (gVersusMode) { // @coop: was gCamCount != 1
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {
         Matrix_RotateY(gCalcMatrix, gPlayer[0].camYaw, MTXF_NEW);
@@ -1600,7 +1606,7 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
     Vec3f dest;
     s32 pad;
 
-    if (gCamCount != 1) {
+    if (gVersusMode) { // @coop: was gCamCount != 1
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {
         Matrix_MultVec3f(&D_edisplay_801615F0, &src, &dest);
@@ -1612,7 +1618,7 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
 }
 
 void Object_SetSfxSourceToView(f32* sfxSrc, Vec3f* viewPos) {
-    if (gCamCount != 1) {
+    if (gVersusMode) { // @coop: was gCamCount != 1
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {
         sfxSrc[0] = viewPos->x;

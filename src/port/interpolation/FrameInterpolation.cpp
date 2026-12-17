@@ -414,9 +414,14 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
 
 bool camera_interpolation = true;
 
+// @coop: while the split screen is drawn, nothing is recorded, so no matrices are replaced and both views use
+// exactly the transforms the game computed. (The replay can't follow two views drawn in one frame.)
+extern "C" bool gCoopNoInterpolation;
+bool gCoopNoInterpolation = false;
+
 void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
     // camera_interpolation = shouldInterpolate;
-    is_recording = shouldInterpolate;
+    is_recording = shouldInterpolate && !gCoopNoInterpolation;
 }
 
 void FrameInterpolation_StartRecord(void) {
@@ -424,6 +429,10 @@ void FrameInterpolation_StartRecord(void) {
     current_recording = {};
     current_path.clear();
     current_path.push_back(&current_recording.root_path);
+    if (gCoopNoInterpolation) {
+        is_recording = false;
+        return;
+    }
     if (!camera_interpolation) {
         // default to interpolating
         camera_interpolation = true;
@@ -443,6 +452,10 @@ void FrameInterpolation_StopRecord(void) {
 void FrameInterpolation_RecordOpenChild(const void* a, int b) {
     if (!is_recording)
         return;
+    // @coop: never work from an emptied path (an unmatched close elsewhere would otherwise crash here)
+    if (current_path.empty()) {
+        current_path.push_back(&current_recording.root_path);
+    }
     label key = { a, b };
     auto& m = current_path.back()->children[key];
     append(Op::OpenChild).open_child = { key, m.size() };
@@ -456,7 +469,24 @@ void FrameInterpolation_RecordCloseChild(void) {
     if (has_inv_actor_mtx && current_path.size() == inv_actor_mtx_path_index) {
         has_inv_actor_mtx = false;
     }
-    current_path.pop_back();
+    // @coop: an unmatched close never removes the recording's root
+    if (current_path.size() > 1) {
+        current_path.pop_back();
+    }
+}
+
+// @coop: how deep the recording currently is, so a co-op view can close exactly what it opened
+extern "C" int FrameInterpolation_GetPathDepth(void) {
+    return (int)current_path.size();
+}
+
+extern "C" void FrameInterpolation_SetPathDepth(int depth) {
+    if (depth < 1) {
+        depth = 1;
+    }
+    while ((int)current_path.size() > depth) {
+        current_path.pop_back();
+    }
 }
 
 void FrameInterpolation_DontInterpolateCamera(void) {

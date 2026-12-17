@@ -6,6 +6,8 @@
 
 #include "mods.h"
 #include "global.h"
+void Coop_ResetPlayer2Loadout(void);
+void Map_RecordMissionHits(s32 hits);
 #include "fox_map.h"
 #include "fox_option.h"
 #include "sf64save.h"
@@ -1122,6 +1124,7 @@ void Map_Setup(void);
 void Map_Setup_Play(void);
 void Map_Setup_GameOver(void);
 void Map_Setup_Menu(void);
+void Map_Setup_Retry(void);
 void Map_TeamStatus_Refill(void);
 void Map_Level_CamSetup(void);
 void Map_PathStatus_Setup(void);
@@ -1386,7 +1389,11 @@ void Map_Setup(void) {
 
     Map_PositionPlanets();
 
-    switch (gLastGameState) {
+    if (gCoopRetryToMap) {
+        // @coop: back from the pause menu's Retry: wait on the world map at the level just left
+        gCoopRetryToMap = false;
+        Map_Setup_Retry();
+    } else switch (gLastGameState) {
         default:
         case GSTATE_NONE:
             Map_Setup_Menu();
@@ -1531,7 +1538,7 @@ void Map_Setup_GameOver(void) {
     D_menu_801CD974 = 1;
     sCurrentPlanetId = Map_GetPlanetId(gCurrentLevel);
 
-    gMissionHitCount[gMissionNumber] = gHitCount;
+    Map_RecordMissionHits(gHitCount); // @coop: best score per box (was a plain overwrite)
 
     Map_TeamStatus_Refill();
     Map_PlanetSaveSlot_Setup(gCurrentLevel, SAVETYPE_PLAYED);
@@ -1565,6 +1572,38 @@ void Map_Setup_GameOver(void) {
     sMapSubState = 0;
     D_menu_801CD94C = 0;
     sMapState = MAP_GAME_OVER;
+}
+
+// @coop: arriving from the pause menu's Retry: nothing is recorded, the map just waits at the level that was left
+void Map_Setup_Retry(void) {
+    s32 path;
+
+    sCurrentPlanetId = Map_GetPlanetId(gCurrentLevel);
+    sPrevPlanetId = sCurrentPlanetId;
+    gMissionPlanet[gMissionNumber] = sCurrentPlanetId;
+    gHitCount = 0;
+
+    Map_Level_CamSetup();
+    Map_PathStatus_Setup();
+    Map_CurrentPlanet_SetAlpha();
+
+    if (sPlanets[sCurrentPlanetId].dest1 != PLANET_NONE) {
+        path = Map_GetPathId(sCurrentPlanetId, sPlanets[sCurrentPlanetId].dest1);
+        gPlanetPathStatus[path] = 1;
+        sPaths[path].alpha = 255;
+    }
+    if (sPlanets[sCurrentPlanetId].dest2 != PLANET_NONE) {
+        path = Map_GetPathId(sCurrentPlanetId, sPlanets[sCurrentPlanetId].dest2);
+        gPlanetPathStatus[path] = 1;
+        sPaths[path].alpha = 255;
+    }
+    Map_CurrentLevel_Setup();
+
+    D_menu_801CD974 = 1;
+    D_menu_801CD97C = 1;
+    D_menu_801CD94C = 0;
+    sMapSubState = 0;
+    sMapState = MAP_IDLE;
 }
 
 void Map_Setup_Menu(void) {
@@ -3637,6 +3676,7 @@ void Map_RetryCourse(void) {
 
     gLaserStrength[gPlayerNum] = 0;
     gBombCount[gPlayerNum] = 3;
+    Coop_ResetPlayer2Loadout(); // @coop: Player 2 starts the retried course fresh too
 
     if (sPlanets[sCurrentPlanetId].dest1 != PLANET_NONE) {
         temp2 = Map_GetPathId(sCurrentPlanetId, sPlanets[sCurrentPlanetId].dest1);

@@ -260,6 +260,19 @@ extern s32 gVsPointsToWin;
 extern s32 gVsMatchType;
 extern s32 gVsTimeTrialLimit;
 extern bool gVersusMode;
+// @coop: split-screen campaign co-op, Player 2 flies as Falco
+extern bool gCoopMode;
+// @coop: hits from either co-op player count as the player's (Fox's) hits, for score, Hit+ bonuses and the like
+static inline s32 Coop_DmgSource(s32 sourceId) {
+    return (gCoopMode && (sourceId == 1)) ? 1 : (sourceId + 1);
+}
+extern bool gCoopP2Hidden;
+extern bool gCoopForce43;
+extern float gCoopViewAspect;
+extern bool gCoopRetryToMap;
+extern bool gCoopKeepRadarMarks;
+s32 Coop_ControllerForPlayer(s32 playerNum);
+void Coop_AssignGamepads(bool coop);
 extern u16 gBoostButton[4];
 extern u16 gBrakeButton[4];
 extern u16 gShootButton[4];

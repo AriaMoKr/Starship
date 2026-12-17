@@ -2335,7 +2335,7 @@ void Effect_Effect344_Update(Effect344* this) {
 }
 
 void Effect_Effect345_Update(Effect345* this) {
-    if ((gCamCount != 1) && (this->timer_50 == 0)) {
+    if (gVersusMode && (this->timer_50 == 0)) { // @coop: was gCamCount != 1
         Object_Kill(&this->obj, this->sfxSource);
     }
 }

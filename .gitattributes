@@ -1,0 +1,5 @@
+
+# Co-op Unleashed: keep the libultraship patch byte-exact and the Steam Deck scripts runnable on Linux
+*.patch -text
+packaging/steamdeck/*.sh text eol=lf
+packaging/steamdeck/*.py text eol=lf

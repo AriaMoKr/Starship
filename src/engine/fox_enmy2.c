@@ -313,11 +313,13 @@ void Memora_DrawParts(MeMora* this, f32 xTrans, f32 yTrans, f32 zTrans, f32 xRot
 
     if (partIdx != 1) {
         RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
-        if ((partIdx == 0) && (this->lockOnTimers[TEAM_ID_FOX] != 0)) {
+        // @coop: each view places the lock-on reticle of the player it belongs to (was Player 1's only)
+        s32 lockPlayer = gCoopMode ? gPlayerNum : TEAM_ID_FOX;
+        if ((partIdx == 0) && (this->lockOnTimers[lockPlayer] != 0)) {
             src.y += this->info.targetOffset;
-            Matrix_MultVec3f(gGfxMatrix, &src, &gLockOnTargetViewPos[TEAM_ID_FOX]);
-            if (gLockOnTargetViewPos[TEAM_ID_FOX].z > -500.0f) {
-                this->lockOnTimers[TEAM_ID_FOX] = 0;
+            Matrix_MultVec3f(gGfxMatrix, &src, &gLockOnTargetViewPos[lockPlayer]);
+            if (gLockOnTargetViewPos[lockPlayer].z > -500.0f) {
+                this->lockOnTimers[lockPlayer] = 0;
             }
         }
     } else {

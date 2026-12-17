@@ -558,7 +558,7 @@ void Radio_Draw(void) {
             gRadioPortraitScaleY = 0.0f;
             gRadioTextBoxScaleY = 0.0f;
             sRadioCheckMouthFlag = 0;
-            if (gCamCount != 1) {
+            if (gVersusMode) {
                 gRadioState = 0;
             }
             break;
@@ -844,7 +844,7 @@ void func_radio_800BC040(void) {
                 gRadioPortraitScaleY = 0.0f;
                 gRadioTextBoxScaleY = 0.0f;
                 gRadioMsgCharIndex = Message_GetWidth(gRadioMsg);
-                if (gCamCount != 1) {
+                if (gVersusMode) {
                     gRadioState = 0;
                 }
                 break;

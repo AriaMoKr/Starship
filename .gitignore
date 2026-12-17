@@ -59,3 +59,5 @@ src/cn/
 
 properties.h
 mods*/
+# Co-op Unleashed release output (packaging\make-release.ps1)
+dist/

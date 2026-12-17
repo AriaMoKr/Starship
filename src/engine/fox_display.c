@@ -952,7 +952,12 @@ void Display_LandmasterEngineGlow_Draw(Player* player) {
         Matrix_Scale(gGfxMatrix, 0.9f * 0.9f, 0.9f * 0.63f, 1.0f, MTXF_APPLY);
     }
     Matrix_SetGfxMtx(&gMasterDisp);
-    Display_DrawEngineGlow(gLevelType);
+    if (gCoopMode && (player->num < 2)) {
+        // @coop: blue exhaust for Player 1, red for Player 2, on every level (normally red on planets, blue in space)
+        Display_DrawEngineGlow((player->num == 0) ? EG_BLUE : EG_RED);
+    } else {
+        Display_DrawEngineGlow(gLevelType);
+    }
     Matrix_Pop(&gGfxMatrix);
 
     FrameInterpolation_RecordCloseChild();
@@ -1904,7 +1909,9 @@ void Display_Update(void) {
     static PlayState prevPlayState = 0;
     static int camSkipTimes = 0;
 
-    bool bigJump = !should_interpolate_perspective(&gPlayCamEye, &gPlayCamAt);
+    // @coop: only Player 1's camera decides camera cuts; checking both cameras would make them look like
+    // a cut every frame
+    bool bigJump = (gCoopMode && (gPlayerNum != 0)) ? false : !should_interpolate_perspective(&gPlayCamEye, &gPlayCamAt);
 
     // @port: Force interpolation camera skip if we're transitioning to or from a pause state.
     if (((prevPlayState == PLAY_PAUSE) && (gPlayState == PLAY_UPDATE)) ||
@@ -2017,6 +2024,13 @@ void Display_Update(void) {
                 Display_PlayerFeatures(player);
                 Display_ArwingWingTrail_Update(player);
             }
+            // @coop: the original pops once per player here, which only balances the single push above with one
+            // player. With two it throws away the camera matrix, so the water and everything after it is misplaced.
+            if (!gCoopMode) {
+                Matrix_Pop(&gGfxMatrix);
+            }
+        }
+        if (gCoopMode) {
             Matrix_Pop(&gGfxMatrix);
         }
     }
@@ -2083,7 +2097,7 @@ void Display_Update(void) {
 
     Background_DrawLensFlare();
 
-    if ((gCamCount != 1) && ((camPlayer->state == PLAYERSTATE_ACTIVE) || (camPlayer->state == PLAYERSTATE_U_TURN))) {
+    if (gVersusMode && ((camPlayer->state == PLAYERSTATE_ACTIVE) || (camPlayer->state == PLAYERSTATE_U_TURN))) {
         HUD_Draw();
         HUD_EdgeArrows_Update();
     }

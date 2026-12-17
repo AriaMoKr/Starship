@@ -6,6 +6,7 @@
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/hooks/list/EngineEvent.h"
 #include "port/mods/PortEnhancements.h"
+#include <stdlib.h>
 
 f32 gNextVsViewScale;
 f32 gVsViewScale;
@@ -343,15 +344,339 @@ void Game_SetScene(void) {
     }
 }
 
+// @coop: split-screen co-op. Each player's view is drawn into its own off-screen 4:3 frame, exactly as a
+// single-player frame would be (backgrounds, water, effects and HUD included), then the two frames are shown side
+// by side, letterboxed to keep 4:3.
+extern int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
+                                  uint8_t resize);
+extern float GameEngine_GetAspectRatio(void);
+extern bool gCoopNoInterpolation;
+void HUD_CoopPlayer2_Draw(void);
+
+static s32 sCoopFb[2] = { -1, -1 };
+
+static bool Coop_SplitActive(void) {
+    return gCoopMode && (gCamCount == 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
+}
+
+static void Coop_DrawView(s32 view) {
+    // While Player 2 is waiting to (re)spawn, their half shows Player 1's view
+    s32 camPlayer = ((view == 1) && gCoopP2Hidden) ? 0 : view;
+    // Drawing a busy scene can leave matrices on the stacks. Unwind after each view so two views never use more
+    // stack than one; otherwise the stack runs off its end and corrupts memory.
+    Matrix* savedGfxMatrix = gGfxMatrix;
+    Matrix* savedCalcMatrix = gCalcMatrix;
+
+    // TEMP debug: gCoopDebugDirect draws view 0 straight to the screen instead of into its off-screen frame
+    if ((view == 0) && (CVarGetInteger("gCoopDebugDirect", 0) == 1)) {
+        gsSPResetFB(gMasterDisp++);
+    } else {
+        gsSPSetFB(gMasterDisp++, sCoopFb[view]);
+    }
+    gCoopForce43 = true;
+
+    Game_InitMasterDL(&gMasterDisp);
+    Lib_InitPerspective(&gMasterDisp);
+    Game_InitFullViewport();
+    gSPViewport(gMasterDisp++, gViewport++);
+
+    gPlayerNum = camPlayer;
+    Display_Update();
+
+    Graphics_FillRectangle(&gMasterDisp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, gPlayerGlareReds[camPlayer],
+                           gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer], gPlayerGlareAlphas[camPlayer]);
+
+    if (gShowHud) {
+        if (view == 0) {
+            gPlayerNum = 0;
+            HUD_Draw();
+            CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
+                HUD_EdgeArrows_Update();
+            }
+        } else if (!gCoopP2Hidden) {
+            HUD_CoopPlayer2_Draw();
+        }
+    }
+
+    // The original game sometimes pops one matrix too many while drawing (harmless in single player, where the
+    // stacks are reset before they're used again). Put both stacks back exactly where this view found them.
+    while (gGfxMatrix > savedGfxMatrix) {
+        Matrix_Pop(&gGfxMatrix);
+    }
+    while (gCalcMatrix > savedCalcMatrix) {
+        Matrix_Pop(&gCalcMatrix);
+    }
+    gGfxMatrix = savedGfxMatrix;
+    gCalcMatrix = savedCalcMatrix;
+
+    gPlayerNum = 0;
+    gCoopForce43 = false;
+}
+
+extern void gfx_set_framebuffer_wide(int fb, bool wide);
+extern int FrameInterpolation_GetPathDepth(void);
+extern void FrameInterpolation_SetPathDepth(int depth);
+
+// @coop: gCoopLayout values
+#define COOP_LAYOUT_SIDE_BY_SIDE 0 // two 4:3 views side by side, letterboxed
+#define COOP_LAYOUT_OVER_UNDER 1   // Player 1 on top, Player 2 below, each the full window width
+#define COOP_LAYOUT_OVER_UNDER_169 2 // Player 1 on top, Player 2 below, each 16:9, pillarboxed
+#define COOP_LAYOUT_TWO_WINDOWS 3    // Player 1 in this window, Player 2 in a window of its own, both 16:9
+
+extern int gCoopSecondWindowFb; // read by the renderer: the frame the Player 2 window shows (-1 hidden, -2 black)
+
+// Size of a 16:9 view as large as fits the whole window, in the game's square 320x240 units
+static void Coop_GetFull169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
+    *viewH = SCREEN_HEIGHT;
+    *viewW = *viewH * (16.0f / 9.0f);
+    if (*viewW > SCREEN_HEIGHT * aspect) {
+        *viewW = SCREEN_HEIGHT * aspect;
+        *viewH = *viewW * (9.0f / 16.0f);
+    }
+}
+
+static s32 sCoopFbLayout[2] = { -1, -1 };
+static f32 sCoopFbWindowAspect = 0.0f;
+
+// Size of one 16:9 view in the game's square 320x240 units: as big as fits two stacked in the window
+static void Coop_Get169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
+    *viewH = SCREEN_HEIGHT / 2.0f;
+    *viewW = *viewH * (16.0f / 9.0f);
+    if (*viewW > SCREEN_HEIGHT * aspect) {
+        *viewW = SCREEN_HEIGHT * aspect;
+        *viewH = *viewW * (9.0f / 16.0f);
+    }
+}
+
+static void Coop_DrawSplitScreen(void) {
+    f32 aspect;
+    f32 viewW;
+    f32 viewH;
+    s32 view;
+    s32 layout = CVarGetInteger("gCoopLayout", COOP_LAYOUT_SIDE_BY_SIDE);
+    bool debugDirect = (layout == COOP_LAYOUT_SIDE_BY_SIDE) && (CVarGetInteger("gCoopDebugDirect", 0) == 1);
+
+    if ((layout != COOP_LAYOUT_OVER_UNDER) && (layout != COOP_LAYOUT_OVER_UNDER_169) &&
+        (layout != COOP_LAYOUT_TWO_WINDOWS)) {
+        layout = COOP_LAYOUT_SIDE_BY_SIDE;
+    }
+
+    aspect = GameEngine_GetAspectRatio();
+
+    // Make (or remake, after a layout change) the two off-screen frames, sized to exactly the pixels each view covers
+    // so it is copied 1:1 and stays sharp. The frames follow the window when it is resized.
+    if ((sCoopFb[0] < 0) || (sCoopFbLayout[0] != layout) ||
+        ((layout != COOP_LAYOUT_OVER_UNDER) && (fabsf(sCoopFbWindowAspect - aspect) > 0.01f))) {
+        u32 nativeW;
+        u32 nativeH;
+
+        sCoopFbWindowAspect = aspect;
+        if (layout == COOP_LAYOUT_OVER_UNDER) {
+            // Full width, half height
+            nativeW = SCREEN_WIDTH;
+            nativeH = SCREEN_HEIGHT * 2;
+        } else if ((layout == COOP_LAYOUT_OVER_UNDER_169) || (layout == COOP_LAYOUT_TWO_WINDOWS)) {
+            f32 v169W;
+            f32 v169H;
+
+            if (layout == COOP_LAYOUT_TWO_WINDOWS) {
+                Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
+            } else {
+                Coop_Get169ViewSize(aspect, &v169W, &v169H);
+            }
+            // The window is SCREEN_HEIGHT * aspect units wide; a view covers v169W of them, and v169H of 240
+            nativeW = (u32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / v169W);
+            nativeH = (u32) (SCREEN_HEIGHT * SCREEN_HEIGHT / v169H);
+        } else {
+            f32 sideW = (aspect <= 8.0f / 3.0f) ? (120.0f * aspect) : 320.0f;
+            f32 sideH = (aspect <= 8.0f / 3.0f) ? (90.0f * aspect) : 240.0f;
+            // A view covers this fraction of the window's width and height:
+            f32 fracW = (sideW * (4.0f / 3.0f) / aspect) / SCREEN_WIDTH;
+            f32 fracH = sideH / SCREEN_HEIGHT;
+
+            nativeW = (u32) (SCREEN_WIDTH / fracW);
+            nativeH = (u32) (SCREEN_HEIGHT / fracH);
+        }
+        for (view = 0; view < 2; view++) {
+            sCoopFb[view] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
+            gfx_set_framebuffer_wide(sCoopFb[view], layout != COOP_LAYOUT_SIDE_BY_SIDE);
+            sCoopFbLayout[view] = layout;
+        }
+    }
+
+    // While drawing a view the game sees that view's shape: 4:3, or a strip twice as wide as the window
+    if (layout == COOP_LAYOUT_OVER_UNDER) {
+        gCoopViewAspect = aspect * 2.0f;
+    } else if ((layout == COOP_LAYOUT_OVER_UNDER_169) || (layout == COOP_LAYOUT_TWO_WINDOWS)) {
+        gCoopViewAspect = 16.0f / 9.0f;
+    } else {
+        gCoopViewAspect = 0.0f;
+    }
+    // Frame smoothing: both views go in one recording, each in its own group, so every matrix is only ever matched
+    // with the same view's matrix from the previous frame
+    FrameInterpolation_StartRecord();
+    for (view = 0; view < 2; view++) {
+        s32 depth = FrameInterpolation_GetPathDepth();
+
+        FrameInterpolation_RecordOpenChild("CoopView", view);
+        gCoopKeepRadarMarks = (view == 0); // Player 2's radar needs the same marks
+        Coop_DrawView(view);
+        // Back to where this view started, whatever the game's drawing opened or closed inside it
+        FrameInterpolation_SetPathDepth(depth);
+    }
+    FrameInterpolation_StopRecord();
+    gCoopViewAspect = 0.0f;
+    gCoopKeepRadarMarks = false;
+    // Both radars are drawn: clear the marks now (even if Player 2's radar wasn't shown)
+    for (view = 0; view < ARRAY_COUNT(gRadarMarks); view++) {
+        gRadarMarks[view].enabled = false;
+    }
+
+    gsSPResetFB(gMasterDisp++);
+
+    Game_InitFullViewport();
+    gSPViewport(gMasterDisp++, gViewport++);
+    gDPPipeSync(gMasterDisp++);
+    gDPSetScissor(gMasterDisp++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    if (!debugDirect) {
+        Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
+                               OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, 0, 0, 0, 255);
+    }
+
+    gDPPipeSync(gMasterDisp++);
+    gDPSetCycleType(gMasterDisp++, G_CYC_1CYCLE);
+    // No dithering or noise when copying the finished views to the screen; it washes the picture out
+    gDPSetColorDither(gMasterDisp++, G_CD_DISABLE);
+    gDPSetAlphaDither(gMasterDisp++, G_AD_DISABLE);
+    gDPSetRenderMode(gMasterDisp++, G_RM_OPA_SURF, G_RM_OPA_SURF2);
+    // Colour straight from the view's frame, alpha forced to fully opaque
+    gDPSetCombineLERP(gMasterDisp++, 0, 0, 0, TEXEL0, 0, 0, 0, 1, 0, 0, 0, TEXEL0, 0, 0, 0, 1);
+    gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
+
+    // The Player 2 window shows Player 2's frame (the renderer picks it up at the end of the frame)
+    gCoopSecondWindowFb = (layout == COOP_LAYOUT_TWO_WINDOWS) ? sCoopFb[1] : -1;
+
+    if (layout == COOP_LAYOUT_TWO_WINDOWS) {
+        f32 v169W;
+        f32 v169H;
+        s32 x0;
+        s32 x1;
+        s32 y0;
+        s32 y1;
+
+        // Player 1's view only, 16:9, as large as the window allows
+        Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
+        x0 = (s32) ((SCREEN_WIDTH / 2.0f - v169W / 2.0f) * 4.0f);
+        x1 = (s32) ((SCREEN_WIDTH / 2.0f + v169W / 2.0f) * 4.0f);
+        y0 = (s32) ((SCREEN_HEIGHT / 2.0f - v169H / 2.0f) * 4.0f);
+        y1 = (s32) ((SCREEN_HEIGHT / 2.0f + v169H / 2.0f) * 4.0f);
+        gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[0]);
+        gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
+                          SCREEN_WIDTH, SCREEN_HEIGHT);
+    } else if (layout == COOP_LAYOUT_OVER_UNDER_169) {
+        f32 v169W;
+        f32 v169H;
+        s32 x0;
+        s32 x1;
+
+        Coop_Get169ViewSize(aspect, &v169W, &v169H);
+        x0 = (s32) ((SCREEN_WIDTH / 2.0f - v169W / 2.0f) * 4.0f);
+        x1 = (s32) ((SCREEN_WIDTH / 2.0f + v169W / 2.0f) * 4.0f);
+        for (view = 0; view < 2; view++) {
+            s32 y0 = (s32) (((view == 0) ? (SCREEN_HEIGHT / 2.0f - v169H) : (SCREEN_HEIGHT / 2.0f)) * 4.0f);
+            s32 y1 = (s32) (((view == 0) ? (SCREEN_HEIGHT / 2.0f) : (SCREEN_HEIGHT / 2.0f + v169H)) * 4.0f);
+
+            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
+            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
+                              SCREEN_WIDTH, SCREEN_HEIGHT);
+        }
+        // Thin divider between the two views
+        Graphics_FillRectangle(&gMasterDisp, x0 / 4, SCREEN_HEIGHT / 2 - 1, x1 / 4, SCREEN_HEIGHT / 2 + 1, 0, 0, 0,
+                               255);
+    } else if (layout == COOP_LAYOUT_OVER_UNDER) {
+        s32 x0 = OTRGetRectDimensionFromLeftEdge(0) * 4;
+        s32 x1 = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) * 4;
+
+        for (view = 0; view < 2; view++) {
+            s32 y0 = (view == 0) ? 0 : (SCREEN_HEIGHT / 2) * 4;
+            s32 y1 = (view == 0) ? (SCREEN_HEIGHT / 2) * 4 : SCREEN_HEIGHT * 4;
+
+            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
+            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
+                              SCREEN_WIDTH, SCREEN_HEIGHT);
+        }
+        // Thin divider between the two views
+        Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), SCREEN_HEIGHT / 2 - 1,
+                               OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT / 2 + 1, 0, 0, 0, 255);
+    } else {
+        s32 y0;
+        s32 y1;
+
+        // Two 4:3 views side by side, as large as the window allows, centered and letterboxed.
+        // viewW is in the game's 4:3 x space (widened to the window), viewH in its 240-high y space.
+        if (aspect <= 8.0f / 3.0f) {
+            viewW = 120.0f * aspect;
+            viewH = 90.0f * aspect;
+        } else {
+            viewW = 320.0f;
+            viewH = 240.0f;
+        }
+        y0 = (s32) ((120.0f - viewH / 2.0f) * 4.0f);
+        y1 = (s32) ((120.0f + viewH / 2.0f) * 4.0f);
+
+        for (view = debugDirect ? 1 : 0; view < 2; view++) {
+            s32 x0 = (s32) (((view == 0) ? (160.0f - viewW) : 160.0f) * 4.0f);
+            s32 x1 = (s32) (((view == 0) ? 160.0f : (160.0f + viewW)) * 4.0f);
+
+            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
+            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
+                              SCREEN_WIDTH, SCREEN_HEIGHT);
+        }
+        // Thin divider between the two views
+        Graphics_FillRectangle(&gMasterDisp, 159, y0 / 4, 161, y1 / 4, 0, 0, 0, 255);
+    }
+}
+
 void Game_Update(void) {
     s32 i;
     u8 partialFill;
     u8 soundMode;
+    bool coopSplit = false;
+
+    // @coop: gamepad 1 drives Player 1 and gamepad 2 drives Player 2 while split-screen co-op is switched on
+    Coop_AssignGamepads(CVarGetInteger("gCoopSplitscreen", 0) == 1);
+
+    // @coop: test mode, only when the STARSHIP_COOP_AUTOTEST environment variable is set: skip the menus and go
+    // straight into Corneria, so the split screen can be checked without anyone at the controls
+    {
+        static bool sCoopAutotestDone = false;
+        if (!sCoopAutotestDone && (gGameState == GSTATE_TITLE) && (getenv("STARSHIP_COOP_AUTOTEST") != NULL)) {
+            sCoopAutotestDone = true;
+            Memory_FreeAll();
+            Play_ClearObjectData();
+            // STARSHIP_COOP_AUTOTEST=katina tests an all-range level instead
+            gCurrentLevel = (getenv("STARSHIP_COOP_AUTOTEST")[0] == 'k') ? LEVEL_KATINA : LEVEL_CORNERIA;
+            gGameState = GSTATE_PLAY;
+            gNextGameStateTimer = 2;
+            gPlayState = PLAY_STANDBY;
+            gDrawMode = DRAW_NONE;
+            gHitCount = 0;
+            Play_Setup();
+        }
+    }
 
     // @port: @event: Call GamePreUpdateEvent
     CALL_EVENT(GamePreUpdateEvent);
 
     Game_SetGameState();
+
+    // @coop: split-screen only lasts while a level is being played
+    if (gCoopMode && (gGameState != GSTATE_PLAY)) {
+        gCoopMode = false;
+        gCoopP2Hidden = true;
+        gCamCount = 1;
+    }
+
     if (gGameStandby) {
         Game_InitStandbyDL(&gUnkDisp1);
         gGameStandby = false;
@@ -516,9 +841,33 @@ void Game_Update(void) {
                 break;
         }
 
-        Game_Draw(0);
+        coopSplit = Coop_SplitActive();
+        // @coop: the Player 2 window stays open (black) between levels while that layout is chosen; it closes when
+        // another layout is picked or split screen is turned off. Coop_DrawSplitScreen points it at Player 2's view.
+        gCoopSecondWindowFb = ((CVarGetInteger("gCoopSplitscreen", 0) == 1) &&
+                               (CVarGetInteger("gCoopLayout", 0) == COOP_LAYOUT_TWO_WINDOWS))
+                                  ? -2
+                                  : -1;
+        // Frame smoothing stays on in co-op (each view is recorded in its own group)
+        gCoopNoInterpolation = false;
 
-        if (gCamCount == 2) {
+        if (coopSplit) {
+            // @coop: each player's view is drawn as a whole 4:3 game frame, then shown side by side
+            Coop_DrawSplitScreen();
+        } else {
+            Game_Draw(0);
+            if (gGameState == GSTATE_TITLE) {
+                // @coop: credit on the title screen
+                RCP_SetupDL(&gMasterDisp, SETUPDL_83);
+                gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, 255);
+                Graphics_DisplaySmallText(OTRGetRectDimensionFromLeftEdge(4.0f), 228, 1.0f, 1.0f,
+                                          "CO-OP UNLEASHED BY RIONRAGE");
+            }
+        }
+
+        if (coopSplit) {
+            // drawn above
+        } else if (gCamCount == 2) {
             Game_InitViewport(&gMasterDisp, gCamCount, 1);
             Game_Draw(1);
             gDPPipeSync(gMasterDisp++);
@@ -560,7 +909,14 @@ void Game_Update(void) {
 
         partialFill = false;
 
-        if (gCamCount == 1) {
+        if (coopSplit) {
+            // @coop: the radio and boss health are shared, drawn once across the middle of the screen.
+            // Each player's own HUD was drawn inside their view.
+            Radio_Draw();
+            CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
+                HUD_DrawBossHealth();
+            }
+        } else if ((gCamCount == 1) || gCoopMode) {
             Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH - 1), SCREEN_HEIGHT - 1,
                                    gPlayerGlareReds[0], gPlayerGlareGreens[0], gPlayerGlareBlues[0],

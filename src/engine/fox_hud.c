@@ -1275,11 +1275,24 @@ void HUD_LevelClearStatusScreen_Draw(void) {
         HUD_PlayerShieldGauge_Draw(20.0f, 18.0f);
     }
 }
+// @coop: a map box keeps the best score of its level, and the run's total is the sum of the boxes
+void Map_RecordMissionHits(s32 hits) {
+    s32 i;
+
+    if (hits > gMissionHitCount[gMissionNumber]) {
+        gMissionHitCount[gMissionNumber] = hits;
+    }
+    gTotalHits = 0;
+    for (i = 0; i < 7; i++) {
+        gTotalHits += gMissionHitCount[i];
+    }
+}
+
 void HUD_SetMissionTeamStatus(void) {
     s32 mask;
     s32 i;
 
-    gMissionHitCount[gMissionNumber] = gHitCount;
+    Map_RecordMissionHits(gHitCount);
     mask = 0x00FF0000;
 
     for (i = 0; i < 3; i++) {
@@ -1528,6 +1541,30 @@ void HUD_PauseScreen_Update(void) {
                     gDrawMode = DRAW_NONE;
                     gLastGameState = GSTATE_PLAY;
                     gStarCount = 0;
+                    break;
+                } else if (gCoopMode) {
+                    // @coop: Retry goes back to the world map (no life lost), where the level can be picked again
+                    for (i = 0; i < 6; i++) {
+                        if (gPrevPlanetTeamShields[i] == -1) {
+                            gSavedTeamShields[i] = 0;
+                        } else {
+                            gSavedTeamShields[i] = gPrevPlanetTeamShields[i];
+                        }
+                        gTeamShields[i] = gSavedTeamShields[i];
+                        gStarWolfTeamAlive[i] = gSavedStarWolfTeamAlive[i];
+                    }
+                    gSavedPathProgress = 0.0f;
+                    gAllRangeCheckpoint = 0;
+                    gSavedZoSearchlightStatus = false;
+                    gSavedHitCount = gSavedObjectLoadIndex = 0;
+                    gHitCount = 0;
+                    Audio_StopPlayerNoise(0);
+                    gCoopRetryToMap = true;
+                    gNextGameState = GSTATE_MAP;
+                    gLastGameState = GSTATE_PLAY;
+                    gPlayState = PLAY_UPDATE;
+                    gDrawMode = DRAW_NONE;
+                    sPauseScreenIwork[0] = 0;
                     break;
                 } else {
                     if (gFillScreenAlpha == 0) {
@@ -1790,11 +1827,12 @@ void HUD_RadarMark_Arwing_Draw(s32 colorIdx) {
     s32 arwingMarkColor[][4] = {
         { 177, 242, 12, 255 }, { 89, 121, 6, 128 }, { 90, 90, 255, 255 }, { 45, 45, 128, 128 },
         { 0, 179, 67, 255 },   { 0, 90, 34, 128 },  { 255, 30, 0, 255 },  { 128, 15, 0, 128 },
+        { 190, 70, 255, 255 }, { 95, 35, 128, 128 }, // @coop: Player 2, purple (a colour no teammate uses)
     };
     f32 var_fv1;
     f32 var_fv2;
 
-    if (gCamCount != 1) {
+    if (gVersusMode) {
         var_fv1 = 38.0f;
         var_fv2 = 38.0f;
     } else {
@@ -1881,7 +1919,7 @@ void HUD_RadarMark_Draw(s32 type) {
         case RADARMARK_PEPPY:
             playernum = arwingMarkColor = type;
 
-            if (gCamCount != 1) { // Multiplayer
+            if (gVersusMode) { // Multiplayer
                 if (type == RADARMARK_FALCO) {
                     arwingMarkColor = 3;
                 }
@@ -1894,6 +1932,9 @@ void HUD_RadarMark_Draw(s32 type) {
                 }
             }
 
+            if (gCoopMode && (type == RADARMARK_FALCO)) {
+                arwingMarkColor = 4; // @coop: entries 8 and 9 above
+            }
             if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
                 arwingMarkColor = (arwingMarkColor * 2) + 1;
             } else {
@@ -1961,7 +2002,7 @@ void HUD_RadarWindow_Draw(f32 x, f32 y) {
     f32 xScale1;
     f32 yScale1;
 
-    if (gCamCount != 1) { // Versus mode
+    if ((gCamCount != 1) && !gCoopMode) { // Versus mode (@coop: co-op views use the normal one-player radar)
         xPos = sVsRadarWindowXpos[gPlayerNum];
         yPos = sVsRadarWindowYpos[gPlayerNum];
         xScale = 1.21f;
@@ -2231,7 +2272,10 @@ s32 HUD_RadarMarks_Update(void) {
 
         Matrix_Pop(&gGfxMatrix);
 
-        gRadarMarks[i].enabled = false;
+        // @coop: most marks are set once per frame, so they're kept for Player 2's radar and cleared after it
+        if (!gCoopKeepRadarMarks) {
+            gRadarMarks[i].enabled = false;
+        }
     }
 
     Matrix_Pop(&gGfxMatrix);
@@ -3444,6 +3488,108 @@ void HUD_Shield_GoldRings_Score(f32 xPos, f32 yPos) {
     HUD_PlayerShield_GoldRings();
 }
 
+void HUD_BombCounter_Draw(f32 x, f32 y);
+
+// @coop: Player 2's HUD in their own view: the same radar, shield gauge, boost gauge, bomb counter and edge arrows as
+// Player 1. Those pieces keep animation state in shared variables, so Player 2 gets their own copy, swapped in while
+// drawing.
+void HUD_CoopPlayer2_Draw(void) {
+    static bool sInit = false;
+    static BombCounterStates sP2BombState;
+    static s32 sP2HudBombCount;
+    static f32 sP2BombColors[6];
+    static f32 sP2BombAnim;
+    static f32 sP2ShieldScale;
+    BombCounterStates p1BombState = sBombCounterState;
+    s32 p1HudBombCount = sHudBombCount;
+    f32 p1BombColors[6] = { D_80161770, D_80161774, D_80161778, D_8016177C, D_80161780, D_80161784 };
+    f32 p1BombAnim = D_800D19F0;
+    f32 p1ShieldA8 = D_801617A8;
+    f32 p1ShieldAC = D_801617AC;
+    s32 p1ShieldR = D_800D1EB4;
+    s32 p1ShieldG = D_800D1EB8;
+    s32 p1ShieldB = D_800D1EBC;
+    f32 p1Boost = D_800D19AC[4];
+    s32 savedPlayerNum = gPlayerNum;
+    Player* p2 = &gPlayer[1];
+
+    if (!sInit || (D_hud_80161730 == 0)) {
+        sInit = true;
+        sP2BombState = BOMB_COUNTER_INIT;
+        sP2HudBombCount = gBombCount[1];
+        sP2BombAnim = 0.0f;
+        sP2ShieldScale = 1.0f;
+        for (s32 i = 0; i < 6; i++) {
+            sP2BombColors[i] = 255.0f;
+        }
+    }
+
+    // Swap in Player 2's state
+    sBombCounterState = sP2BombState;
+    sHudBombCount = sP2HudBombCount;
+    D_80161770 = sP2BombColors[0];
+    D_80161774 = sP2BombColors[1];
+    D_80161778 = sP2BombColors[2];
+    D_8016177C = sP2BombColors[3];
+    D_80161780 = sP2BombColors[4];
+    D_80161784 = sP2BombColors[5];
+    D_800D19F0 = sP2BombAnim;
+    gPlayerNum = 1;
+
+    gDPSetTextureFilter(gMasterDisp++, G_TF_POINT);
+
+    if (gPlayState != PLAY_PAUSE) {
+        HUD_Radar();
+    }
+
+    // Shield gauge
+    D_801617A8 = sP2ShieldScale;
+    D_801617AC = p2->shields / ((256.0f * D_801617A8) - 1.0f);
+    if (D_801617AC > 1.0f) {
+        D_801617AC = 1.0f;
+    }
+    D_800D1EB4 = D_800D1EB8 = D_800D1EBC = 255;
+    HUD_PlayerShieldGauge_Draw(20.0f, 18.0f);
+
+    RCP_SetupDL_36();
+    if ((gLevelMode != LEVELMODE_TURRET) && (D_hud_80161708 != 0)) {
+        HUD_BoostGauge_Draw(246.0f, 28.0f);
+        HUD_BombCounter_Draw(250.0f, 38.0f);
+    }
+
+    HUD_EdgeArrows_Update();
+
+    gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
+
+    // Keep Player 2's state, put Player 1's back
+    sP2BombState = sBombCounterState;
+    sP2HudBombCount = sHudBombCount;
+    sP2BombColors[0] = D_80161770;
+    sP2BombColors[1] = D_80161774;
+    sP2BombColors[2] = D_80161778;
+    sP2BombColors[3] = D_8016177C;
+    sP2BombColors[4] = D_80161780;
+    sP2BombColors[5] = D_80161784;
+    sP2BombAnim = D_800D19F0;
+
+    sBombCounterState = p1BombState;
+    sHudBombCount = p1HudBombCount;
+    D_80161770 = p1BombColors[0];
+    D_80161774 = p1BombColors[1];
+    D_80161778 = p1BombColors[2];
+    D_8016177C = p1BombColors[3];
+    D_80161780 = p1BombColors[4];
+    D_80161784 = p1BombColors[5];
+    D_800D19F0 = p1BombAnim;
+    D_801617A8 = p1ShieldA8;
+    D_801617AC = p1ShieldAC;
+    D_800D1EB4 = p1ShieldR;
+    D_800D1EB8 = p1ShieldG;
+    D_800D1EBC = p1ShieldB;
+    D_800D19AC[4] = p1Boost;
+    gPlayerNum = savedPlayerNum;
+}
+
 void HUD_BombCounter_Draw(f32 x, f32 y) {
     s32 i;
     s32 sp68;
@@ -3800,7 +3946,7 @@ void HUD_Draw(void) {
         }
     }
 
-    if (gCamCount != 1) {
+    if (gVersusMode) {
         HUD_VS_Radar();
     } else {
         HUD_SinglePlayer();

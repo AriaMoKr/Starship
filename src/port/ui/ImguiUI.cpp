@@ -11,6 +11,8 @@
 #include <libultraship/libultraship.h>
 #include <Fast3D/interpreter.h>
 #include "port/Engine.h"
+#include "port/CoopUpdate.h"
+#include "coop_version.h"
 #include "port/notification/notification.h"
 #include "utils/StringHelper.h"
 
@@ -724,6 +726,49 @@ void DrawEnhancementsMenu() {
     }
 }
 
+// @coop: split-screen co-op settings
+static const char* coopLayouts[] = {
+    "Side by side (4:3)",
+    "Over and under (widescreen)",
+    "Over and under (16:9 each)",
+    "Separate window for Player 2 (16:9 each)",
+};
+
+void DrawCoopMenu() {
+    if (UIWidgets::BeginMenu("Co-op")) {
+        ImGui::Dummy(ImVec2(260, 0.0f));
+        ImGui::Text(COOP_PRODUCT_NAME);
+        ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
+        UIWidgets::Spacer(0);
+        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
+                .tooltip = "Player 2 (the second controller) takes Falco's place in the campaign. "
+                           "Takes effect when the next level starts."
+            });
+        UIWidgets::Spacer(0);
+        UIWidgets::CVarCombobox("Screen layout", "gCoopLayout", coopLayouts, {
+                .tooltip = "Side by side: two 4:3 screens next to each other.\n"
+                           "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
+                           "window.\n"
+                           "Over and under (16:9 each): Player 1 on top, Player 2 below, each a 16:9 picture, "
+                           "centered with black bars at the sides.\n"
+                           "Separate window: Player 1 stays in this window and Player 2 gets a window of its own "
+                           "that you can drag to another monitor. Both are 16:9. Double-click the Player 2 window "
+                           "(or press F11 in it) for full screen; closing it goes back to side by side. "
+                           "DirectX only.",
+                .defaultIndex = 0,
+            });
+        UIWidgets::Spacer(0);
+        UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
+                .tooltip = "Asks GitHub whether a newer version is out and offers to install it.",
+                .defaultValue = true
+            });
+        if (ImGui::Button("Check for updates now")) {
+            CoopUpdate_StartCheck(true);
+        }
+        ImGui::EndMenu();
+    }
+}
+
 void DrawCheatsMenu() {
     if (UIWidgets::BeginMenu("Cheats")) {
         UIWidgets::CVarCheckbox("Infinite Lives", "gInfiniteLives");
@@ -746,6 +791,10 @@ void DrawCheatsMenu() {
             }
         UIWidgets::CVarCheckbox("Self destruct button", "gHit64SelfDestruct", {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
+            });
+        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
+                .tooltip = "Player 2 (controller port 2) takes Falco's place in the campaign, on the bottom half "
+                           "of the screen. Takes effect when the next level starts."
             });
         UIWidgets::CVarCheckbox("Start with Falco dead", "gHit64FalcoDead", {
                 .tooltip = "Start the level with with Falco dead."
@@ -930,6 +979,10 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawCheatsMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawCoopMenu();
 
         ImGui::SetCursorPosY(0.0f);
 

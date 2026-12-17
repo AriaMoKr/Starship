@@ -105,6 +105,16 @@ void Map_LevelSelect(void) {
     if (gControllerPress[0].button & A_BUTTON) {
         timer = 15;
         startLevel = 1;
+        // @coop: the result goes in the map box of the level picked (it used to go in the next empty box, so a
+        // replayed level filled a new box). A different level in that box starts it fresh; the same level keeps its
+        // best score (see Map_RecordMissionHits).
+        if ((sCurrentPlanetId >= 0) && (sCurrentPlanetId < PLANET_MAX)) {
+            if (gMissionPlanet[mission] != sCurrentPlanetId) {
+                gMissionHitCount[mission] = 0;
+            }
+            gMissionNumber = mission;
+            gMissionPlanet[mission] = sCurrentPlanetId;
+        }
     }
 
     if (timer > 0) {

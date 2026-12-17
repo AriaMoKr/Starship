@@ -693,7 +693,7 @@ void PlayerShot_ApplyDamageToActor(PlayerShot* shot, Actor* actor, s32 hitIndex)
             actor->lockOnTimers[shot->sourceId] = 0;
         }
     }
-    actor->dmgSource = shot->sourceId + 1;
+    actor->dmgSource = Coop_DmgSource(shot->sourceId);
     actor->hitPos.x = shot->obj.pos.x;
     actor->hitPos.y = shot->obj.pos.y;
     actor->hitPos.z = shot->obj.pos.z;
@@ -805,7 +805,7 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                                 if ((actor->aiType >= AI360_WOLF) && (actor->aiType < AI360_ENEMY) &&
                                     (((gCurrentLevel == LEVEL_VENOM_2) &&
                                       (shot->sourceId <= NPC_SHOT_ID + AI360_PEPPY)) ||
-                                     ((gCurrentLevel != LEVEL_VENOM_2) && (shot->sourceId == AI360_FOX))) &&
+                                     ((gCurrentLevel != LEVEL_VENOM_2) && ((shot->sourceId == AI360_FOX) || (gCoopMode && (shot->sourceId == 1))))) &&
                                     (shot->obj.id != PLAYERSHOT_LOCK_ON) &&
                                     (fabsf(actor->obj.pos.x - shot->obj.pos.x) < 500.0f) &&
                                     (fabsf(actor->obj.pos.y - shot->obj.pos.y) < 300.0f) &&
@@ -833,6 +833,7 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                 }
             }
         }
+        // @coop: co-op players can shoot each other in all-range mode, for half damage (see below)
         if (gLevelMode == LEVELMODE_ALL_RANGE) {
             for (i = 0, player = gPlayer; i < gCamCount; i++, player++) {
                 test.x = 50.0f;
@@ -877,13 +878,16 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                     } else {
                         PlayerShot_Impact(shot);
                         if (player->hitTimer == 0) {
+                            // @coop: a shot from the other co-op player does half damage
+                            s32 coopHalf = (gCoopMode && (shot->sourceId >= 0) && (shot->sourceId < gCamCount)) ? 2 : 1;
+
                             if (gPlayer[0].form == FORM_ON_FOOT) {
-                                Player_ApplyDamage(player, 0, 60);
+                                Player_ApplyDamage(player, 0, 60 / coopHalf);
                             } else {
-                                Player_ApplyDamage(player, 0, 20);
+                                Player_ApplyDamage(player, 0, 20 / coopHalf);
                             }
                             player->unk_284 = 1;
-                            if (gCamCount != 1) {
+                            if ((gCamCount != 1) && !gCoopMode) {
                                 player->attacker = shot->sourceId + 1;
                             }
                             player->knockback.x = shot->vel.x * 0.1f;
@@ -1113,8 +1117,10 @@ void PlayerShot_DrawLaser(PlayerShot* shot) {
             width = 2.0f;
             length = 10.0f;
         }
-        if ((gLaserStrength[0] > LASERS_SINGLE) && (shot->unk_58 == 0)) {
-            switch (gLaserStrength[0]) {
+        // @coop: draw the shot with its own shooter's laser level (was always Player 1's)
+        s32 shooter = (gCoopMode && (shot->sourceId >= 0) && (shot->sourceId < gCamCount)) ? shot->sourceId : 0;
+        if ((gLaserStrength[shooter] > LASERS_SINGLE) && (shot->unk_58 == 0)) {
+            switch (gLaserStrength[shooter]) {
                 case LASERS_TWIN:
                     break;
                 case LASERS_HYPER:
@@ -1650,8 +1656,11 @@ void PlayerShot_UpdateBeam(PlayerShot* shot, s32 index) {
             Effect_SpawnTimedSfxAtPos(&shot->obj.pos, NA_SE_EN_REFLECT);
         }
         if ((gCamCount != 4) && (gCurrentLevel != LEVEL_AQUAS)) {
-            if ((shot->sourceId == TEAM_ID_FOX) && (gLaserStrength[0] != LASERS_SINGLE) &&
-                (gPlayer[0].form != FORM_LANDMASTER)) {
+            // @coop: either co-op player's twin lasers leave two ground hits (was Player 1's only)
+            s32 shooter = (gCoopMode && (shot->sourceId >= 0) && (shot->sourceId < gCamCount)) ? shot->sourceId
+                                                                                              : TEAM_ID_FOX;
+            if ((shot->sourceId == shooter) && (gLaserStrength[shooter] != LASERS_SINGLE) &&
+                (gPlayer[shooter].form != FORM_LANDMASTER)) {
                 Matrix_RotateY(gCalcMatrix, shot->obj.rot.y * M_DTOR, MTXF_NEW);
                 Matrix_RotateX(gCalcMatrix, shot->obj.rot.x * M_DTOR, MTXF_APPLY);
                 Matrix_RotateZ(gCalcMatrix, shot->obj.rot.z * M_DTOR, MTXF_APPLY);
@@ -1738,6 +1747,11 @@ bool PlayerShot_FindLockTarget(PlayerShot* shot) {
         lockRange = 200.0f;
     }
     for (i = 0, actor = &gActors[0]; i < ARRAY_COUNT(gActors); i++, actor++) {
+        // @coop: in all-range mode nobody locks on to a friendly ship (the team, or anything flying for a player)
+        if (gCoopMode && (gLevelMode == LEVELMODE_ALL_RANGE) && (actor->obj.id == OBJ_ACTOR_ALLRANGE) &&
+            (actor->aiType <= AI360_PEPPY)) {
+            continue;
+        }
         if ((actor->obj.status == OBJ_ACTIVE) && (actor->info.targetOffset != 0.0f) &&
             ((actor->lockOnTimers[shot->sourceId] == 0) && (fabsf(shot->obj.pos.x - actor->obj.pos.x) <= lockRange) &&
              (fabsf(shot->obj.pos.y - (actor->obj.pos.y + actor->info.targetOffset)) <= lockRange) &&
@@ -1754,7 +1768,7 @@ bool PlayerShot_FindLockTarget(PlayerShot* shot) {
             return true;
         }
     }
-    if (gVersusMode) {
+    if (gVersusMode && !gCoopMode) { // @coop: players never lock on to each other
         for (i = 0, player = gPlayer; i < gCamCount; i++, player++) {
             if ((player->state == PLAYERSTATE_ACTIVE) && !player->somersault && (player->form != FORM_ON_FOOT) &&
                 (i != shot->sourceId) && (gVsLockOnTimers[i][shot->sourceId] == 0) &&
@@ -1788,7 +1802,8 @@ void PlayerShot_SearchLockOnTarget(PlayerShot* shot) {
     } else {
         bool rapidFire = CVarGetInteger("gRapidFire", 0) == 1;
         if ((shot->obj.pos.y < gGroundHeight) || PlayerShot_FindLockTarget(shot) ||
-            (!(gControllerHold[gMainController].button & A_BUTTON) ^ rapidFire) || (shot->timer == 0)) {
+            (!(gControllerHold[Coop_ControllerForPlayer(shot->sourceId)].button & A_BUTTON) ^ rapidFire) ||
+            (shot->timer == 0)) {
             Object_Kill(&shot->obj, shot->sfxSource);
         }
     }
@@ -1949,14 +1964,14 @@ void PlayerShot_ApplyExplosionDamage(PlayerShot* shot, s32 damage) {
                     (actor->obj.id == OBJ_ACTOR_CO_MOLE_MISSILE)) {
                     actor->dmgType = DMG_EXPLOSION;
                     actor->dmgPart = 0;
-                    actor->dmgSource = shot->sourceId + 1;
+                    actor->dmgSource = Coop_DmgSource(shot->sourceId);
                     actor->damage = damage;
 
                     if (actor->info.bonus != 0) {
                         shot->bonus++;
                     }
                 } else if ((actor->obj.id == OBJ_ACTOR_EVENT) && (actor->scale >= 0.5f) && (damage > 30)) {
-                    actor->dmgSource = shot->sourceId + 1;
+                    actor->dmgSource = Coop_DmgSource(shot->sourceId);
                     actor->vel.x = dx * 0.03f;
                     actor->vel.y = dy * 0.03f;
                     actor->vel.z = dz * 0.03f;
@@ -1971,7 +1986,7 @@ void PlayerShot_ApplyExplosionDamage(PlayerShot* shot, s32 damage) {
                 } else {
                     actor->dmgType = DMG_EXPLOSION;
                     actor->dmgPart = 0;
-                    actor->dmgSource = shot->sourceId + 1;
+                    actor->dmgSource = Coop_DmgSource(shot->sourceId);
                     actor->damage = damage;
                     if (actor->info.bonus != 0) {
                         shot->bonus++;
@@ -2071,7 +2086,8 @@ void PlayerShot_UpdateBomb(PlayerShot* shot) {
                         break;
                     }
                 } else {
-                    if (gControllerPress[gMainController].button & gBombButton[shot->sourceId]) {
+                    if (gControllerPress[Coop_ControllerForPlayer(shot->sourceId)].button &
+                        gBombButton[shot->sourceId]) {
                         PlayerShot_ExplodeBomb(shot);
                         break;
                     }

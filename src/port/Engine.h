@@ -32,6 +32,7 @@ class GameEngine {
     GameEngine();
     void StartFrame() const;
     static bool GenAssetFile(bool exitOnFail = true);
+    static bool GenAssetFileFromPath(const std::string& romPath);
     static void Create();
     static void HandleAudioThread();
     static void StartAudioFrame();

@@ -1418,7 +1418,7 @@ void func_tank_800481F4(Player* player) {
                     if (temp_v0 != 0) {
                         Player_ApplyDamage(player, temp_v0, actor->info.damage);
                         actor->dmgType = DMG_COLLISION;
-                        actor->dmgSource = player->num + 1;
+                        actor->dmgSource = Coop_DmgSource(player->num);
                     }
                 } else if (actor->obj.id == OBJ_ACTOR_207) {
                     if (func_tank_80046E40(player, actor->info.hitbox, &sp98, actor->obj.pos.x, actor->obj.pos.y,

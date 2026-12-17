@@ -150,9 +150,11 @@ void Graphics_InitializeTask(u32 frameCount) {
     gFrameBuffer = &gFrameBuffers[frameCount % 3];
     gTextureRender = &gTextureRenderBuffer[0];
 
-    gGfxMatrix = &sGfxMatrixStack[0];
-    gCalcMatrix = &sCalcMatrixStack[0];
-    gInterpolationMatrix = &sInterpolationMatrixStack[0];
+    // @coop: start a few entries in, so a stray extra pop lands inside the stack instead of on the variable
+    // stored just before it in memory (which nulled gCalcMatrix and crashed split-screen co-op)
+    gGfxMatrix = &sGfxMatrixStack[4];
+    gCalcMatrix = &sCalcMatrixStack[4];
+    gInterpolationMatrix = &sInterpolationMatrixStack[4];
 
     D_80178710 = &D_80178580[0];
 }

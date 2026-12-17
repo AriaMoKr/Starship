@@ -21,11 +21,14 @@ Matrix gIdentityMatrix = { {
     { 0.0f, 0.0f, 0.0f, 1.0f },
 } };
 
+// @coop: stacks enlarged (were 0x1000) because split-screen co-op draws the level twice per frame. Overflowing a
+// stack used to overwrite the pointer stored right after it and crash.
+#define MATRIX_STACK_SIZE 0x4000
 Matrix* gGfxMatrix;
-Matrix sGfxMatrixStack[0x1000];
+Matrix sGfxMatrixStack[MATRIX_STACK_SIZE];
 Matrix* gCalcMatrix;
-Matrix sCalcMatrixStack[0x1000];
-Matrix sInterpolationMatrixStack[0x1000];
+Matrix sCalcMatrixStack[MATRIX_STACK_SIZE];
+Matrix sInterpolationMatrixStack[MATRIX_STACK_SIZE];
 Matrix* gInterpolationMatrix = &sInterpolationMatrixStack[0];
 
 // Copies src Matrix into dst
@@ -42,11 +45,14 @@ void Matrix_Copy(Matrix* dst, Matrix* src) {
 
 // Makes a copy of the stack's current matrix and puts it on the top of the stack
 void Matrix_Push(Matrix** mtxStack) {
-    FrameInterpolation_RecordMatrixPush(mtxStack);
-
-    if (mtxStack == NULL || *mtxStack == NULL) {
-        int bp = 0;
+    // @coop: never write past the end of a stack (checked before anything is recorded)
+    if ((*mtxStack == &sGfxMatrixStack[MATRIX_STACK_SIZE - 1]) ||
+        (*mtxStack == &sCalcMatrixStack[MATRIX_STACK_SIZE - 1]) ||
+        (*mtxStack == &sInterpolationMatrixStack[MATRIX_STACK_SIZE - 1])) {
+        return;
     }
+
+    FrameInterpolation_RecordMatrixPush(mtxStack);
 
     Matrix_Copy(*mtxStack + 1, *mtxStack);
     (*mtxStack)++;

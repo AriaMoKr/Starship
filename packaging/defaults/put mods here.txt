@@ -1,0 +1,1 @@
+Starship mods (.o2r / .otr) go in this folder.

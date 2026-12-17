@@ -1,3 +1,4 @@
+#include "log/luslog.h"
 #include "global.h"
 #include "assets/ast_corneria.h"
 #include "assets/ast_sector_x.h"
@@ -2196,23 +2197,35 @@ void ActorSupplies_Draw(ActorEvent* this) {
                        gAmbientB);
 }
 
-void func_enmy_80067A40(void) {
-    AUDIO_PLAY_SFX(NA_SE_WING_REPAIR, gPlayer[0].sfxSource, 0);
+// @coop: repairs the wings of the player who picked the item up (was always Player 1)
+static void Item_RepairWings(s32 playerNum) {
+    Player* player = &gPlayer[playerNum];
 
-    if (gPlayer[0].arwing.rightWingState <= WINGSTATE_BROKEN) {
-        gRightWingFlashTimer[0] = 1050;
-        gPlayer[0].arwing.rightWingState = WINGSTATE_INTACT;
+    AUDIO_PLAY_SFX(NA_SE_WING_REPAIR, player->sfxSource, 0);
+
+    if (player->arwing.rightWingState <= WINGSTATE_BROKEN) {
+        gRightWingFlashTimer[playerNum] = 1050;
+        player->arwing.rightWingState = WINGSTATE_INTACT;
     }
-    if (gPlayer[0].arwing.leftWingState <= WINGSTATE_BROKEN) {
-        gLeftWingFlashTimer[0] = 1050;
-        gPlayer[0].arwing.leftWingState = WINGSTATE_INTACT;
+    if (player->arwing.leftWingState <= WINGSTATE_BROKEN) {
+        gLeftWingFlashTimer[playerNum] = 1050;
+        player->arwing.leftWingState = WINGSTATE_INTACT;
     }
 
     if (gExpertMode) {
-        gRightWingHealth[0] = gLeftWingHealth[0] = 10;
+        gRightWingHealth[playerNum] = gLeftWingHealth[playerNum] = 10;
     } else {
-        gRightWingHealth[0] = gLeftWingHealth[0] = 60;
+        gRightWingHealth[playerNum] = gLeftWingHealth[playerNum] = 60;
     }
+}
+
+void func_enmy_80067A40(void) {
+    Item_RepairWings(0);
+}
+
+static bool Item_PlayerWingsBroken(s32 playerNum) {
+    return (gPlayer[playerNum].arwing.leftWingState <= WINGSTATE_BROKEN) ||
+           (gPlayer[playerNum].arwing.rightWingState <= WINGSTATE_BROKEN);
 }
 
 void Item1up_Update(Item1UP* this) {
@@ -2261,6 +2274,10 @@ void ItemPickup_Update(Item* this) {
                     if (gLaserStrength[this->playerNum] > LASERS_HYPER) {
                         gLaserStrength[this->playerNum] = LASERS_HYPER;
                     }
+                    if (gCoopMode) {
+                        LUSLOG_INFO("[coop] lasers upgraded for P%d -> %d", this->playerNum + 1,
+                                    gLaserStrength[this->playerNum]);
+                    }
 
                     Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_TWIN_LASER_GET, this->playerNum);
 
@@ -2293,6 +2310,18 @@ void ItemPickup_Update(Item* this) {
 }
 
 void ItemLasers_Update(ItemLasers* this) {
+    // @coop: a laser upgrade stays a laser upgrade; if the player who grabs it has a broken wing, it fixes the wing
+    // for them instead (in single player it turns into a wing repair as soon as Player 1's wing is broken)
+    if (gCoopMode) {
+        if ((this->state == 0) && this->collected && Item_PlayerWingsBroken(this->playerNum)) {
+            LUSLOG_INFO("[coop] laser item fixed P%d's wing instead", this->playerNum + 1);
+            Item_RepairWings(this->playerNum);
+            Object_Kill(&this->obj, this->sfxSource);
+            return;
+        }
+        ItemPickup_Update(this);
+        return;
+    }
     if (!gVersusMode && ((gPlayer[0].arwing.leftWingState <= WINGSTATE_BROKEN) ||
                          (gPlayer[0].arwing.rightWingState <= WINGSTATE_BROKEN))) {
         this->obj.id = OBJ_ITEM_WING_REPAIR;
@@ -2399,7 +2428,7 @@ void ItemWingRepair_Update(ItemWingRepair* this) {
     Item_CheckBounds(this);
     Item_SpinPickup(this);
     if (this->collected) {
-        func_enmy_80067A40();
+        Item_RepairWings(this->playerNum);
         Object_Kill(&this->obj, this->sfxSource);
     }
 
@@ -2845,13 +2874,22 @@ void Actor_Update(Actor* this) {
                 gChargeTimers[i] = 0;
             }
         }
-    } else if (this->lockOnTimers[TEAM_ID_FOX] != 0) {
+    } else {
+        // @coop: check each co-op player's lock-on against their own controller
         bool rapidFire = CVarGetInteger("gRapidFire", 0) == 1;
-        if (!(gControllerHold[gMainController].button & A_BUTTON) ||
-            (rapidFire && (gControllerHold[gMainController].button & A_BUTTON))) {
-            this->lockOnTimers[TEAM_ID_FOX]--;
+        s32 players = gCoopMode ? 2 : 1;
+
+        for (i = 0; i < players; i++) {
+            if (this->lockOnTimers[i] != 0) {
+                s32 port = Coop_ControllerForPlayer(i);
+
+                if (!(gControllerHold[port].button & A_BUTTON) ||
+                    (rapidFire && (gControllerHold[port].button & A_BUTTON))) {
+                    this->lockOnTimers[i]--;
+                }
+                gChargeTimers[i] = 0;
+            }
         }
-        gChargeTimers[0] = 0;
     }
 
     if (this->timer_0C4 != 0) {

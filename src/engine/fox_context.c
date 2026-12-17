@@ -309,6 +309,12 @@ s32 gVsPointsToWin;
 s32 gVsMatchType;
 s32 gVsTimeTrialLimit;
 bool gVersusMode;
+bool gCoopMode = false;
+bool gCoopP2Hidden = true;
+bool gCoopForce43 = false; // true while a co-op view is drawn into its own frame
+float gCoopViewAspect = 0.0f;
+bool gCoopRetryToMap = false;
+bool gCoopKeepRadarMarks = false; // radar marks survive Player 1's radar, for Player 2's // pause-menu Retry in co-op: back to the world map // that frame's aspect ratio (0 = 4:3)
 u16 gBoostButton[4];
 u16 gBrakeButton[4];
 u16 gShootButton[4];

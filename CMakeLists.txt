@@ -270,6 +270,24 @@ include_directories(
   ${dr_libs_SOURCE_DIR}
 )
 
+# Starship: Co-op Unleashed: our libultraship changes (split-screen rendering, the separate Player 2 window) are kept as
+# a patch so the submodule can stay on the upstream commit. Apply it once; skip it if it's already applied.
+set(COOP_LUS_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch)
+execute_process(COMMAND git apply --reverse --check ${COOP_LUS_PATCH}
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
+                RESULT_VARIABLE COOP_LUS_ALREADY_APPLIED OUTPUT_QUIET ERROR_QUIET)
+if(NOT COOP_LUS_ALREADY_APPLIED EQUAL 0)
+    execute_process(COMMAND git apply --whitespace=nowarn ${COOP_LUS_PATCH}
+                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
+                    RESULT_VARIABLE COOP_LUS_PATCH_RESULT)
+    if(NOT COOP_LUS_PATCH_RESULT EQUAL 0)
+        message(FATAL_ERROR "Couldn't apply ${COOP_LUS_PATCH} to libultraship. Run 'git submodule update --init' "
+                            "for a clean libultraship and configure again.")
+    endif()
+    message(STATUS "Applied the Co-op Unleashed libultraship patch")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${COOP_LUS_PATCH})
+
 add_subdirectory(libultraship ${CMAKE_CURRENT_SOURCE_DIR}/libultraship)
 add_dependencies(${PROJECT_NAME} libultraship)
 target_link_libraries(${PROJECT_NAME} PRIVATE libultraship)

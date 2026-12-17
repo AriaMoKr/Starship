@@ -1,5 +1,10 @@
 #include "Engine.h"
+#include <algorithm>
+#include <string>
+#include <vector>
+#include <SDL2/SDL.h>
 #include "ui/ImguiUI.h"
+#include "CoopUpdate.h"
 #include "StringHelper.h"
 
 #include "extractor/GameExtractor.h"
@@ -79,7 +84,12 @@ GameEngine::GameEngine() {
     AllocConsole();
 #endif
 
+    // @coop: a ROM the installer copied in as baserom.z64 is extracted right away, with no file picker
+    const std::string installedRom = Ship::Context::GetPathRelativeToAppDirectory("baserom.z64");
+
     if (std::filesystem::exists(main_path)) {
+        archiveFiles.push_back(main_path);
+    } else if (std::filesystem::exists(installedRom) && GenAssetFileFromPath(installedRom)) {
         archiveFiles.push_back(main_path);
     } else {
         if (ShowYesNoBox("Starship - Asset Extraction", "Please provide a Starfox 64 ROM.\n\nSupported Versions:\nUS 1.0\nUS 1.1\n\nAssets will be extracted into an O2R file.") == IDYES) {
@@ -292,6 +302,26 @@ bool GameEngine::GenAssetFile(bool exitOnFail) {
     return extractor->GenerateOTR();
 }
 
+// @coop: extract from a known ROM file (see baserom.z64 above); false if it is missing or not a supported ROM
+bool GameEngine::GenAssetFileFromPath(const std::string& romPath) {
+    auto extractor = new GameExtractor();
+
+    if (!extractor->SelectGameFromPath(romPath)) {
+        return false;
+    }
+    auto game = extractor->ValidateChecksum();
+    if (!game.has_value()) {
+        ShowMessage("Unsupported ROM",
+                    "The ROM copied in by the installer (baserom.z64) is not a supported Star Fox 64 ROM.\n\n"
+                    "You can pick another one next.");
+        return false;
+    }
+    ShowMessage(("Starship - Extraction - Found " + game.value()).c_str(),
+                "First launch: the game data will now be extracted from your ROM.\n\nThis may take a few minutes.",
+                SDL_MESSAGEBOX_INFORMATION);
+    return extractor->GenerateOTR();
+}
+
 void GameEngine::Create() {
     const auto instance = Instance = new GameEngine();
     instance->AudioInit();
@@ -302,6 +332,7 @@ void GameEngine::Create() {
     osSetTime(0);
 #endif
     PortEnhancements_Init();
+    CoopUpdate_StartCheck(false); // @coop: offer newer releases from GitHub
 }
 
 void GameEngine::Destroy() {
@@ -626,9 +657,92 @@ Fast::Interpreter* GameEngine_GetInterpreter() {
              .get();
 }
 
+// @coop: while a co-op view is drawn into its own 4:3 frame, lay the HUD and backgrounds out for 4:3
+extern "C" bool gCoopForce43;
+extern "C" float gCoopViewAspect;
+// While a co-op view is drawn, the game sees that view's aspect ratio (4:3, or the wide over-under strip)
+static float CoopAspect(float aspect) {
+    if (!gCoopForce43) {
+        return aspect;
+    }
+    return (gCoopViewAspect > 0.0f) ? gCoopViewAspect : (4.0f / 3.0f);
+}
+
+// @coop: by default every gamepad drives port 1 and ports 2-4 ignore all gamepads. With split-screen co-op on, the
+// gamepads are split by controller number (Steam Input's controller 1, 2...): every device numbered like the first
+// controller drives Player 1, every device numbered like the second drives Player 2. Matching by number, not by single
+// device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam silences, and Steam's
+// virtual pad), and both copies must go to the same player.
+extern "C" void Coop_AssignGamepads(bool coop) {
+    static std::string sLastLog;
+    auto deck = Ship::Context::GetInstance()->GetControlDeck();
+    if (deck == nullptr) {
+        return;
+    }
+    auto manager = deck->GetConnectedPhysicalDeviceManager();
+    if (manager == nullptr) {
+        return;
+    }
+
+    struct Pad {
+        int32_t id;
+        int playerIndex;
+    };
+    std::vector<Pad> pads;
+    std::vector<int> numbers; // distinct controller numbers, lowest first
+    std::string log = coop ? "Co-op gamepads:" : "Gamepads (co-op off):";
+    for (auto& [id, name] : manager->GetConnectedSDLGamepadNames()) {
+        SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
+        int playerIndex = (pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1;
+        pads.push_back({ id, playerIndex });
+        if ((playerIndex >= 0) && (std::find(numbers.begin(), numbers.end(), playerIndex) == numbers.end())) {
+            numbers.push_back(playerIndex);
+        }
+        log += " [" + std::to_string(id) + " \"" + name + "\" #" + std::to_string(playerIndex) + "]";
+    }
+    std::sort(numbers.begin(), numbers.end());
+    std::sort(pads.begin(), pads.end(), [](const Pad& a, const Pad& b) { return a.id < b.id; });
+
+    // Which pads belong to Player 2
+    std::vector<int32_t> p2;
+    if (coop) {
+        if (numbers.size() >= 2) {
+            for (auto& pad : pads) {
+                if (pad.playerIndex == numbers[1]) {
+                    p2.push_back(pad.id);
+                }
+            }
+        } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
+            // No usable controller numbers: split the two pads by connection order
+            p2.push_back(pads[1].id);
+        }
+    }
+
+    for (auto& pad : pads) {
+        bool isP2 = std::find(p2.begin(), p2.end(), pad.id) != p2.end();
+        if (isP2) {
+            manager->IgnoreInstanceIdForPort(0, pad.id);
+            manager->UnignoreInstanceIdForPort(1, pad.id);
+        } else {
+            // Player 1 gets everything that isn't Player 2's, so a pad is never left driving nobody
+            manager->UnignoreInstanceIdForPort(0, pad.id);
+            manager->IgnoreInstanceIdForPort(1, pad.id);
+        }
+    }
+
+    log += " -> P2:";
+    for (auto id : p2) {
+        log += " " + std::to_string(id);
+    }
+    if (log != sLastLog) {
+        sLastLog = log;
+        SPDLOG_INFO("{}", log);
+    }
+}
+
 extern "C" float GameEngine_GetAspectRatio() {
     auto interpreter = GameEngine_GetInterpreter();
-    return interpreter->mCurDimensions.aspect_ratio;
+    return CoopAspect(interpreter->mCurDimensions.aspect_ratio);
 }
 
 extern "C" uint32_t GameEngine_GetGameVersion() {
@@ -750,23 +864,23 @@ extern "C" float OTRGetHUDAspectRatio() {
 
 extern "C" float OTRGetDimensionFromLeftEdge(float v) {
     auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 - interpreter->mNativeDimensions.height / 2 * interpreter->mCurDimensions.aspect_ratio + (v));
+    return (interpreter->mNativeDimensions.width / 2 - interpreter->mNativeDimensions.height / 2 * CoopAspect(interpreter->mCurDimensions.aspect_ratio) + (v));
 }
 
 extern "C" float OTRGetDimensionFromRightEdge(float v) {
     auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 + interpreter->mNativeDimensions.height / 2 * interpreter->mCurDimensions.aspect_ratio -
+    return (interpreter->mNativeDimensions.width / 2 + interpreter->mNativeDimensions.height / 2 * CoopAspect(interpreter->mCurDimensions.aspect_ratio) -
             (interpreter->mNativeDimensions.width - v));
 }
 
 extern "C" float OTRGetDimensionFromLeftEdgeForcedAspect(float v, float aspectRatio) {
     auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 - interpreter->mNativeDimensions.height / 2 * (aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) + (v));
+    return (interpreter->mNativeDimensions.width / 2 - interpreter->mNativeDimensions.height / 2 * CoopAspect(aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) + (v));
 }
 
 extern "C" float OTRGetDimensionFromRightEdgeForcedAspect(float v, float aspectRatio) {
     auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 + interpreter->mNativeDimensions.height / 2 * (aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) -
+    return (interpreter->mNativeDimensions.width / 2 + interpreter->mNativeDimensions.height / 2 * CoopAspect(aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) -
             (interpreter->mNativeDimensions.width - v));
 }
 
