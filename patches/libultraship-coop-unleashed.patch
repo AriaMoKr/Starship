@@ -15,7 +15,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..792a5e34 100644
+index 806a858e..4cf34319 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -13,6 +13,8 @@
@@ -120,7 +120,7 @@ index 806a858e..792a5e34 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1376,349 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1376,383 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -203,7 +203,41 @@ index 806a858e..792a5e34 100644
 +    }
 +}
 +
++// The game's main window (class N64GAME) in this process
++HWND CoopMainWindow() {
++    static HWND sMain = nullptr;
++    if (sMain != nullptr && IsWindow(sMain)) {
++        return sMain;
++    }
++    sMain = nullptr;
++    EnumWindows(
++        [](HWND h, LPARAM) -> BOOL {
++            DWORD pid = 0;
++            wchar_t cls[32] = {};
++            GetWindowThreadProcessId(h, &pid);
++            GetClassNameW(h, cls, 32);
++            if (pid == GetCurrentProcessId() && wcscmp(cls, L"N64GAME") == 0) {
++                sMain = h;
++                return FALSE;
++            }
++            return TRUE;
++        },
++        0);
++    return sMain;
++}
++
 +LRESULT CALLBACK CoopWndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
++    // Keyboard input typed into a player window goes to the game, as if the main window had focus (F11 and
++    // Alt+Enter are handled below)
++    if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP || msg == WM_CHAR ||
++         (msg == WM_SYSKEYDOWN && w != VK_RETURN)) &&
++        !(msg == WM_KEYDOWN && w == VK_F11)) {
++        HWND main = CoopMainWindow();
++        if (main != nullptr) {
++            PostMessageW(main, msg, w, l);
++            return 0;
++        }
++    }
 +    switch (msg) {
 +        case WM_CLOSE: {
 +            // Closing a player window switches back to the one-screen layout

@@ -1,0 +1,404 @@
+// @coop: automated test support. Nothing here runs unless the STARSHIP_COOP_AUTOTEST / STARSHIP_COOP_BOT environment
+// variables are set, so normal play is never affected.
+//
+//   STARSHIP_COOP_AUTOTEST=<level>   skip the menus and start that level: corneria, meteo, sectorx, area6, sectory,
+//                                    venom1, solar, zoness, andross, macbeth, titania, aquas, fortuna, katina, bolse,
+//                                    sectorz, venom2 (or "1" for Corneria). Add "+2" for the second phase / warp
+//                                    (meteo+2, sectorx+2, venom2+2).
+//   STARSHIP_COOP_BOT=1|god          every co-op player (and Player 1) is flown by a random bot. "god" keeps all the
+//                                    ships at full shields; otherwise they can die, and Player 1 never runs out of lives.
+//   STARSHIP_COOP_TEST_SECONDS=<n>   quit after n seconds (without saving settings)
+//   STARSHIP_COOP_SEED=<n>           bot random seed
+//
+// The test log lines all start with "[cooptest]" in logs/Starship.log.
+
+#include "global.h"
+#include "log/luslog.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <stdio.h>
+
+void Play_Setup(void);
+
+typedef struct {
+    const char* name;
+    LevelId level;
+} CoopTestLevel;
+
+static const CoopTestLevel sTestLevels[] = {
+    { "corneria", LEVEL_CORNERIA }, { "meteo", LEVEL_METEO },     { "sectorx", LEVEL_SECTOR_X },
+    { "area6", LEVEL_AREA_6 },      { "sectory", LEVEL_SECTOR_Y }, { "venom1", LEVEL_VENOM_1 },
+    { "solar", LEVEL_SOLAR },       { "zoness", LEVEL_ZONESS },   { "andross", LEVEL_VENOM_ANDROSS },
+    { "macbeth", LEVEL_MACBETH },   { "titania", LEVEL_TITANIA }, { "aquas", LEVEL_AQUAS },
+    { "fortuna", LEVEL_FORTUNA },   { "katina", LEVEL_KATINA },   { "bolse", LEVEL_BOLSE },
+    { "sectorz", LEVEL_SECTOR_Z },  { "venom2", LEVEL_VENOM_2 },
+};
+
+static const char* CoopTest_Env(const char* name) {
+    const char* v = getenv(name);
+    return ((v != NULL) && (v[0] != '\0')) ? v : NULL;
+}
+
+// Called once on the title screen when STARSHIP_COOP_AUTOTEST is set
+void CoopTest_StartLevel(void) {
+    const char* want = CoopTest_Env("STARSHIP_COOP_AUTOTEST");
+    LevelId level = LEVEL_CORNERIA;
+    s32 phase = 0;
+    size_t i;
+
+    if (want == NULL) {
+        return;
+    }
+    if (strcmp(want, "k") == 0) {
+        level = LEVEL_KATINA;
+    }
+    for (i = 0; i < ARRAY_COUNT(sTestLevels); i++) {
+        size_t n = strlen(sTestLevels[i].name);
+
+        if (strncmp(want, sTestLevels[i].name, n) == 0) {
+            level = sTestLevels[i].level;
+            if (strstr(want, "+2") != NULL) {
+                phase = 1;
+            }
+            break;
+        }
+    }
+    Memory_FreeAll();
+    Play_ClearObjectData();
+    gCurrentLevel = level;
+    gLevelPhase = phase;
+    gGameState = GSTATE_PLAY;
+    gNextGameStateTimer = 2;
+    gPlayState = PLAY_STANDBY;
+    gDrawMode = DRAW_NONE;
+    gHitCount = 0;
+    // Test runs only: let START skip the level intros (the test runner backs up and restores the save file)
+    for (i = 0; i < ARRAY_COUNT(gSaveFile.save.data.planet); i++) {
+        gSaveFile.save.data.planet[i].normalClear = 1;
+    }
+    Play_Setup();
+    LUSLOG_INFO("[cooptest] start level %d phase %d (%s), players %d", level, phase, want,
+                CVarGetInteger("gCoopPlayers", 2));
+}
+
+// Also written to cooptest.log next to the game, flushed line by line (the runner reads it after the game quits)
+static void CoopTest_File(const char* text) {
+    FILE* f = fopen("cooptest.log", "a");
+
+    if (f != NULL) {
+        fprintf(f, "%s\n", text);
+        fclose(f);
+    }
+}
+
+// ---- Bot -------------------------------------------------------------------------------------------------------------
+
+typedef struct {
+    u32 seed;
+    s32 stickX, stickY;
+    s32 targetX, targetY;
+    s32 retarget;
+    s32 fireHold;  // frames left holding A (a charge shot)
+    s32 fireTimer; // frames to the next tap
+    s32 boostTimer, boostHold, brakeHold;
+    s32 loopHold;
+} CoopBot;
+
+static CoopBot sBots[4];
+static s32 sBotMode = -1; // -1 unknown, 0 off, 1 on, 2 god
+static s32 sSyncEvent = 0; // all players at once: 1 boost, 2 brake, 3 somersault, 4 Player 1 brakes / rest boost
+static s32 sSyncTimer = 0;
+static s32 sPauseStep = 0;
+static s32 sPauseCount = 0;
+static u32 sBotFrame = 0;
+
+static s32 CoopTest_BotMode(void) {
+    if (sBotMode < 0) {
+        const char* v = CoopTest_Env("STARSHIP_COOP_BOT");
+        sBotMode = (v == NULL) ? 0 : ((strcmp(v, "god") == 0) ? 2 : 1);
+        if (sBotMode != 0) {
+            const char* seed = CoopTest_Env("STARSHIP_COOP_SEED");
+            u32 base = (seed != NULL) ? (u32) strtoul(seed, NULL, 10) : 12345u;
+
+            for (s32 i = 0; i < 4; i++) {
+                memset(&sBots[i], 0, sizeof(CoopBot));
+                sBots[i].seed = base * 2654435761u + (u32) i * 40503u + 1u;
+            }
+        }
+    }
+    return sBotMode;
+}
+
+static s32 CoopTest_Rand(CoopBot* bot, s32 n) {
+    bot->seed = bot->seed * 1103515245u + 12345u;
+    return (s32) ((bot->seed >> 16) % (u32) n);
+}
+
+// Called for each port before its input is read. Returns true if the bot drove it.
+bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
+    CoopBot* bot;
+    u16 buttons = 0;
+    s32 players;
+    bool playing;
+
+    if ((CoopTest_BotMode() == 0) || (port < 0) || (port >= 4)) {
+        return false;
+    }
+    players = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+    if (port >= players) {
+        return false;
+    }
+    bot = &sBots[port];
+    playing = (gGameState == GSTATE_PLAY) && (gPlayState != PLAY_PAUSE);
+
+    if (port == 0) {
+        sBotFrame++;
+        // Every 30 s: everyone does the same thing at the same moment for 2 s
+        if ((sBotFrame % 900) == 450) {
+            sSyncEvent = 1 + CoopTest_Rand(bot, 4);
+            sSyncTimer = 60;
+            LUSLOG_INFO("[cooptest] sync event %d", sSyncEvent);
+        }
+        if (sSyncTimer > 0) {
+            sSyncTimer--;
+        } else {
+            sSyncEvent = 0;
+        }
+    }
+
+    if (gGameState != GSTATE_PLAY) {
+        // Menus, map, game over: keep pressing A to move on
+        if ((port == 0) && ((sBotFrame % 40) == 0)) {
+            buttons |= A_BUTTON;
+        }
+        pad->button = buttons;
+        pad->stick_x = pad->stick_y = 0;
+        pad->err_no = 0;
+        return true;
+    }
+
+    // Skip level intros with START (Player 1)
+    if ((port == 0) && (gPlayer != NULL) && (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO)) {
+        pad->button = ((sBotFrame % 20) == 0) ? START_BUTTON : 0;
+        pad->stick_x = pad->stick_y = 0;
+        pad->err_no = 0;
+        return true;
+    }
+
+    // Pause and resume once a minute (Player 1)
+    if (port == 0) {
+        if ((sBotFrame % 1800) == 1500) {
+            sPauseStep = 1;
+        }
+        if (sPauseStep == 1) {
+            buttons |= START_BUTTON;
+            sPauseStep = 2;
+            sPauseCount++;
+            LUSLOG_INFO("[cooptest] pause%s", "");
+        } else if ((sPauseStep >= 2) && (sPauseStep < 90)) {
+            // STARSHIP_COOP_BOT_RETRY=1: the second pause picks Retry (back to the world map)
+            if ((sPauseCount == 2) && (CoopTest_Env("STARSHIP_COOP_BOT_RETRY") != NULL) && (gPlayState == PLAY_PAUSE)) {
+                if (sPauseStep == 30) {
+                    buttons |= U_JPAD;
+                } else if (sPauseStep == 50) {
+                    buttons |= A_BUTTON;
+                    LUSLOG_INFO("[cooptest] retry%s", "");
+                    CoopTest_File("retry");
+                }
+            }
+            sPauseStep++;
+        } else if (sPauseStep == 90) {
+            if (gPlayState == PLAY_PAUSE) {
+                buttons |= START_BUTTON;
+                LUSLOG_INFO("[cooptest] resume%s", "");
+            }
+            sPauseStep = 0;
+        }
+    }
+    if (!playing || (sPauseStep >= 2)) {
+        pad->button = buttons;
+        pad->stick_x = pad->stick_y = 0;
+        pad->err_no = 0;
+        return true;
+    }
+
+    // Wander the stick
+    if (--bot->retarget <= 0) {
+        bot->retarget = 20 + CoopTest_Rand(bot, 60);
+        bot->targetX = CoopTest_Rand(bot, 151) - 75;
+        bot->targetY = CoopTest_Rand(bot, 151) - 75;
+    }
+    bot->stickX += CLAMP(bot->targetX - bot->stickX, -8, 8);
+    bot->stickY += CLAMP(bot->targetY - bot->stickY, -8, 8);
+
+    // Fire: mostly taps, sometimes a charge shot
+    if (bot->fireHold > 0) {
+        bot->fireHold--;
+        buttons |= gShootButton[port];
+    } else if (--bot->fireTimer <= 0) {
+        bot->fireTimer = 4 + CoopTest_Rand(bot, 6);
+        if (CoopTest_Rand(bot, 40) == 0) {
+            bot->fireHold = 70;
+        } else {
+            buttons |= gShootButton[port];
+        }
+    }
+
+    // Boost / brake now and then
+    if (bot->boostHold > 0) {
+        bot->boostHold--;
+        buttons |= gBoostButton[port];
+    } else if (bot->brakeHold > 0) {
+        bot->brakeHold--;
+        buttons |= gBrakeButton[port];
+    } else if (--bot->boostTimer <= 0) {
+        bot->boostTimer = 150 + CoopTest_Rand(bot, 250);
+        if (CoopTest_Rand(bot, 2) == 0) {
+            bot->boostHold = 30 + CoopTest_Rand(bot, 40);
+        } else {
+            bot->brakeHold = 30 + CoopTest_Rand(bot, 40);
+        }
+    }
+
+    // Somersault (stick back + boost), bombs, rolls, catch-up
+    if (bot->loopHold > 0) {
+        bot->loopHold--;
+        bot->stickY = -80;
+        buttons |= gBoostButton[port];
+    } else if (CoopTest_Rand(bot, 700) == 0) {
+        bot->loopHold = 20;
+    }
+    if (CoopTest_Rand(bot, 500) == 0) {
+        buttons |= gBombButton[port];
+    }
+    if (CoopTest_Rand(bot, 300) == 0) {
+        buttons |= (CoopTest_Rand(bot, 2) == 0) ? Z_TRIG : R_TRIG;
+    }
+    if (CoopTest_Rand(bot, 600) == 0) {
+        buttons |= U_JPAD;
+    }
+
+    switch (sSyncEvent) {
+        case 1:
+            buttons |= gBoostButton[port];
+            break;
+        case 2:
+            buttons |= gBrakeButton[port];
+            break;
+        case 3:
+            if (sSyncTimer > 40) {
+                bot->stickY = -80;
+                buttons |= gBoostButton[port];
+            }
+            break;
+        case 4:
+            buttons |= (port == 0) ? gBrakeButton[port] : gBoostButton[port];
+            break;
+    }
+
+    pad->button = buttons;
+    pad->stick_x = (s8) CLAMP(bot->stickX, -80, 80);
+    pad->stick_y = (s8) CLAMP(bot->stickY, -80, 80);
+    pad->err_no = 0;
+    return true;
+}
+
+// ---- Monitor ---------------------------------------------------------------------------------------------------------
+
+static f64 CoopTest_Now(void) {
+    return (f64) clock() / (f64) CLOCKS_PER_SEC;
+}
+
+// Called once per game update
+void CoopTest_Monitor(void) {
+    static bool sInit = false;
+    static bool sActive = false;
+    static f64 sStart;
+    static f64 sLastLog;
+    static s32 sUpdates = 0;
+    static s32 sLimit = 0;
+    static s32 sLastState = -1;
+    static s32 sLastLevel = -100;
+    static s32 sLastBoss = -1;
+    static s32 sLastPhase = -1;
+    f64 now;
+    s32 i;
+
+    if (!sInit) {
+        const char* secs = CoopTest_Env("STARSHIP_COOP_TEST_SECONDS");
+
+        sInit = true;
+        sActive = (CoopTest_Env("STARSHIP_COOP_AUTOTEST") != NULL) || (CoopTest_BotMode() != 0);
+        sLimit = (secs != NULL) ? atoi(secs) : 0;
+        sStart = sLastLog = CoopTest_Now();
+    }
+    if (!sActive) {
+        return;
+    }
+    sUpdates++;
+    now = CoopTest_Now();
+
+    // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
+    if (gGameState == GSTATE_PLAY) {
+        if (gLifeCount[0] < 3) {
+            gLifeCount[0] = 3;
+        }
+        if (CoopTest_BotMode() == 2) {
+            for (i = 0; i < gCamCount; i++) {
+                if ((gPlayer != NULL) && (gPlayer[i].state == PLAYERSTATE_ACTIVE)) {
+                    gPlayer[i].shields = 255;
+                }
+            }
+        }
+    }
+
+    if ((gGameState != sLastState) || (gCurrentLevel != sLastLevel) || (gBossActive != sLastBoss) ||
+        (gLevelPhase != sLastPhase)) {
+        char ev[160];
+
+        snprintf(ev, sizeof(ev), "event t=%.1f gamestate %d level %d phase %d boss %d coop %d cams %d", now - sStart,
+                 gGameState, gCurrentLevel, gLevelPhase, gBossActive, gCoopMode, gCamCount);
+        LUSLOG_INFO("[cooptest] %s", ev);
+        CoopTest_File(ev);
+        sLastState = gGameState;
+        sLastLevel = gCurrentLevel;
+        sLastBoss = gBossActive;
+        sLastPhase = gLevelPhase;
+    }
+
+    if (now - sLastLog >= 5.0) {
+        char line[512];
+        s32 len;
+        s32 actors = 0;
+
+        for (i = 0; i < ARRAY_COUNT(gActors); i++) {
+            if (gActors[i].obj.status != OBJ_FREE) {
+                actors++;
+            }
+        }
+        len = snprintf(line, sizeof(line), "t=%.0f ups=%.1f state=%d level=%d play=%d boss=%d path=%.0f load=%d actors=%d",
+                       now - sStart, sUpdates / (now - sLastLog), gGameState, gCurrentLevel, gPlayState, gBossActive,
+                       gPathProgress, gObjectLoadIndex, actors);
+        if ((gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
+            for (i = 0; (i < gCamCount) && (len < (s32) sizeof(line) - 80); i++) {
+                len += snprintf(line + len, sizeof(line) - len, " | P%d st=%d hid=%d sh=%d las=%d bmb=%d z=%.0f y=%.0f",
+                                i + 1, gPlayer[i].state, (i > 0) ? gCoopHidden[i] : 0, gPlayer[i].shields,
+                                gLaserStrength[i], gBombCount[i], gPlayer[i].pos.z, gPlayer[i].pos.y);
+            }
+            len += snprintf(line + len, sizeof(line) - len, " | team %d %d %d hits %d", gTeamShields[1],
+                            gTeamShields[2], gTeamShields[3], gHitCount);
+        }
+        LUSLOG_INFO("[cooptest] %s", line);
+        CoopTest_File(line);
+        sLastLog = now;
+        sUpdates = 0;
+    }
+
+    if ((sLimit > 0) && (now - sStart >= sLimit)) {
+        LUSLOG_INFO("[cooptest] DONE after %d s", sLimit);
+        CoopTest_File("DONE");
+        fflush(NULL);
+        _Exit(0);
+    }
+}

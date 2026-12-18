@@ -1,0 +1,67 @@
+# Changelog
+
+## v0.9.5 Public Beta (not yet released)
+
+The last big step before 1.0: co-op for three and four players, plus a full QA pass.
+
+### New
+
+- **3 and 4 players.** Set **Players** to 2, 3 or 4 in the Co-op menu (F1). It applies when the next level starts.
+  - Each player has their own lasers, bombs, shields, HUD and lock-on.
+  - Every player has a radar color: Player 2 purple, Player 3 cyan, Player 4 orange.
+  - Every player has an engine color: Player 1 blue, Player 2 red, Player 3 green, Player 4 gold.
+- **Screen layouts for 3 and 4 players:**
+  - **One screen:** a 2×2 grid of 16:9 views, or for three players Player 1 on top with Players 2 and 3 below.
+  - **Each player in their own window:** for several monitors.
+  - **Two windows:** two players side by side in each window.
+- **Enemy health option** (Normal, 2x, 3x, 4x). Enemies and bosses take more hits. Health bars look the same, and
+  boss phases, scripted events and mission goals work as before. **Normal is exactly the original game.** Obstacles,
+  item containers and scenery (meteors, boulders, mines, barriers, oysters, supply crates) are not made tougher.
+- **Separate pace (experimental, off by default).** On rails, each player can get ahead or fall behind, within
+  limits. **D-pad Up** catches you up with the leader; Player 1 pressing it pulls the players in front back.
+  Everyone regroups for boss fights.
+
+### Changed
+
+- **Falco, Slippy and Peppy fly with you again in every co-op mode.** In 0.9.0 the AI Falco sat out co-op missions, so
+  his rescue, his lines and the Corneria route that needs him were missing. Now the AI team is there for 2, 3 and 4
+  players, as in the original campaign. The cheats that remove teammates still work.
+- **Controllers stay with their players.** If a controller disconnects, the others keep their players, and it gets its
+  old player back when it reconnects. Before, unplugging controller 1 moved every other controller up one player.
+- **Keyboard works in every window.** Keyboard controls for Player 1 now work while any of the game's windows has
+  focus, not only the main one.
+- **Changing Players or turning co-op off mid-mission** no longer takes controllers away from players still in the
+  level. The new setting applies from the next level.
+
+### Fixed
+
+- **Radio portrait:** the red flash when a pilot is hit now lines up with the portrait in every layout.
+- **Missile alarm:** the warning sound and timer ran once per player view (twice as fast and loud with 2 players, four
+  times with 4). They now run once.
+- **Help alert:** the "help!" arrow timer ran once per view and pointed with Player 1's camera in every view. It is now
+  shown in Player 1's view only, at the right speed.
+- **Radar marks:** with 3 or 4 players, the other players' radar marks could take over the AI teammates' marks. Each
+  now has its own.
+- **Radar marks near the ground:** the versus-mode rule that hides ships flying low no longer hides co-op players.
+- **Separate pace:** Player 1's catch-up jump could skip part of the level, so no more enemies appeared for the rest of
+  it. Player 1 now regroups the others instead of jumping.
+- **Things moving faster with more players:** some of the original game's drawing code also moves things along. With
+  one view per player it ran 2 to 4 times per frame. Fixed:
+  - Area 6's boss: arm explosions, damage sounds and radio lines.
+  - Smoke from damaged enemies and the Sector X laser explosions (which could also crowd out other effects).
+  - Macbeth's hit flashes and a cutscene fade.
+  - An Aquas animation.
+- **Sound direction:** 3D sounds were placed from the last player's camera (Player 4's with four players). They now
+  follow Player 1's view whenever Player 1 can see the source.
+- **Performance:** removed a settings lookup that ran for every object on every frame, and the controller check no
+  longer rebuilds its device list every frame when nothing has changed.
+
+### For testers
+
+- Automated test mode: `STARSHIP_COOP_AUTOTEST`, `STARSHIP_COOP_BOT`, `STARSHIP_COOP_TEST_SECONDS` and
+  `STARSHIP_COOP_SEED`. See `src/port/CoopTest.c`. It does nothing unless those environment variables are set.
+
+## v0.9.0 Public Beta
+
+First public release: two-player split-screen co-op for the whole campaign, four screen layouts, per-player loadouts and
+HUDs, a team score, all-range friendly fire at half damage, installers for Windows and Steam Deck, and automatic updates.

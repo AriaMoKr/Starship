@@ -670,7 +670,7 @@ void Katina_BossHandleDamage(KaSaucerer* this) {
             case 3:
                 if (this->swork[10 + this->dmgPart] > 0) {
                     this->swork[00 + this->dmgPart] = 20;
-                    this->swork[10 + this->dmgPart] -= this->damage;
+                    this->swork[10 + this->dmgPart] -= Coop_EnemyDmg(this->damage);
 
                     sfxSource.x = (this->vwork[1 + this->dmgPart].x * 1.3f) + this->obj.pos.x;
                     sfxSource.y = (this->vwork[1 + this->dmgPart].y * 1.3f) + this->obj.pos.y;
@@ -691,7 +691,7 @@ void Katina_BossHandleDamage(KaSaucerer* this) {
             case 7:
                 if ((this->swork[BOSS_CORE_HP] > 0) && (this->state > 10)) {
                     this->swork[BOSS_CORE_FLASH_TIMER] = 20;
-                    this->swork[BOSS_CORE_HP] -= this->damage;
+                    this->swork[BOSS_CORE_HP] -= Coop_EnemyDmg(this->damage);
 
                     if (this->swork[BOSS_CORE_HP] < 100) {
                         Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EN_KNOCK_DOWN);

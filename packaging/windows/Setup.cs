@@ -1,4 +1,4 @@
-// Starship: Co-op Unleashed installer (two-player campaign co-op for Star Fox 64, modded by RionRage).
+// Starship: Co-op Unleashed installer (2-4 player campaign co-op for Star Fox 64, modded by RionRage).
 // One exe: the game files ride along as an embedded zip. Installs per user (no admin), adds shortcuts and an
 // Add/Remove Programs entry, and offers to add the game to Steam. The same exe, copied into the game folder as
 // Uninstall.exe, removes it again.
@@ -28,7 +28,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Starship: Co-op Unleashed Setup")]
-[assembly: AssemblyDescription("Star Fox 64 - Two-Player Campaign Co-op (built on Starship) - modded by RionRage")]
+[assembly: AssemblyDescription("Star Fox 64 - 2 to 4 Player Campaign Co-op (built on Starship) - modded by RionRage")]
 [assembly: AssemblyCompany("RionRage")]
 [assembly: AssemblyProduct("Starship: Co-op Unleashed")]
 [assembly: AssemblyVersion(Info.Version + ".0")]
@@ -38,8 +38,8 @@ using Microsoft.Win32;
 static class Info {
     public const string AppName = "Starship: Co-op Unleashed";
     public const string ShortName = "Starship Co-op Unleashed";
-    public const string Subtitle = "Star Fox 64 \u2014 Two-Player Campaign Co-op";
-    public const string Tagline = "Two pilots. One epic campaign.";
+    public const string Subtitle = "Star Fox 64 \u2014 2 to 4 Player Campaign Co-op";
+    public const string Tagline = "Up to four pilots. One epic campaign.";
     public const string Credit = "Split-screen co-op mod by RionRage";
     public const string Version = BuildInfo.Version;       // BuildInfo.cs is written by make-release.ps1
     public const string VersionLabel = BuildInfo.VersionLabel;
@@ -546,7 +546,7 @@ class SetupForm : Form {
         Controls.Add(banner);
 
         int y = 92;
-        Controls.Add(new Label { Text = Info.Tagline + " Player 2 takes Falco's place in the campaign. Plug in two controllers " +
+        Controls.Add(new Label { Text = Info.Tagline + " Up to four players fly alongside Falco, Slippy and Peppy. Plug in the controllers " +
                                         "and pick the layout in the Co-op menu (F1). Built on Starship by HarbourMasters.",
                                  Location = new Point(18, y), Size = new Size(524, 36) });
         y += 44;

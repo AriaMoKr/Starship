@@ -356,7 +356,7 @@ void Titania_TiFekuda_Update(TiFekuda* this) {
         if (this->dmgType != DMG_NONE) {
             this->dmgType = DMG_NONE;
             this->timer_0C6 = 15;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             if (this->health <= 0) {
                 this->health = 0;
                 AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_S, this->sfxSource, 4);
@@ -777,7 +777,7 @@ void Titania_TiRasco_Update(TiRasco* this) {
     if (this->dmgType > DMG_NONE) {
         this->dmgType = DMG_NONE;
         if (this->health > 0) {
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             if (this->health <= 0) {
                 this->health = this->itemDrop = 0;
                 Actor_Despawn(this);
@@ -1315,7 +1315,7 @@ void Titania_TiDesertCrawler_Update(TiDesertCrawler* this) {
                 this->fwork[23] = this->animFrame;
             }
 
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             if (this->health <= 0) {
                 BonusText_Display(this->obj.pos.x, this->obj.pos.y, this->fwork[27] + this->obj.pos.z, 3);
                 gHitCount += 3;
@@ -1905,7 +1905,7 @@ void Titania_TiDelphorHead_Update(TiDelphorHead* this) {
             this->dmgType = DMG_NONE;
             this->timer_0C6 = 10;
             if (this->health > 0) {
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 if (this->health <= 0) {
                     BonusText_Display(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z + this->fwork[27], 2);
                     gHitCount += 2;
@@ -3319,19 +3319,19 @@ void Titania_80192118(TiGoras* this) {
                 switch (D_i5_801B8C0C[this->dmgPart]) {
                     case 0:
                         D_i5_801BBEF0[30] = 15;
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
                         break;
 
                     case 1:
                         D_i5_801BBEF0[33] = 15;
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
                         break;
 
                     case 2:
                         D_i5_801BBEF0[34] = 15;
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
                         break;
                 }
@@ -3346,19 +3346,19 @@ void Titania_80192118(TiGoras* this) {
                     case 0:
                         D_i5_801BBEF0[30] = 15;
 
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         break;
 
                     case 1:
                         D_i5_801BBEF0[33] = 15;
 
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         break;
 
                     case 2:
                         D_i5_801BBEF0[34] = 15;
 
-                        D_i5_801BBEF0[27] -= this->damage;
+                        D_i5_801BBEF0[27] -= Coop_EnemyDmg(this->damage);
                         break;
                 }
             }
@@ -3997,7 +3997,7 @@ void Titania_80193DF0(TiGoras* this) {
                 AUDIO_PLAY_SFX(NA_SE_EN_TIBOSS_DM_CRY, this->sfxSource, 4);
                 this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 4] = 20;
                 if (this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 8] > 0) {
-                    this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 8] -= this->damage;
+                    this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 8] -= Coop_EnemyDmg(this->damage);
                     if (this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 8] <= 0) {
                         this->swork[D_i5_801BAA78[D_i5_801B7904[this->dmgPart]] + 8] = 0;
                         D_i5_801BBEF0[6] = 40;
@@ -4021,7 +4021,7 @@ void Titania_80193DF0(TiGoras* this) {
                 }
             } else if ((gBossHealthBar > 0) && (D_i5_801B7904[this->dmgPart] == 23) && (this->swork[29] != 0) &&
                        (this->swork[21] > 0)) {
-                this->swork[21] -= this->damage;
+                this->swork[21] -= Coop_EnemyDmg(this->damage);
                 if (this->swork[21] <= 0) {
                     gTeamLowHealthMsgTimer = -1;
                     this->swork[21] = 0;
@@ -4066,7 +4066,7 @@ void Titania_80193DF0(TiGoras* this) {
                         break;
                     }
 
-                    this->swork[this->dmgPart + 9] -= this->damage;
+                    this->swork[this->dmgPart + 9] -= Coop_EnemyDmg(this->damage);
 
                     if (this->swork[this->dmgPart + 9] <= 0) {
                         this->swork[this->dmgPart + 9] = 0;
@@ -4096,7 +4096,7 @@ void Titania_80193DF0(TiGoras* this) {
                     if ((gBossHealthBar > 0) && (this->swork[29] != 0) && (this->swork[21] > 0)) {
                         AUDIO_PLAY_SFX(NA_SE_EN_TIBOSS_DM_CRY, this->sfxSource, 4);
 
-                        this->swork[21] -= this->damage;
+                        this->swork[21] -= Coop_EnemyDmg(this->damage);
 
                         if (this->swork[21] <= 0) {
                             this->swork[21] = 0;

@@ -1,5 +1,7 @@
 #include "Engine.h"
 #include <algorithm>
+#include <map>
+#include "CoopGamepads.h"
 #include <string>
 #include <vector>
 #include <SDL2/SDL.h>
@@ -673,8 +675,13 @@ static float CoopAspect(float aspect) {
 // controller drives Player 1, every device numbered like the second drives Player 2, and so on up to Player 4. Matching by number, not by single
 // device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam silences, and Steam's
 // virtual pad), and both copies must go to the same player.
+extern "C" s32 gCamCount;
+extern "C" bool gCoopMode;
+
 extern "C" void Coop_AssignGamepads(bool coop) {
     static std::string sLastLog;
+    static std::string sLastSignature;
+    static CoopPadMemory sMemory;
     auto deck = Ship::Context::GetInstance()->GetControlDeck();
     if (deck == nullptr) {
         return;
@@ -684,46 +691,32 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         return;
     }
 
-    struct Pad {
-        int32_t id;
-        int playerIndex;
-    };
-    std::vector<Pad> pads;
-    std::vector<int> numbers; // distinct controller numbers, lowest first
-    std::string log = coop ? "Co-op gamepads:" : "Gamepads (co-op off):";
-    for (auto& [id, name] : manager->GetConnectedSDLGamepadNames()) {
+    // During a co-op level the number of players is the one the level started with (the setting only applies from
+    // the next level, so changing it mid-mission must not take controllers away from players still in the level)
+    int players = 1;
+    if (coop) {
+        players = (gCoopMode && (gCamCount >= 2)) ? std::min<int>(gCamCount, 4)
+                                                  : std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+    }
+
+    auto names = manager->GetConnectedSDLGamepadNames();
+    std::vector<CoopPad> pads;
+    std::string signature = std::to_string(coop) + "/" + std::to_string(players) + "/" + std::to_string(gCoopMode);
+    for (auto& [id, name] : names) {
         SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
         int playerIndex = (pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1;
         pads.push_back({ id, playerIndex });
-        if ((playerIndex >= 0) && (std::find(numbers.begin(), numbers.end(), playerIndex) == numbers.end())) {
-            numbers.push_back(playerIndex);
-        }
-        log += " [" + std::to_string(id) + " \"" + name + "\" #" + std::to_string(playerIndex) + "]";
+        signature += " " + std::to_string(id) + "#" + std::to_string(playerIndex);
     }
-    std::sort(numbers.begin(), numbers.end());
-    std::sort(pads.begin(), pads.end(), [](const Pad& a, const Pad& b) { return a.id < b.id; });
+    // Nothing changed since the last frame: keep the assignment as it is
+    if (signature == sLastSignature) {
+        return;
+    }
+    sLastSignature = signature;
 
-    // Which player (0-3) each pad belongs to: pads numbered like the Nth controller go to Player N
-    int players = coop ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
-    std::vector<std::pair<int32_t, int>> owner; // pad id -> player
-    for (size_t k = 0; k < pads.size(); k++) {
-        int player = 0;
-        if (coop) {
-            if (numbers.size() >= 2) {
-                auto it = std::find(numbers.begin(), numbers.end(), pads[k].playerIndex);
-                if (it != numbers.end()) {
-                    player = (int) (it - numbers.begin());
-                }
-            } else if (pads.size() <= (size_t) players) {
-                // No usable controller numbers: split the pads by connection order
-                player = (int) k;
-            }
-            if (player >= players) {
-                player = 0; // more controllers than players: the extras drive Player 1
-            }
-        }
-        owner.push_back({ pads[k].id, player });
-    }
+    // Players keep their controllers during a co-op level (see CoopGamepads.h)
+    bool sticky = coop && gCoopMode;
+    auto owner = CoopPlanGamepads(pads, coop, players, sticky, sMemory);
 
     for (auto& [id, player] : owner) {
         for (int port = 0; port < 4; port++) {
@@ -735,6 +728,12 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         }
     }
 
+    std::string log = coop ? "Co-op gamepads:" : "Gamepads (co-op off):";
+    for (auto& [id, name] : names) {
+        SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
+        log += " [" + std::to_string(id) + " \"" + name + "\" #" +
+               std::to_string((pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1) + "]";
+    }
     log += " ->";
     for (auto& [id, player] : owner) {
         log += " " + std::to_string(id) + ":P" + std::to_string(player + 1);

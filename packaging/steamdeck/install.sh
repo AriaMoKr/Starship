@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starship: Co-op Unleashed - Star Fox 64 two-player campaign co-op, modded by RionRage
+# Starship: Co-op Unleashed - Star Fox 64 2-4 player campaign co-op, modded by RionRage
 # Installer for Steam Deck (Desktop Mode) and other Linux PCs with Steam.
 # Runs the Windows build of the game through Proton, the same way Steam runs Windows games.
 

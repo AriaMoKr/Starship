@@ -1,6 +1,6 @@
 <h1 align="center">Starship: Co-op Unleashed</h1>
-<p align="center"><b>Star Fox 64 — Two-Player Campaign Co-op</b></p>
-<p align="center"><i>Two pilots. One epic campaign.</i></p>
+<p align="center"><b>Star Fox 64 — 2 to 4 Player Campaign Co-op</b></p>
+<p align="center"><i>Up to four pilots. One epic campaign.</i></p>
 
 <p align="center">
   <a href="https://github.com/zuagamer-hash/starfox64-starship-coop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/zuagamer-hash/starfox64-starship-coop?include_prereleases&label=download&color=4c8bf5"></a>
@@ -10,8 +10,9 @@
 
 <p align="center"><img src="docs/screenshots/side-by-side.png" alt="Player 1 (blue exhaust) and Player 2 (red exhaust) flying through Corneria side by side" width="900"></p>
 
-**Starship: Co-op Unleashed** turns the whole Star Fox 64 campaign into a two-player adventure. Player 2 takes Falco's
-place in the squadron and flies the entire game with you: every planet, every boss and every branching route. It's
+**Starship: Co-op Unleashed** turns the whole Star Fox 64 campaign into a split-screen adventure for two, three or four
+players. Your friends fly the entire game with you, alongside Falco, Slippy and Peppy: every planet, every boss and
+every branching route. It's
 built on [Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by HarbourMasters, and
 modded by **RionRage**.
 
@@ -26,8 +27,8 @@ modded by **RionRage**.
 
 1. **Install** with the download for your system.
 2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
-3. **Plug in two controllers** and start a new game. Controller 1 is Fox and controller 2 is Player 2. Steam Input
-   pads 1 and 2 work automatically.
+3. **Plug in a controller for each player**, press **F1**, and in the **Co-op** menu pick the number of players (2, 3
+   or 4). Controller 1 is Fox, controller 2 is Player 2, and so on. Steam Input pads work automatically.
 
 Windows may say the installer is from an unknown publisher: click **More info**, then **Run anyway**.
 
@@ -37,24 +38,35 @@ page instead.
 
 ## What makes it co-op
 
-- **The full campaign, together.** Player 2 replaces Falco in every mission, cutscene and branching path.
+- **The full campaign, together.** Two to four players fly every mission. Falco, Slippy and Peppy still fly with you,
+  talk, need rescuing and open the alternate routes, so the original campaign is all there.
 - **Every pilot is a real player.** Each player has their own laser upgrades, smart bombs, shields, lock-on reticle
   and HUD. Pick-ups go to whoever grabs them. Upgrades carry over from level to level and only reset when you die.
-- **Shared pace, fair for both.** On-rails levels move at one speed. Either player can boost, brake or somersault, and
-  the other flies along. Ships gently bump instead of hurting each other.
-- **One team score.** Hits by both players count toward the score and the hit-bonus multiplier. The world map keeps
+- **Shared pace, fair for everyone.** On-rails levels move at one speed. Any player can boost, brake or somersault, and
+  the others fly along. Ships gently bump instead of hurting each other.
+- **One team score.** Every player's hits count toward the score and the hit-bonus multiplier. The world map keeps
   your best score for each planet, even when you replay it.
 - **All-range battles your way.** In all-range mode, players can shoot each other for half damage, but can't lock on
-  to each other. Each player has their own radar, and Player 2 is purple on it.
-- **Blue and red, NES style.** Player 1's engine burns blue and Player 2's burns red, so you can always tell who's who.
-- **Retry the smart way.** Choosing **Retry** from the pause menu takes you both back to the world map, without losing
+  to each other. Each player has their own radar: Player 2 is purple on it, Player 3 cyan and Player 4 orange.
+- **Color-coded engines.** Player 1's engine burns blue, Player 2's red, Player 3's green and Player 4's gold, so you
+  can always tell who's who.
+- **Retry the smart way.** Choosing **Retry** from the pause menu takes everyone back to the world map, without losing
   a life.
+- **Tougher enemies, if you want them.** The **Enemy health** option makes enemies and bosses take 2, 3 or 4 times as
+  many hits, for bigger groups. Health bars look the same; they just go down more slowly. **Normal** is the original
+  game.
+- **Separate pace (experimental, off by default).** On rails, each player can fly ahead or fall behind on their own,
+  within limits. Fell too far behind? Press **D-pad Up** to catch up with the leader. Player 1 pressing it pulls the
+  players in front back to them. Everyone regroups for boss fights.
 
 <p align="center"><img src="docs/screenshots/all-range-radar.png" alt="Katina all-range mode with each player's own radar" width="900"></p>
 
 ## Pick your screen
 
-Press **F1** in the game and open the **Co-op** menu.
+Press **F1** in the game and open the **Co-op** menu. Set **Players** to 2, 3 or 4; the change applies when the next
+level starts.
+
+**Two players**
 
 | Layout | Best for |
 |---|---|
@@ -62,6 +74,14 @@ Press **F1** in the game and open the **Co-op** menu.
 | **Over and under (widescreen)** | Big TVs: Player 1 on top, Player 2 below, each as wide as the screen. |
 | **Over and under (16:9 each)** | Two proper 16:9 pictures, one above the other. |
 | **Separate window for Player 2** | Two monitors: drag Player 2's 16:9 window to the second screen. Double-click it, or press F11 in it, for full screen. |
+
+**Three or four players**
+
+| Layout | What you get |
+|---|---|
+| **One screen** | Four players: a 2×2 grid of 16:9 views. Three players: Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3. |
+| **Each player in their own window** | Player 1 in the main window and every other player in a 16:9 window of their own, for several monitors or TVs. |
+| **Two windows** | Players 1 and 2 side by side in the main window, Players 3 and 4 (or Player 3 alone, in 16:9) in a second window. |
 
 <p align="center">
   <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
@@ -74,7 +94,7 @@ enhancements and cheats.
 ## Accessibility and comfort
 
 - **No setup to learn:** one installer, an optional ROM picker, and an optional Steam shortcut.
-- **Controller-first:** both players use gamepads, including through Steam Input, and the F1 menu works with a
+- **Controller-first:** every player uses a gamepad, including through Steam Input, and the F1 menu works with a
   controller or the Steam Deck touchscreen.
 - **Play it your way:** Starship's options for frame rate, resolution, texture filtering, HUD and cheats (infinite
   lives, invincibility and more) all work in co-op, so newer players can keep up.
@@ -85,10 +105,15 @@ enhancements and cheats.
 
 | | Default |
 |---|---|
-| Player 1 | Controller 1 (or keyboard: X fire, C bomb, Z bank, WASD steer, Space pause) |
-| Player 2 | Controller 2 |
+| Player 1 | Controller 1 (or keyboard: X fire, C bomb, Z bank, WASD steer, Space pause; it works while any of the game's windows has focus) |
+| Players 2–4 | Controllers 2–4 |
+| Catch up (separate pace only) | D-pad Up |
 | Menu | F1 |
 | Full screen | F11 |
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Building from source
 
@@ -102,7 +127,7 @@ To make the release downloads, build the Release configuration, then run:
 powershell -ExecutionPolicy Bypass -File packaging\make-release.ps1
 ```
 
-The version comes from `include/coop_version.h`. Tag the GitHub release `v<version>` (for example `v0.9.0`) and attach
+The version comes from `include/coop_version.h`. Tag the GitHub release `v<version>` (for example `v0.9.5`) and attach
 both files from `dist\`. The in-game update check looks for the newest tag.
 
 ## Credits

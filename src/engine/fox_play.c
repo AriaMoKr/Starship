@@ -1690,8 +1690,8 @@ void Player_CheckItemCollect(Player* player) {
                 sCoopItemTakenFrame[i] = gGameFrameCount;
                 sCoopItemTakenDist[i] = Coop_ItemDistance(player, item);
                 if (gCoopMode) {
-                    LUSLOG_INFO("[coop] P%d picked up item %d (lasers P1=%d P2=%d, bombs P1=%d P2=%d)", gPlayerNum + 1,
-                                item->obj.id, gLaserStrength[0], gLaserStrength[1], gBombCount[0], gBombCount[1]);
+                    LUSLOG_INFO("[coop] P%d picked up item %d (their lasers %d, bombs %d)", gPlayerNum + 1, item->obj.id,
+                                gLaserStrength[gPlayerNum], gBombCount[gPlayerNum]);
                 }
             }
         }
@@ -2973,15 +2973,15 @@ void Play_Init(void) {
         gTeamShields[i] = gSavedTeamShields[i];
     }
 
-    // @coop: Player 2 takes Falco's place, so the AI Falco sits this one out (Players 3 and 4: Slippy and Peppy)
-    if ((CVarGetInteger("gHit64FalcoDead", 0) == 1) || gCoopMode) {
+    // @coop: the AI team keeps flying (and talking, needing rescue, opening alternate routes) in co-op; the other
+    // players are extra pilots alongside them, so the whole original campaign stays intact
+    if (CVarGetInteger("gHit64FalcoDead", 0) == 1) {
         gTeamShields[1] = 0;
     }
-    // @coop: Player 3 takes Slippy's place and Player 4 Peppy's
-    if ((CVarGetInteger("gHit64SlippyDead", 0) == 1) || (gCoopMode && (gCamCount >= 3))) {
+    if (CVarGetInteger("gHit64SlippyDead", 0) == 1) {
         gTeamShields[2] = 0;
     }
-    if ((CVarGetInteger("gHit64PeppyDead", 0) == 1) || (gCoopMode && (gCamCount >= 4))) {
+    if (CVarGetInteger("gHit64PeppyDead", 0) == 1) {
         gTeamShields[3] = 0;
     }
 
@@ -4042,8 +4042,12 @@ static bool Coop_IsFlying(Player* player) {
 }
 
 // @coop: the separate-pace option (on rails each player has their own spot along the path)
+// The option is read once per frame (Coop_FrameStart); this is asked many times per frame
+static bool sCoopPaceOption = false;
+static f32 sCoopCullEyeZ = 0.0f;
+
 bool Coop_SeparatePace(void) {
-    return gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && (CVarGetInteger("gCoopSeparatePace", 0) == 1);
+    return gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && sCoopPaceOption;
 }
 
 // How far a player may get ahead of / fall behind Player 1, who drives the level (objects appear ahead of
@@ -4051,18 +4055,24 @@ bool Coop_SeparatePace(void) {
 #define COOP_PACE_MAX_AHEAD 1800.0f
 #define COOP_PACE_MAX_BEHIND 2200.0f
 
+// Asked for every object every frame: worked out once per frame in Coop_FrameStart
 f32 Coop_CullEyeZ(void) {
-    f32 eyeZ = gPlayer[0].cam.eye.z;
+    return Coop_SeparatePace() ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+}
+
+// @coop: once per frame, before anything moves
+static void Coop_FrameStart(void) {
     s32 i;
 
+    sCoopPaceOption = gCoopMode && (CVarGetInteger("gCoopSeparatePace", 0) == 1);
+    sCoopCullEyeZ = gPlayer[0].cam.eye.z;
     if (Coop_SeparatePace()) {
         for (i = 1; i < gCamCount; i++) {
-            if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > eyeZ)) {
-                eyeZ = gPlayer[i].cam.eye.z;
+            if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > sCoopCullEyeZ)) {
+                sCoopCullEyeZ = gPlayer[i].cam.eye.z;
             }
         }
     }
-    return eyeZ;
 }
 
 // @coop: separate pace: keep everyone within reach of Player 1, and let a player who fell behind press D-pad Up
@@ -4087,25 +4097,49 @@ static void Coop_PaceUpdate(void) {
         if ((i != 0) && !Coop_PlayerActive(i)) {
             continue;
         }
+        if (gBossActive) {
+            // Boss fights: everyone eases back to Player 1's distance, so nobody flies into the boss or out of the
+            // arena the fight was laid out for
+            if (i != 0) {
+                f32 z = pl->pos.z;
+
+                Math_SmoothStepToF(&pl->pos.z, p1->pos.z, 0.1f, 60.0f, 0.0f);
+                pl->trueZpos += pl->pos.z - z;
+            }
+            continue;
+        }
         if ((gControllerPress[Coop_ControllerForPlayer(i)].button & U_JPAD) && (i != lead) &&
             ((pl->pos.z - leader->pos.z) > 300.0f)) {
-            // Catch up: drop in just behind the leader
-            f32 dz = (leader->pos.z + 200.0f) - pl->pos.z;
-
-            pl->pos.z += dz;
-            pl->trueZpos += dz;
-            pl->cam.eye.z += dz;
-            pl->cam.at.z += dz;
-            pl->pos.x = leader->pos.x + ((pl->pos.x < leader->pos.x) ? -120.0f : 120.0f);
-            pl->pos.y = leader->pos.y;
-            pl->mercyTimer = MAX(pl->mercyTimer, 30);
             if (i == 0) {
-                // Player 1 carries the level along: skip the path ahead by the same distance
-                pl->zPath -= dz;
-                gPathProgress = pl->zPath;
+                // Player 1 carries the level along and can't jump ahead (the level would skip what's in between).
+                // Instead the players in front regroup just ahead of Player 1.
+                s32 j;
+
+                for (j = 1; j < gCamCount; j++) {
+                    if (Coop_PlayerActive(j) && (gPlayer[j].pos.z < (p1->pos.z - 200.0f))) {
+                        f32 dz = (p1->pos.z - 200.0f) - gPlayer[j].pos.z;
+
+                        gPlayer[j].pos.z += dz;
+                        gPlayer[j].trueZpos += dz;
+                        gPlayer[j].cam.eye.z += dz;
+                        gPlayer[j].cam.at.z += dz;
+                    }
+                }
+                LUSLOG_INFO("[coop] P1 regrouped the team%s", "");
+            } else {
+                // Catch up: drop in just behind the leader
+                f32 dz = (leader->pos.z + 200.0f) - pl->pos.z;
+
+                pl->pos.z += dz;
+                pl->trueZpos += dz;
+                pl->cam.eye.z += dz;
+                pl->cam.at.z += dz;
+                pl->pos.x = leader->pos.x + ((pl->pos.x < leader->pos.x) ? -120.0f : 120.0f);
+                pl->pos.y = leader->pos.y;
+                pl->mercyTimer = MAX(pl->mercyTimer, 30);
+                LUSLOG_INFO("[coop] P%d caught up with P%d", i + 1, lead + 1);
             }
             AUDIO_PLAY_SFX(NA_SE_ARWING_BOOST, pl->sfxSource, 0);
-            LUSLOG_INFO("[coop] P%d caught up with P%d", i + 1, lead + 1);
         }
         if (i != 0) {
             f32 minZ = p1->pos.z - COOP_PACE_MAX_AHEAD;
@@ -7201,7 +7235,7 @@ void Play_UpdateLevel(void) {
     }
 }
 
-// @coop: players 2-4 (indexes 1-3). Player 2 takes Falco's place, Player 3 Slippy's and Player 4 Peppy's.
+// @coop: players 2-4 (indexes 1-3). They fly alongside the AI team (Falco, Slippy and Peppy are still there).
 // Respawn delay after being shot down, in frames
 static s32 sCoopRespawnTimer[4] = { 0 };
 // Each player's lasers and bombs while they're off screen (cutscenes, between levels, waiting to respawn)
@@ -7434,6 +7468,7 @@ static void Coop_BumpPlayers(void) {
 void Play_Update(void) {
     s32 i;
 
+    Coop_FrameStart();
     Play_UpdateFillScreen();
 
     for (i = TEAM_ID_FALCO; i <= TEAM_ID_PEPPY; i++) {

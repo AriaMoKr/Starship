@@ -1702,7 +1702,7 @@ void Aquas_Actor255_Update(Actor255* this) {
                 if (this->health > 0) {
                     this->dmgType = DMG_NONE;
                     this->timer_0C6 = 15;
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
 
                     AUDIO_PLAY_SFX(NA_SE_EN_SANADA_DAMAGE, this->sfxSource, 4);
 
@@ -1974,7 +1974,7 @@ void Aquas_Actor256_Update(Actor256* this) {
                             this->iwork[23]++;
                             this->iwork[23] &= 1;
                         } else if (this->damage == 31) {
-                            this->health -= this->damage;
+                            this->health -= Coop_EnemyDmg(this->damage);
 
                             Radio_PlayMessage(gMsg_ID_15130, RCID_FALCO);
 
@@ -2065,7 +2065,8 @@ void Aquas_Actor256_Draw(Actor256* this) {
     Vtx* var_t5;
     Vtx* temp_v1_2;
 
-    if ((this->timer_0C6 != 0) && (this->state == 0) && (gPlayState != PLAY_PAUSE)) {
+    if ((this->timer_0C6 != 0) && (this->state == 0) && (gPlayState != PLAY_PAUSE) &&
+        Coop_FirstDraw(this)) { // @coop: once per frame, not once per player view
         this->iwork[1]++;
         this->iwork[1] %= 8;
     }
@@ -2219,7 +2220,7 @@ void Aquas_Actor257_Update(Actor257* this) {
 
         if ((gBosses[0].state >= 10) && (this->health != 0) && (this->damage == 31)) {
             this->timer_0BE = 70;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
 
             AUDIO_PLAY_SFX(NA_SE_EN_WT_DAMAGE_S, this->sfxSource, 4);
 
@@ -3112,7 +3113,7 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
                             this->swork[AQ_SWK_13] = 40;
                             this->swork[AQ_SWK_1] = 2;
                             AUDIO_PLAY_SFX(NA_SE_EN_SHELL_DAMAGE, this->sfxSource, 4);
-                            this->health -= this->damage;
+                            this->health -= Coop_EnemyDmg(this->damage);
                             if ((this->swork[AQ_SWK_25] == 0) || (this->swork[AQ_SWK_25] == 2)) {
                                 Radio_PlayMessage(gMsg_ID_7086, RCID_SLIPPY);
                             }
@@ -4017,7 +4018,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
         if (this->health != 0) {
             if (this->damage == 31) {
                 this->info.bonus = 1;
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 if (this->health <= 0) {
                     this->health = 0;
                 }
@@ -4033,7 +4034,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
             } else if ((this->state >= 3) && (this->state < 5)) {
                 this->info.bonus = 1;
                 this->timer_0C6 = 15;
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 if (this->health <= 0) {
                     this->health = 0;
                 }
@@ -4360,7 +4361,7 @@ void Aquas_AqAnglerFish_Update(AqAnglerFish* this) {
     if (this->dmgType != DMG_NONE) {
         this->dmgType = DMG_NONE;
         if ((this->health != 0) && (this->dmgPart == 0)) {
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             this->timer_0C6 = 30;
 
             AUDIO_PLAY_SFX(NA_SE_EN_AQ_ZAKO_DAMAGE, this->sfxSource, 4);
@@ -4508,7 +4509,7 @@ void Aquas_AqSpindlyFish_Update(AqSpindlyFish* this) {
         this->dmgType = DMG_NONE;
         if (this->health > -100) {
             this->timer_0C6 = 15;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             for (i = 0; i < 10; i++) {
                 func_effect_80081A8C(this->hitPos.x + RAND_FLOAT_CENTERED(70.0f),
                                      this->hitPos.y + RAND_FLOAT_CENTERED(70.0f),
@@ -4933,7 +4934,7 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
                 if (this->state >= 2) {
                     this->info.bonus = 1;
                     this->timer_0C6 = 30;
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
                 }
                 if (this->state == 1) {
                     this->info.bonus = 1;
@@ -4943,7 +4944,7 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
             } else if (this->state >= 2) {
                 this->info.bonus = 1;
                 this->timer_0C6 = 30;
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 AUDIO_PLAY_SFX(NA_SE_EN_AQ_ZAKO_DAMAGE, this->sfxSource, 4);
             } else {
                 this->timer_0BC = 50;
@@ -5244,7 +5245,7 @@ void Aquas_AqSquid_Update(AqSquid* this) {
         this->dmgType = DMG_NONE;
         if ((this->health != 0) && (this->state != 0)) {
             this->timer_0C6 = 15;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             AUDIO_PLAY_SFX(NA_SE_EN_AQ_ZAKO_DAMAGE, this->sfxSource, 4);
             if (this->health <= 0) {
                 this->health = 0;
@@ -5490,7 +5491,7 @@ void Aquas_AqBoulder_Update(AqBoulder* this) {
 
     if (this->dmgType != DMG_NONE) {
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         if (this->health <= 0) {
             this->health = this->itemDrop = 0;
             Actor_Despawn(this);
@@ -6169,7 +6170,7 @@ void Aquas_AqStoneColumn_Update(AqStoneColumn* this) {
             if (this->dmgType != DMG_NONE) {
                 this->dmgType = DMG_NONE;
                 if ((this->health != 0) && (this->iwork[3] == 0) && (this->damage == 31)) {
-                    this->health -= this->damage;
+                    this->health -= this->damage; // @coop: obstacles are not made tougher
                     AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_M, this->sfxSource, 4);
                     if (this->health <= 0) {
                         this->health = 0;
@@ -6737,7 +6738,7 @@ void Aquas_AqOyster_Update(AqOyster* this) {
         this->dmgType = DMG_NONE;
         if (this->health != 0) {
             if (this->state == 2) {
-                this->health -= this->damage;
+                this->health -= this->damage; // @coop: obstacles are not made tougher
                 if (this->health <= 0) {
                     this->health = this->itemDrop = 0;
                     Actor_Despawn(this);

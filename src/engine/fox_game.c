@@ -353,6 +353,8 @@ extern float GameEngine_GetAspectRatio(void);
 extern bool gCoopNoInterpolation;
 void HUD_CoopPlayer_Draw(s32 n);
 void HUD_RadioDamage_DrawShared(void);
+void CoopTest_StartLevel(void);
+void CoopTest_Monitor(void);
 
 #define COOP_MAX_VIEWS 4
 static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
@@ -584,6 +586,45 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
     }
 }
 
+// @coop: a few of the original game's draw functions also move things along: they count down, spawn explosions, play
+// sounds or start radio messages. With one view per player they would do it once per view (twice as fast with two
+// players, four times with four). Those spots ask Coop_FirstDraw, which lets only the first view that draws the object
+// in a frame do it (whichever player can see it), so it happens once per frame, as in the original game.
+// (Also used for each object's sound position, so sounds are heard from Player 1's point of view whenever Player 1
+// can see the object, instead of from whichever view happened to be drawn last.)
+#define COOP_DRAWN_SLOTS 1024 // a power of two; more than enough for every object in a level
+static s32 sCoopDrawingView = -1; // the view being drawn, -1 outside the split screen
+static u32 sCoopDrawStamp = 1;    // changes every frame, so the table never needs clearing
+static struct {
+    const void* obj;
+    u32 stamp;
+    s8 view;
+} sCoopDrawn[COOP_DRAWN_SLOTS];
+
+bool Coop_FirstDraw(const void* obj) {
+    uintptr_t key = (uintptr_t) obj;
+    u32 slot;
+    s32 probe;
+
+    if (!gCoopMode || (sCoopDrawingView < 0)) {
+        return true;
+    }
+    slot = (u32) ((key >> 4) ^ (key >> 14)) & (COOP_DRAWN_SLOTS - 1);
+    for (probe = 0; probe < 32; probe++, slot = (slot + 1) & (COOP_DRAWN_SLOTS - 1)) {
+        if (sCoopDrawn[slot].stamp != sCoopDrawStamp) {
+            // First time this frame
+            sCoopDrawn[slot].obj = obj;
+            sCoopDrawn[slot].stamp = sCoopDrawStamp;
+            sCoopDrawn[slot].view = sCoopDrawingView;
+            return true;
+        }
+        if (sCoopDrawn[slot].obj == obj) {
+            return sCoopDrawn[slot].view == sCoopDrawingView;
+        }
+    }
+    return true; // table crowded: behave as before
+}
+
 static s32 sCoopFbKey[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
 static f32 sCoopFbWindowAspect = 0.0f;
 static s32 sCoopFbW[COOP_MAX_VIEWS];
@@ -656,8 +697,14 @@ static void Coop_DrawSplitScreen(void) {
     // Frame smoothing: all views go in one recording, each in its own group, so every matrix is only ever matched
     // with the same view's matrix from the previous frame
     FrameInterpolation_StartRecord();
+    sCoopDrawStamp++;
+    if (sCoopDrawStamp == 0) {
+        sCoopDrawStamp = 1;
+    }
     for (view = 0; view < count; view++) {
         s32 depth = FrameInterpolation_GetPathDepth();
+
+        sCoopDrawingView = view;
 
         // While drawing a view the game sees that view's shape
         gCoopViewAspect = plan[view].w / plan[view].h;
@@ -668,6 +715,7 @@ static void Coop_DrawSplitScreen(void) {
         FrameInterpolation_SetPathDepth(depth);
     }
     FrameInterpolation_StopRecord();
+    sCoopDrawingView = -1;
     gCoopViewAspect = 0.0f;
     gCoopKeepRadarMarks = false;
     // Every radar is drawn: clear the marks now
@@ -755,7 +803,8 @@ void Game_Update(void) {
     bool coopSplit = false;
 
     // @coop: gamepad 1 drives Player 1 and gamepad 2 drives Player 2 while split-screen co-op is switched on
-    Coop_AssignGamepads(CVarGetInteger("gCoopSplitscreen", 0) == 1);
+    // (a co-op level in progress keeps its controllers even if co-op is switched off mid-mission)
+    Coop_AssignGamepads((CVarGetInteger("gCoopSplitscreen", 0) == 1) || gCoopMode);
 
     // @coop: test mode, only when the STARSHIP_COOP_AUTOTEST environment variable is set: skip the menus and go
     // straight into Corneria, so the split screen can be checked without anyone at the controls
@@ -763,17 +812,9 @@ void Game_Update(void) {
         static bool sCoopAutotestDone = false;
         if (!sCoopAutotestDone && (gGameState == GSTATE_TITLE) && (getenv("STARSHIP_COOP_AUTOTEST") != NULL)) {
             sCoopAutotestDone = true;
-            Memory_FreeAll();
-            Play_ClearObjectData();
-            // STARSHIP_COOP_AUTOTEST=katina tests an all-range level instead
-            gCurrentLevel = (getenv("STARSHIP_COOP_AUTOTEST")[0] == 'k') ? LEVEL_KATINA : LEVEL_CORNERIA;
-            gGameState = GSTATE_PLAY;
-            gNextGameStateTimer = 2;
-            gPlayState = PLAY_STANDBY;
-            gDrawMode = DRAW_NONE;
-            gHitCount = 0;
-            Play_Setup();
+            CoopTest_StartLevel(); // see CoopTest.c for the level names
         }
+        CoopTest_Monitor();
     }
 
     // @port: @event: Call GamePreUpdateEvent

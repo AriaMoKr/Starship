@@ -1286,7 +1286,10 @@ void Actor_DrawAllRange(Actor* this) {
     }
 
     Object_SetSfxSourceToView(this->sfxSource, &sViewPos);
-    this->iwork[24] = sDrewActor;
+    // @coop: "on screen" means on Player 1's screen (ActorAllRange_CheckPlayerNearby checks Player 1)
+    if (!gCoopMode || (gPlayerNum == 0)) {
+        this->iwork[24] = sDrewActor;
+    }
 }
 
 void Boss_Draw(Boss* this, s32 arg1) {
@@ -1618,6 +1621,10 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
 }
 
 void Object_SetSfxSourceToView(f32* sfxSrc, Vec3f* viewPos) {
+    // @coop: each player's view places the sound again; keep the first view's (Player 1's, if they can see it)
+    if (!Coop_FirstDraw(sfxSrc)) {
+        return;
+    }
     if (gVersusMode) { // @coop: was gCamCount != 1
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {

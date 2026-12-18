@@ -237,7 +237,10 @@ extern Effect gEffects[100];
 extern Item gItems[20];
 extern PlayerShot gPlayerShots[16];
 extern TexturedLine gTexturedLines[100];
-extern RadarMark gRadarMarks[65];
+// @coop: 3 extra entries (65-67) for co-op players 2-4, so they never share a slot with the AI team's marks (1-3)
+extern RadarMark gRadarMarks[68];
+#define COOP_RADARMARK_INDEX(n) (64 + (n)) // co-op player n (1-3)
+#define COOP_RADARMARK_TYPE(n) (300 + (n)) // their mark type: never an AI type, so the AI team keeps its colours
 extern BonusText gBonusText[10];
 extern s32 gMeMoraStatus[2];
 extern f32 gMeMoraXpos[2][100];
@@ -279,6 +282,11 @@ bool Coop_PlayerActive(s32 n);
 bool Coop_SeparatePace(void);
 // @coop: objects are culled behind the rearmost player's camera (Player 1's unless separate pace is on)
 f32 Coop_CullEyeZ(void);
+// @coop: false when this object was already drawn (and moved along) by another player's view this frame
+bool Coop_FirstDraw(const void* obj);
+// @coop: the share of a hit's damage an enemy or boss actually loses (the "enemy health" option)
+s32 Coop_EnemyDmg(s32 damage);
+s32 Coop_EnemyDmgEvent(s32 damage, s32 eventType);
 extern bool gCoopForce43;
 extern float gCoopViewAspect;
 extern bool gCoopRetryToMap;

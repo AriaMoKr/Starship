@@ -1,16 +1,19 @@
-STARSHIP: CO-OP UNLEASHED  -  v0.9.0 Public Beta
-Star Fox 64 - Two-Player Campaign Co-op
-Two pilots. One epic campaign.
+STARSHIP: CO-OP UNLEASHED  -  v0.9.5 Public Beta
+Star Fox 64 - 2 to 4 Player Campaign Co-op
+Up to four pilots. One epic campaign.
 
 Modded by RionRage. Built on Starship, the Star Fox 64 PC port by
 HarbourMasters. Project page: https://github.com/zuagamer-hash/starfox64-starship-coop
 
-Player 2 takes Falco's place in the campaign. Each player has their own
-lasers, bombs, HUD and lock-on, and either one can boost, brake or somersault
-to set the shared pace. Choose side by side (4:3), over-under widescreen,
-over-under 16:9, or a separate window for Player 2 that you can drag to a
-second monitor (double-click it or press F11 in it for full screen). All of
-it is in the Co-op menu: press F1 in game.
+Two, three or four players fly the whole campaign together, alongside
+Falco, Slippy and Peppy, who still talk, need rescuing and open the
+alternate routes. Each player has their own lasers, bombs, HUD, radar
+color, engine color and lock-on, and anyone can boost, brake or somersault
+to set the shared pace. Two players: side by side (4:3), over-under
+widescreen, over-under 16:9, or a separate window for Player 2. Three or
+four players: one screen, a window each, or two windows. Extra windows can
+be dragged to other monitors (double-click one or press F11 in it for full
+screen). All of it is in the Co-op menu: press F1 in game.
 
 YOU NEED YOUR OWN STAR FOX 64 ROM (.z64, US 1.0 or 1.1). The ROM is not
 included. The installers ask for it, or the game asks on its first launch.
@@ -50,5 +53,6 @@ To uninstall, run ~/Games/Starship-Coop/uninstall.sh.
 
 CONTROLS
 --------
-Plug in or pair two controllers. Steam Input pads 1 and 2 become Player 1
-and Player 2. In co-op, Player 2's ship joins when a level starts.
+Plug in or pair one controller per player. Controller (or Steam Input pad)
+N is Player N; set the number of players in the Co-op menu. In co-op, the
+other players' ships join when a level starts.

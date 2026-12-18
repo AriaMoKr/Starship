@@ -753,8 +753,8 @@ void DrawCoopMenu() {
         ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
-                .tooltip = "The other players take your wingmen's places in the campaign: Player 2 flies as "
-                           "Falco, Player 3 as Slippy, Player 4 as Peppy. Controller N is Player N. "
+                .tooltip = "Up to 3 friends fly the campaign with you, each on their own screen. Falco, Slippy "
+                           "and Peppy still fly, talk and need rescuing as usual. Controller N is Player N. "
                            "Takes effect when the next level starts."
             });
         UIWidgets::Spacer(0);
@@ -841,7 +841,7 @@ void DrawCheatsMenu() {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
             });
         UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
-                .tooltip = "Up to 4 players take the team's places in the campaign (see the Co-op menu). "
+                .tooltip = "Up to 4 players fly the campaign together (see the Co-op menu). "
                            "Takes effect when the next level starts."
             });
         UIWidgets::CVarCheckbox("Start with Falco dead", "gHit64FalcoDead", {

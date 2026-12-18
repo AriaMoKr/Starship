@@ -2141,7 +2141,7 @@ void ActorSupplies_Update(ActorSupplies* this) {
     }
     if (this->dmgType != DMG_NONE) {
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: supply containers are not made tougher
         if (this->health <= 0) {
             Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EN_EXPLOSION_S);
             func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 5.0f);
@@ -2846,50 +2846,70 @@ void Item_Move(Item* this) {
     }
 }
 
-// @coop: the "enemy health" option (2x, 3x, 4x). Enemies and bosses keep their normal health, so health bars look
-// the same, but each hit takes away only 1/N of its damage; the remainder carries over to the next hit, so nothing is
-// lost to rounding.
-typedef struct {
-    s32 carry;
-    s32 lastOut;
-    bool pending; // this hit was already scaled and the object hasn't used it up yet
-} CoopDmgScale;
+// @coop: the "enemy health" option (2x, 3x, 4x). Enemies and bosses keep their normal health, so health bars and
+// phase thresholds stay the same, but each hit takes away only 1/N of what it would. The damage value itself is not
+// touched (bosses use it to tell bombs, torpedoes and charged shots apart). The fraction is rounded up or down at
+// random in proportion, so on average exactly 1/N is taken. Normal (and single player) returns the damage unchanged.
+s32 Coop_EnemyDmg(s32 damage) {
+    static u32 sSeed = 0x9E3779B9;
+    s32 mult;
+    s32 out;
 
-static CoopDmgScale sCoopActorDmg[ARRAY_COUNT(gActors)];
-static CoopDmgScale sCoopBossDmg[ARRAY_COUNT(gBosses)];
-
-static s32 Coop_EnemyHealthMult(void) {
-    return gCoopMode ? CLAMP(CVarGetInteger("gCoopEnemyHealth", 0) + 1, 1, 4) : 1;
+    if (!gCoopMode || (damage <= 0)) {
+        return damage;
+    }
+    mult = CVarGetInteger("gCoopEnemyHealth", 0) + 1;
+    if (mult <= 1) {
+        return damage;
+    }
+    if (mult > 4) {
+        mult = 4;
+    }
+    out = damage / mult;
+    // A private random number, so the game's own random sequence is untouched
+    sSeed = sSeed * 1664525u + 1013904223u;
+    if ((s32) ((sSeed >> 16) % (u32) mult) < (damage % mult)) {
+        out++;
+    }
+    return out;
 }
 
-static s32 Coop_ScaleHit(CoopDmgScale* st, s32 dmgType, s32 damage) {
-    s32 mult = Coop_EnemyHealthMult();
-    s32 acc;
-
-    if (dmgType == DMG_NONE) {
-        st->pending = false;
-        return damage;
+// @coop: obstacles, item containers and scenery are not made tougher by the Enemy health option, only enemies and bosses
+s32 Coop_EnemyDmgEvent(s32 damage, s32 eventType) {
+    switch (eventType) {
+        case EVID_ME_METEOR_1:
+        case EVID_ME_METEOR_2:
+        case EVID_ME_METEOR_3:
+        case EVID_ME_METEOR_4:
+        case EVID_ME_METEOR_5:
+        case EVID_ME_METEOR_6:
+        case EVID_ME_METEOR_7:
+        case EVID_ME_BIG_METEOR:
+        case EVID_WZ_METEOR_1:
+        case EVID_WZ_METEOR_2:
+        case EVID_WZ_PILLAR_1:
+        case EVID_WZ_PILLAR_2:
+        case EVID_WZ_GATE:
+        case EVID_SPACE_MINE:
+        case EVID_SX_SPACE_MINE:
+        case EVID_SX_BASE_DEBRIS_1:
+        case EVID_SX_BASE_DEBRIS_2:
+        case EVID_SY_DEBRIS:
+        case EVID_SY_SHIP_WINDOWS:
+        case EVID_SUPPLY_CRATE:
+        case EVID_VE1_PILLAR:
+        case EVID_VE1_PILLAR_5:
+        case EVID_AQ_OYSTER:
+        case EVID_MA_BOULDER:
+        case EVID_TR_BARRIER:
+            return damage;
+        default:
+            return Coop_EnemyDmg(damage);
     }
-    if ((mult <= 1) || (damage <= 0) || (st->pending && (damage == st->lastOut))) {
-        return damage;
-    }
-    acc = st->carry + damage;
-    st->lastOut = acc / mult;
-    st->carry = acc % mult;
-    st->pending = true;
-    return st->lastOut;
 }
 
 void Actor_Update(Actor* this) {
     s32 i;
-
-    {
-        s32 idx = this - gActors;
-
-        if ((idx >= 0) && (idx < ARRAY_COUNT(gActors))) {
-            this->damage = Coop_ScaleHit(&sCoopActorDmg[idx], this->dmgType, this->damage);
-        }
-    }
 
     if (this->timer_0BC != 0) {
         this->timer_0BC--;
@@ -2974,13 +2994,6 @@ void Actor_Update(Actor* this) {
 }
 
 void Boss_Update(Boss* this) {
-    {
-        s32 idx = this - gBosses;
-
-        if ((idx >= 0) && (idx < ARRAY_COUNT(gBosses))) {
-            this->damage = Coop_ScaleHit(&sCoopBossDmg[idx], this->dmgType, this->damage);
-        }
-    }
     if (this->timer_050 != 0) {
         this->timer_050--;
     }

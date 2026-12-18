@@ -903,7 +903,7 @@ void ActorAllRange_ApplyDamage(ActorAllRange* this) {
             if (this->aiType >= AI360_WOLF) {
                 if (!((this->dmgType == DMG_COLLISION) && (this->aiType == AI360_WOLF)) &&
                     !((this->aiType == AI360_MISSILE) && (this->dmgType == DMG_EXPLOSION))) {
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
                 }
             } else if ((this->aiType <= AI360_PEPPY) && (this->state != STATE360_6)) {
                 if (this->aiType == AI360_FALCO) {

@@ -2117,7 +2117,11 @@ void Display_Update(void) {
     }
 
     Matrix_Pop(&gGfxMatrix);
-    Display_DrawHelpAlert();
+    // @coop: the "help me" alert is aimed with Player 1's camera and its timer runs while it's drawn: Player 1's
+    // view only
+    if (!gCoopMode || (gPlayerNum == 0)) {
+        Display_DrawHelpAlert();
+    }
     sPlayersVisible[gPlayerNum] = false;
     Matrix_Pop(&gGfxMatrix);
 

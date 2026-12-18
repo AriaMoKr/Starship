@@ -153,7 +153,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
 
         if (this->dmgPart == GRANGA_DMG_BACKPACK) {
             this->swork[GRANGA_BACKPACK_DMG_IND] = DMG_FLICKER_15;
-            this->swork[GRANGA_BACKPACK_HP] -= this->damage;
+            this->swork[GRANGA_BACKPACK_HP] -= Coop_EnemyDmg(this->damage);
 
             Corneria_80187A38(this, sCoGrangaWork[GRANGA_WORK_62], sCoGrangaWork[GRANGA_WORK_63],
                               sCoGrangaWork[GRANGA_WORK_64], 0.2f, 20);
@@ -214,7 +214,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
         } else if (this->dmgPart == GRANGA_DMG_GUN) {
             this->swork[GRANGA_GUN_DMG_IND] = DMG_FLICKER_15;
             this->swork[GRANGA_SWK_20] = 30;
-            this->swork[GRANGA_PLASMA_GUN_HP] -= this->damage;
+            this->swork[GRANGA_PLASMA_GUN_HP] -= Coop_EnemyDmg(this->damage);
 
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_12] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_13], sCoGrangaWork[GRANGA_WORK_14] + RAND_FLOAT_CENTERED(60.0f),
@@ -233,7 +233,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
         if (this->dmgPart == GRANGA_DMG_LEFT_ARM) {
             this->swork[GRANGA_LEFT_ARM_DMG_IND] = DMG_FLICKER_15;
             this->swork[GRANGA_SWK_21] = 30;
-            this->swork[GRANGA_LEFT_ARM_HP] -= this->damage;
+            this->swork[GRANGA_LEFT_ARM_HP] -= Coop_EnemyDmg(this->damage);
 
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_06] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_07], sCoGrangaWork[GRANGA_WORK_08] + RAND_FLOAT_CENTERED(60.0f),
@@ -250,7 +250,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
         } else if (this->dmgPart == GRANGA_DMG_RIGHT_ARM) {
             this->swork[GRANGA_RIGHT_ARM_DMG_IND] = DMG_FLICKER_15;
             this->swork[GRANGA_SWK_22] = 30;
-            this->swork[GRANGA_RIGHT_ARM_HP] -= this->damage;
+            this->swork[GRANGA_RIGHT_ARM_HP] -= Coop_EnemyDmg(this->damage);
 
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_00] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_01], sCoGrangaWork[GRANGA_WORK_02] + RAND_FLOAT_CENTERED(60.0f),
@@ -269,7 +269,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
             this->swork[GRANGA_SWK_23] = 200;
 
             if (this->dmgPart == GRANGA_DMG_LEFT_LEG) {
-                this->swork[GRANGA_LEFT_LEG_HP] -= this->damage;
+                this->swork[GRANGA_LEFT_LEG_HP] -= Coop_EnemyDmg(this->damage);
                 this->swork[GRANGA_LEFT_LEG_DMG_IND] = this->swork[GRANGA_LEFT_LEG_DMG_IND + 1] =
                     this->swork[GRANGA_LEFT_LEG_DMG_IND + 2] = DMG_FLICKER_5;
                 this->swork[GRANGA_SWK_18] = 30;
@@ -292,7 +292,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
                     }
                 }
             } else { // (this->dmgPart == GRANGA_DMG_RIGHT_LEG)
-                this->swork[GRANGA_RIGHT_LEG_HP] -= this->damage;
+                this->swork[GRANGA_RIGHT_LEG_HP] -= Coop_EnemyDmg(this->damage);
                 this->swork[GRANGA_RIGHT_LEG_DMG_IND] = this->swork[GRANGA_RIGHT_LEG_DMG_IND + 1] =
                     this->swork[GRANGA_RIGHT_LEG_DMG_IND + 2] = DMG_FLICKER_5;
                 this->swork[GRANGA_SWK_19] = 30;
@@ -1302,7 +1302,7 @@ void Corneria_Garuda_HandleDamage(Actor* this) {
             Effect_Effect390_Spawn(this->obj.pos.x, this->obj.pos.y + 200.0f, this->obj.pos.z, this->vel.x, this->vel.y,
                                    this->vel.z, 0.1f, 20);
             this->timer_0C6 = 15;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
 
             if (this->health <= 0) {
                 this->obj.id = OBJ_ACTOR_CO_GARUDA_DESTROY;
@@ -1828,7 +1828,7 @@ void Corneria_CoCarrier_Update(CoCarrier* this) {
                 (gBosses[CARRIER_BOTTOM].state != 0)) {
                 if (this->health >= 2) {
                     this->timer_05C = 15;
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
                     if (this->health < 120) {
                         this->fwork[17] = 2.8f;
                         AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
@@ -2329,7 +2329,7 @@ void Corneria_CarrierLeft_Update(CoCarrierLeft* this) {
                     if (this->fwork[2] > 60.0f) {
                         if (this->health != 0) {
                             this->timer_05C = 15;
-                            this->health -= this->damage;
+                            this->health -= Coop_EnemyDmg(this->damage);
                             AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
 
                             if (this->health <= 0) {
@@ -2432,7 +2432,7 @@ void Corneria_CarrierUpper_Update(CoCarrierUpper* this) {
                     if (this->fwork[0] > 60.0f) {
                         if (this->health != 0) {
                             this->timer_05C = 15;
-                            this->health -= this->damage;
+                            this->health -= Coop_EnemyDmg(this->damage);
 
                             AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
 
@@ -2540,7 +2540,7 @@ void Corneria_CarrierBottom_Update(CoCarrierBottom* this) {
                     if (this->fwork[1] > 60.0f) {
                         if (this->health != 0) {
                             this->timer_05C = 15;
-                            this->health -= this->damage;
+                            this->health -= Coop_EnemyDmg(this->damage);
 
                             AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
 

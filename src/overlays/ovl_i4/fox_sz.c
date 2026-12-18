@@ -1754,7 +1754,7 @@ void SectorZ_SpaceJunkUpdate(SzSpaceJunk* this) {
     if (this->dmgType != DMG_NONE) {
         this->timer_0C6 = 20;
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
 
         if (this->health <= 0) {

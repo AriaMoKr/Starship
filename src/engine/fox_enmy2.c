@@ -2051,7 +2051,7 @@ void ActorEvent_8006FEEC(ActorEvent* this) {
     if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
         this->dmgType = DMG_NONE;
         this->timer_0C6 = 15;
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmgEvent(this->damage, this->eventType);
 
         if (this->health <= 0) {
             for (i = 3; i < 11; i++) {
@@ -2125,7 +2125,7 @@ void ActorEvent_800701E0(ActorEvent* this) {
         } else if ((this->eventType == EVID_AQ_OYSTER) && ((this->damage == 30) || (this->damage == 31))) {
             this->health = 0;
         } else {
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmgEvent(this->damage, this->eventType);
         }
 
         if (this->health <= 0) {
@@ -2325,7 +2325,7 @@ void ActorEvent_80070BA8(ActorEvent* this) {
             this->timer_0C6 = 10;
             Effect_Effect390_Spawn(this->hitPos.x, this->hitPos.y, this->hitPos.z, this->vel.x, this->vel.y,
                                    this->vel.z, 0.2f, 10);
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmgEvent(this->damage, this->eventType);
             AUDIO_PLAY_SFX(NA_SE_EN_SPARK_DAMAGE_M, this->sfxSource, 4);
             if (this->health <= 0) {
                 BonusText_Display(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, this->info.bonus);
@@ -2926,7 +2926,7 @@ void ActorEvent_800720E8(ActorEvent* this) {
                     this->damage = 20;
                 }
 
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmgEvent(this->damage, this->eventType);
                 this->fwork[16] += 0.2f;
                 this->timer_0BC = 5;
 
@@ -3085,7 +3085,7 @@ void ActorEvent_Update(ActorEvent* this) {
         if (this->dmgType != DMG_NONE) {
             this->dmgType = DMG_NONE;
             this->timer_0C6 = 20;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmgEvent(this->damage, this->eventType);
 
             AUDIO_PLAY_SFX(NA_SE_EN_SNAKE_DAMAGE, this->sfxSource, 4);
 
@@ -3890,7 +3890,8 @@ void ActorEvent_Draw(ActorEvent* this) {
         if ((this->eventType != EVID_ME_METEOR_1) && (this->eventType != EVID_ME_METEOR_2) &&
             (this->eventType != EVID_ME_METEOR_4) && (this->eventType != EVID_ME_METEOR_5) &&
             (this->eventType != EVID_AQ_OYSTER) && (this->eventType != EVID_MA_BOULDER) && (this->scale > 0.5f) &&
-            (this->timer_0C6 >= 9) && ((this->timer_0C6 & 3) == 0) && (gPlayState != PLAY_PAUSE)) {
+            (this->timer_0C6 >= 9) && ((this->timer_0C6 & 3) == 0) && (gPlayState != PLAY_PAUSE) &&
+            Coop_FirstDraw(this)) { // @coop: once per frame, not once per player view
             Effect_Effect390_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, this->vel.x, this->vel.y,
                                    this->vel.z, this->scale * 0.07f, 3);
         }
@@ -4057,7 +4058,7 @@ void ActorEvent_Draw(ActorEvent* this) {
 
                 case EVID_SX_LASER:
                     if (this->timer_0C2 != 0) {
-                        if (((this->timer_0C2 & 3) == 0) && (gPlayState != PLAY_PAUSE)) {
+                        if (((this->timer_0C2 & 3) == 0) && (gPlayState != PLAY_PAUSE) && Coop_FirstDraw(this)) {
                             func_effect_8007D0E0(RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.x,
                                                  RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.y,
                                                  RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.z,

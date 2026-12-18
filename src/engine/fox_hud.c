@@ -1899,7 +1899,12 @@ void HUD_RadarMissileAlarm_Draw(void) {
 
     // clang-format off
     if ((colorGB == 10) || (colorGB == 0)) { \
-        AUDIO_PLAY_SFX(NA_SE_MISSILE_ALARM, gDefaultSfxSource, 4);
+        // @coop: the radar is drawn once per player view; sound the alarm once per frame
+        static u32 sAlarmFrame = 0xFFFFFFFF;
+        if (sAlarmFrame != gGameFrameCount) {
+            sAlarmFrame = gGameFrameCount;
+            AUDIO_PLAY_SFX(NA_SE_MISSILE_ALARM, gDefaultSfxSource, 4);
+        }
     }
     // clang-format on
 
@@ -1913,6 +1918,19 @@ void HUD_RadarMissileAlarm_Draw(void) {
 void HUD_RadarMark_Draw(s32 type) {
     s32 arwingMarkColor;
     s32 playernum;
+
+    // @coop: players 2-4: purple, cyan, orange (entries 8-13 of the colour table); your own mark blinks
+    if ((type >= COOP_RADARMARK_TYPE(1)) && (type <= COOP_RADARMARK_TYPE(3))) {
+        playernum = type - COOP_RADARMARK_TYPE(0);
+        arwingMarkColor = (3 + playernum) * 2;
+        if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
+            arwingMarkColor++;
+        }
+        CALL_CANCELLABLE_EVENT(DrawRadarMarkArwingEvent, arwingMarkColor) {
+            HUD_RadarMark_Arwing_Draw(arwingMarkColor);
+        }
+        return;
+    }
 
     switch (type) {
         case RADARMARK_FOX:
@@ -1934,9 +1952,6 @@ void HUD_RadarMark_Draw(s32 type) {
                 }
             }
 
-            if (gCoopMode && (type >= RADARMARK_FALCO) && (type <= RADARMARK_PEPPY) && (type < gCamCount)) {
-                arwingMarkColor = 3 + type; // @coop: Players 2-4: entries 8-13 above
-            }
             if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
                 arwingMarkColor = (arwingMarkColor * 2) + 1;
             } else {
@@ -2032,25 +2047,29 @@ void HUD_RadarMarks_Setup(void) {
     Item* item;
 
     for (i = 0; i < gCamCount; i++) {
+        // @coop: players 2-4 have their own slots and mark types (see COOP_RADARMARK_INDEX)
+        s32 m = (gCoopMode && (i > 0)) ? COOP_RADARMARK_INDEX(i) : i;
+
         if (gPlayer[i].state == PLAYERSTATE_NEXT) {
             continue;
         }
         // @coop: a player waiting to join has no mark
         if (gCoopMode && (i > 0) && gCoopHidden[i]) {
-            gRadarMarks[i].enabled = false;
+            gRadarMarks[m].enabled = false;
             continue;
         }
-        gRadarMarks[i].enabled = true;
-        gRadarMarks[i].type = i;
-        gRadarMarks[i].yRot = gPlayer[i].yRot_114 + gPlayer[i].rot.y;
-        gRadarMarks[i].pos.z = gPlayer[i].trueZpos;
-        gRadarMarks[i].pos.x = gPlayer[i].pos.x;
+        gRadarMarks[m].enabled = true;
+        gRadarMarks[m].type = (gCoopMode && (i > 0)) ? COOP_RADARMARK_TYPE(i) : i;
+        gRadarMarks[m].yRot = gPlayer[i].yRot_114 + gPlayer[i].rot.y;
+        gRadarMarks[m].pos.z = gPlayer[i].trueZpos;
+        gRadarMarks[m].pos.x = gPlayer[i].pos.x;
 
         if (gPlayerNum == i) {
             continue;
         }
 
-        if (gVersusMode && (gVersusStage == VS_STAGE_SECTOR_Z)) {
+        // @coop: hiding low-flying ships from the radar is a versus rule
+        if (!gVersusMode || (gVersusStage == VS_STAGE_SECTOR_Z)) {
             continue;
         }
 
@@ -2063,7 +2082,7 @@ void HUD_RadarMarks_Setup(void) {
         }
 
         if ((gGameFrameCount % 64) != 0) {
-            gRadarMarks[i].type = 999;
+            gRadarMarks[m].type = 999;
         }
     }
 
@@ -2248,7 +2267,14 @@ s32 HUD_RadarMarks_Update(void) {
         Matrix_Push(&gGfxMatrix);
         HUD_RadarMissileAlarm_Draw();
         Matrix_Pop(&gGfxMatrix);
-        gRadarMissileAlarmTimer--;
+        // @coop: count down once per frame, not once per player view
+        {
+            static u32 sAlarmTimerFrame = 0xFFFFFFFF;
+            if (sAlarmTimerFrame != gGameFrameCount) {
+                sAlarmTimerFrame = gGameFrameCount;
+                gRadarMissileAlarmTimer--;
+            }
+        }
     }
 
     for (i = ARRAY_COUNT(gRadarMarks) - 1; i >= 0; i--) {
@@ -4709,7 +4735,7 @@ bool ActorTeamBoss_HandleDamage(ActorTeamBoss* this) {
         return false;
     }
 
-    this->health -= this->damage;
+    this->health -= this->damage; // @coop: friendly wingmen are not affected by the Enemy health option
     if (this->health <= 0) {
         this->health = -1;
     }

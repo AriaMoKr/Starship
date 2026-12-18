@@ -2894,10 +2894,12 @@ void ActorCutscene_Draw(ActorCutscene* this) {
             Matrix_SetGfxMtx(&gMasterDisp);
             gSPDisplayList(gMasterDisp++, aOrbDL);
 
-            if (this->iwork[0] != 0) {
-                this->iwork[0] -= 7;
+            if (Coop_FirstDraw(this)) { // @coop: fade and grow once per frame, not once per player view
+                if (this->iwork[0] != 0) {
+                    this->iwork[0] -= 7;
+                }
+                this->fwork[0] += 0.2f;
             }
-            this->fwork[0] += 0.2f;
             break;
 
         case ACTOR_CS_AQ_SEAWEED:

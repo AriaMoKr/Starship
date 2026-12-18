@@ -168,7 +168,7 @@ void Meteo_MeMeteor1_Update(MeMeteor1* this) {
 
     if (this->dmgType != DMG_NONE) {
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         if (this->health <= 0) {
             this->obj.status = OBJ_DYING;
         }
@@ -985,7 +985,7 @@ void Meteo_MeCrusher_Update(MeCrusher* this) {
                     AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
 
                     this[0].swork[9 + this->dmgPart] = 20;
-                    this[0].swork[2 + this->dmgPart] -= this->damage;
+                    this[0].swork[2 + this->dmgPart] -= Coop_EnemyDmg(this->damage);
 
                     if (this[0].swork[2 + this->dmgPart] <= 0) {
                         this[0].swork[2 + this->dmgPart] = 0;
@@ -1011,7 +1011,7 @@ void Meteo_MeCrusher_Update(MeCrusher* this) {
                     if ((this->swork[7] != 0) && (this->fwork[22] > 0.8f)) {
                         AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
                         this->swork[14] = 20;
-                        this->swork[7] -= this->damage;
+                        this->swork[7] -= Coop_EnemyDmg(this->damage);
                         if (this->swork[7] <= 0) {
                             this->swork[7] = 0;
                             Meteo_801892F0(this, this->dmgPart);
@@ -1025,7 +1025,7 @@ void Meteo_MeCrusher_Update(MeCrusher* this) {
                     if ((this->swork[8] != 0) && (this->fwork[23] > 0.8f)) {
                         AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
                         this->swork[15] = 20;
-                        this->swork[8] -= this->damage;
+                        this->swork[8] -= Coop_EnemyDmg(this->damage);
                         if (this->swork[8] <= 0) {
                             this->swork[8] = 0;
                             Meteo_801892F0(this, this->dmgPart);

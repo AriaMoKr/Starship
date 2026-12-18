@@ -285,7 +285,7 @@ Effect gEffects[100];
 Item gItems[20];
 PlayerShot gPlayerShots[16];
 TexturedLine gTexturedLines[100];
-RadarMark gRadarMarks[65];
+RadarMark gRadarMarks[68];
 BonusText gBonusText[10];
 s32 gMeMoraStatus[2];
 f32 gMeMoraXpos[2][100];

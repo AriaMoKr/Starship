@@ -1317,7 +1317,7 @@ void Macbeth_8019D910(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
 
                 this->iwork[arg3 + 6] = 15;
 
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) || ((D_MA_801BE2F0[1] - 1 == this->iwork[5]) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5]))) {
                     (*arg1)++;
@@ -1356,7 +1356,7 @@ void Macbeth_8019D910(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
                 Effect_Effect390_Spawn(this->obj.pos.x + arg4, this->obj.pos.y + 200.0f, this->obj.pos.z + arg5,
                                        this->vel.x, this->vel.y, this->vel.z, 0.15f, 20);
                 this->iwork[arg3 + 6] = 20;
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) ||
                     ((D_MA_801BE2F0[1] - 1 == (this->iwork[5])) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5])) ||
@@ -1499,7 +1499,7 @@ void Macbeth_8019E624(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
 
                 this->iwork[7] = 15;
 
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) || ((D_MA_801BE2F0[1] - 1 == this->iwork[5]) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5]))) {
                     (*arg1)++;
@@ -1531,7 +1531,7 @@ void Macbeth_8019E624(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
 
                 this->iwork[7] = 15;
 
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) || ((D_MA_801BE2F0[1] - 1 == this->iwork[5]) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5]))) {
                     gHitCount++;
@@ -1620,7 +1620,7 @@ void Macbeth_8019EBF8(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
 
                 this->iwork[7] = 15;
 
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) || ((D_MA_801BE2F0[1] - 1 == this->iwork[5]) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5]))) {
                     gHitCount++;
@@ -1901,7 +1901,7 @@ void Macbeth_8019FC54(Actor* this, s32* arg1, s32* arg2, s32 arg3, s32 arg4, f32
                                        this->vel.x, this->vel.y, this->vel.z, 0.15f, 10);
                 this->iwork[7] = 15;
 
-                *arg2 -= this->damage;
+                *arg2 -= Coop_EnemyDmg(this->damage);
                 if ((*arg2 <= 0) || ((D_MA_801BE2F0[1] - 1 == this->iwork[5]) && (this->iwork[5] < D_MA_801BE2F0[3])) ||
                     (((D_MA_801BE2F0[1] + 1) == this->iwork[5]) && (D_MA_801BE2F0[3] < this->iwork[5]))) {
                     gHitCount++;
@@ -2302,7 +2302,7 @@ bool Macbeth_MaLocomotive_OverrideLimbDraw(s32 limbIndex, Gfx** dList, Vec3f* po
             RCP_SetupDL_27();
             gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
         }
-        if ((this->iwork[7] > 0) && (limbIndex == 5)) {
+        if ((this->iwork[7] > 0) && (limbIndex == 5) && Coop_FirstDraw(this)) {
             this->iwork[7]--;
         }
         rot->x += this->fwork[2];
@@ -2375,7 +2375,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[7] > 0) {
+                if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[7]--;
                 }
                 Animation_GetFrameData(&D_MA_6027320, 0, frameTable);
@@ -2396,7 +2396,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[7] > 0) {
+                if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[7]--;
                 }
 
@@ -2416,7 +2416,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[8] > 0) {
+                if ((this->iwork[8] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[8]--;
                 }
                 gSPDisplayList(gMasterDisp++, D_MA_6029890);
@@ -2433,7 +2433,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[8] > 0) {
+                if ((this->iwork[8] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[8]--;
                 }
                 if (this->iwork[17] == 0) {
@@ -2458,7 +2458,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[7] > 0) {
+                if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[7]--;
                 }
                 gSPDisplayList(gMasterDisp++, D_MA_6024670);
@@ -2472,7 +2472,7 @@ void Macbeth_Train_Draw(Actor* this) {
                     RCP_SetupDL_27();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
                 }
-                if (this->iwork[7] > 0) {
+                if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                     this->iwork[7]--;
                 }
                 if (this->iwork[13] == 0) {
@@ -2564,7 +2564,7 @@ void Macbeth_Train_Draw(Actor* this) {
                 RCP_SetupDL_27();
                 gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
             }
-            if (this->iwork[7] > 0) {
+            if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                 this->iwork[7]--;
             }
 
@@ -2592,7 +2592,7 @@ void Macbeth_Train_Draw(Actor* this) {
                 RCP_SetupDL_27();
                 gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
             }
-            if (this->iwork[9] > 0) {
+            if ((this->iwork[9] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                 this->iwork[9]--;
             }
 
@@ -3309,7 +3309,7 @@ void Macbeth_MaBoulder_HandleDamage(MaBoulder* this) {
     if (this->dmgType != DMG_NONE) {
         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_M, this->sfxSource, 0);
         this->timer_0C6 = 15;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         if (this->health <= 0) {
             Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EN_EXPLOSION_M);
             gHitCount++;
@@ -3722,7 +3722,7 @@ void Macbeth_MaBarrier_Update(MaBarrier* this) {
 
                 AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
 
-                this->health -= this->damage;
+                this->health -= this->damage; // @coop: obstacles are not made tougher
                 this->timer_0C6 = 15;
 
                 if ((gPlayer[0].trueZpos - 20.0f) < this->obj.pos.z) {
@@ -4532,7 +4532,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
                 this->dmgType = DMG_NONE;
                 this->iwork[9] = 15;
 
-                D_i5_801BE320[29] -= this->damage;
+                D_i5_801BE320[29] -= Coop_EnemyDmg(this->damage);
                 if (D_i5_801BE320[29] <= 0) {
                     SEQCMD_STOP_SEQUENCE(SEQ_PLAYER_BGM, 1);
                     SEQCMD_STOP_SEQUENCE(SEQ_PLAYER_FANFARE, 1);
@@ -5121,7 +5121,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
 
             this->iwork[7] = 15;
 
-            D_i5_801BE320[9] -= this->damage;
+            D_i5_801BE320[9] -= Coop_EnemyDmg(this->damage);
 
             Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y + 80, this->obj.pos.z + 50.0f,
                                      RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(5.0f), RAND_FLOAT_CENTERED(3.0f),
@@ -5151,7 +5151,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
 
             this->iwork[8] = 16;
 
-            D_i5_801BE320[10] -= this->damage;
+            D_i5_801BE320[10] -= Coop_EnemyDmg(this->damage);
 
             Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z,
                                      RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(3.0f),
@@ -6029,7 +6029,7 @@ void Macbeth_MaSpear_Update(MaSpear* this) {
             if (this->dmgType != DMG_NONE) {
                 this->dmgType = DMG_NONE;
                 this->iwork[7] = 15;
-                this->health -= this->damage;
+                this->health -= this->damage; // @coop: obstacles are not made tougher
 
                 if (this->health <= 0) {
                     Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EN_EXPLOSION_S);
@@ -6076,7 +6076,7 @@ void Macbeth_MaSpear_Draw(MaSpear* this) {
                 RCP_SetupDL_27();
                 gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
             }
-            if (this->iwork[7] > 0) {
+            if ((this->iwork[7] > 0) && Coop_FirstDraw(this)) { // @coop: once per frame
                 this->iwork[7]--;
             }
         }
@@ -6289,7 +6289,7 @@ void Macbeth_MaShockBox_Update(MaShockBox* this) {
     if ((this->dmgType != DMG_NONE) && (this->dmgPart == 0)) {
         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         this->timer_0C6 = 15;
         if (this->health <= 0) {
             Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EXPLOSION_S);

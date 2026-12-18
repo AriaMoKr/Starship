@@ -1940,7 +1940,7 @@ void Bolse_BoBaseCore_Update(BoBaseCore* this) {
             }
 
             if (this->dmgPart < 8) {
-                this->swork[this->dmgPart] -= this->damage;
+                this->swork[this->dmgPart] -= Coop_EnemyDmg(this->damage);
                 if (this->swork[this->dmgPart] <= 0) {
                     this->swork[24 + this->dmgPart] = 30;
                     AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_M, this->sfxSource, 4);
