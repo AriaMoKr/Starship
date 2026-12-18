@@ -2963,23 +2963,25 @@ void Play_Init(void) {
     // @coop: two cameras for split-screen campaign co-op
     gCoopMode = !gVersusMode && (gCurrentLevel != LEVEL_VERSUS) && (gCurrentLevel != LEVEL_TRAINING) &&
                 (CVarGetInteger("gCoopSplitscreen", 0) == 1);
-    gCoopP2Hidden = true;
+    gCoopHidden[1] = gCoopHidden[2] = gCoopHidden[3] = true;
     if (gCoopMode) {
-        gCamCount = 2;
+        // 2, 3 or 4 players
+        gCamCount = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
     }
 
     for (i = TEAM_ID_FALCO; i < TEAM_ID_MAX; i++) {
         gTeamShields[i] = gSavedTeamShields[i];
     }
 
-    // @coop: Player 2 takes Falco's place, so the AI Falco sits this one out
+    // @coop: Player 2 takes Falco's place, so the AI Falco sits this one out (Players 3 and 4: Slippy and Peppy)
     if ((CVarGetInteger("gHit64FalcoDead", 0) == 1) || gCoopMode) {
         gTeamShields[1] = 0;
     }
-    if (CVarGetInteger("gHit64SlippyDead", 0) == 1) {
+    // @coop: Player 3 takes Slippy's place and Player 4 Peppy's
+    if ((CVarGetInteger("gHit64SlippyDead", 0) == 1) || (gCoopMode && (gCamCount >= 3))) {
         gTeamShields[2] = 0;
     }
-    if (CVarGetInteger("gHit64PeppyDead", 0) == 1) {
+    if ((CVarGetInteger("gHit64PeppyDead", 0) == 1) || (gCoopMode && (gCamCount >= 4))) {
         gTeamShields[3] = 0;
     }
 
@@ -3667,7 +3669,8 @@ void Player_UpdatePath(Player* player) {
     f32 temp_fv0_2;
     s32 temp_v0;
 
-    // @coop: Player 1 drives the level forward; Player 2 rides the same path
+    // @coop: Player 1 drives the level forward; the other players ride the same path. With the separate-pace
+    // option they keep their own spot along it (their own boosting, braking and somersaults move them).
     if (gCoopMode && (player->num != 0)) {
         Player* p1 = &gPlayer[0];
 
@@ -3677,7 +3680,9 @@ void Player_UpdatePath(Player* player) {
         player->yPath = p1->yPath;
         player->yRot_114 = p1->yRot_114;
         player->xRot_120 = p1->xRot_120;
-        player->pos.z = p1->pos.z;
+        if (!Coop_SeparatePace()) {
+            player->pos.z = p1->pos.z;
+        }
         player->trueZpos = player->pos.z + player->camDist;
         player->bankAngle = player->rot.z + player->zRotBank + player->zRotBarrelRoll;
         return;
@@ -4032,18 +4037,106 @@ void Player_PerformLoop(Player* player) {
     Player_DamageEffects(player);
 }
 
-// @coop: Player 1 sets the pace that both ships ride along. Whichever player is boosting or braking harder decides
-// it, so either one can speed the screen up or slow it down, and the two can never leave each other behind.
-static f32 Coop_PaceBoost(Player* player) {
-    f32 p1Boost;
-    f32 p2Boost;
+static bool Coop_IsFlying(Player* player) {
+    return (player->state == PLAYERSTATE_ACTIVE) || (player->state == PLAYERSTATE_U_TURN);
+}
 
-    if (!gCoopMode || (player->num != 0) || gCoopP2Hidden) {
+// @coop: the separate-pace option (on rails each player has their own spot along the path)
+bool Coop_SeparatePace(void) {
+    return gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && (CVarGetInteger("gCoopSeparatePace", 0) == 1);
+}
+
+// How far a player may get ahead of / fall behind Player 1, who drives the level (objects appear ahead of
+// Player 1 and are cleared behind the rearmost player)
+#define COOP_PACE_MAX_AHEAD 1800.0f
+#define COOP_PACE_MAX_BEHIND 2200.0f
+
+f32 Coop_CullEyeZ(void) {
+    f32 eyeZ = gPlayer[0].cam.eye.z;
+    s32 i;
+
+    if (Coop_SeparatePace()) {
+        for (i = 1; i < gCamCount; i++) {
+            if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > eyeZ)) {
+                eyeZ = gPlayer[i].cam.eye.z;
+            }
+        }
+    }
+    return eyeZ;
+}
+
+// @coop: separate pace: keep everyone within reach of Player 1, and let a player who fell behind press D-pad Up
+// to catch up with whoever is in front
+static void Coop_PaceUpdate(void) {
+    Player* p1 = &gPlayer[0];
+    s32 i;
+    s32 lead = 0;
+
+    if (!Coop_SeparatePace() || !Coop_IsFlying(p1)) {
+        return;
+    }
+    for (i = 1; i < gCamCount; i++) {
+        if (Coop_PlayerActive(i) && (gPlayer[i].pos.z < gPlayer[lead].pos.z)) {
+            lead = i;
+        }
+    }
+    for (i = 0; i < gCamCount; i++) {
+        Player* pl = &gPlayer[i];
+        Player* leader = &gPlayer[lead];
+
+        if ((i != 0) && !Coop_PlayerActive(i)) {
+            continue;
+        }
+        if ((gControllerPress[Coop_ControllerForPlayer(i)].button & U_JPAD) && (i != lead) &&
+            ((pl->pos.z - leader->pos.z) > 300.0f)) {
+            // Catch up: drop in just behind the leader
+            f32 dz = (leader->pos.z + 200.0f) - pl->pos.z;
+
+            pl->pos.z += dz;
+            pl->trueZpos += dz;
+            pl->cam.eye.z += dz;
+            pl->cam.at.z += dz;
+            pl->pos.x = leader->pos.x + ((pl->pos.x < leader->pos.x) ? -120.0f : 120.0f);
+            pl->pos.y = leader->pos.y;
+            pl->mercyTimer = MAX(pl->mercyTimer, 30);
+            if (i == 0) {
+                // Player 1 carries the level along: skip the path ahead by the same distance
+                pl->zPath -= dz;
+                gPathProgress = pl->zPath;
+            }
+            AUDIO_PLAY_SFX(NA_SE_ARWING_BOOST, pl->sfxSource, 0);
+            LUSLOG_INFO("[coop] P%d caught up with P%d", i + 1, lead + 1);
+        }
+        if (i != 0) {
+            f32 minZ = p1->pos.z - COOP_PACE_MAX_AHEAD;
+            f32 maxZ = p1->pos.z + COOP_PACE_MAX_BEHIND;
+            f32 clamped = CLAMP(pl->pos.z, minZ, maxZ);
+
+            if (clamped != pl->pos.z) {
+                pl->trueZpos += clamped - pl->pos.z;
+                pl->pos.z = clamped;
+            }
+        }
+    }
+}
+
+// @coop: Player 1 sets the pace that every ship rides along. Whichever player is boosting or braking hardest
+// decides it, so anyone can speed the screen up or slow it down, and nobody can leave the others behind.
+// (With the separate-pace option each player flies at their own pace instead; see Player_UpdatePath.)
+static f32 Coop_PaceBoost(Player* player) {
+    f32 boost;
+    s32 i;
+
+    if (!gCoopMode || (player->num != 0) || Coop_SeparatePace()) {
         return player->boostSpeed;
     }
-    p1Boost = gPlayer[0].boostSpeed;
-    p2Boost = gPlayer[1].boostSpeed;
-    return (fabsf(p2Boost) > fabsf(p1Boost)) ? p2Boost : p1Boost;
+    boost = gPlayer[0].boostSpeed;
+    for (i = 1; i < gCamCount; i++) {
+        if (Coop_PlayerActive(i) && (fabsf(gPlayer[i].boostSpeed) > fabsf(boost))) {
+            boost = gPlayer[i].boostSpeed;
+        }
+    }
+    return boost;
 }
 
 void Player_MoveArwingOnRails(Player* player) {
@@ -4184,11 +4277,17 @@ void Player_MoveArwingOnRails(Player* player) {
     if (gCurrentLevel == LEVEL_VENOM_ANDROSS) {
         player->vel.z += D_Andross_801A7F58;
     }
-    // @coop: both ships ride Player 1's path, so Player 1's somersault already holds Player 2 back. Make it equal:
-    // while Player 2 somersaults, Player 1 (and the path) follow Player 2's loop instead of flying on.
-    if (gCoopMode && (player->num == 0) && !gCoopP2Hidden && gPlayer[1].somersault &&
-        (gPlayer[1].state == PLAYERSTATE_ACTIVE)) {
-        player->vel.z = gPlayer[1].vel.z;
+    // @coop: every ship rides Player 1's path, so Player 1's somersault already holds the others back. Make it
+    // equal: while another player somersaults, Player 1 (and the path) follow that loop instead of flying on.
+    if (gCoopMode && (player->num == 0) && !Coop_SeparatePace()) {
+        s32 i;
+
+        for (i = 1; i < gCamCount; i++) {
+            if (Coop_PlayerActive(i) && gPlayer[i].somersault) {
+                player->vel.z = gPlayer[i].vel.z;
+                break;
+            }
+        }
     }
     sp68.x = 0.0f;
     sp68.y = 0.0f;
@@ -7102,32 +7201,36 @@ void Play_UpdateLevel(void) {
     }
 }
 
-// @coop: Player 2 respawn delay after being shot down, in frames
-static s32 sCoopP2RespawnTimer = 0;
-// @coop: Player 2's lasers and bombs while they're off screen (cutscenes, between levels, waiting to respawn)
-static LaserStrength sCoopP2Laser = LASERS_SINGLE;
-static s32 sCoopP2Bombs = 3;
+// @coop: players 2-4 (indexes 1-3). Player 2 takes Falco's place, Player 3 Slippy's and Player 4 Peppy's.
+// Respawn delay after being shot down, in frames
+static s32 sCoopRespawnTimer[4] = { 0 };
+// Each player's lasers and bombs while they're off screen (cutscenes, between levels, waiting to respawn)
+static LaserStrength sCoopLaser[4] = { LASERS_SINGLE, LASERS_SINGLE, LASERS_SINGLE, LASERS_SINGLE };
+static s32 sCoopBombs[4] = { 3, 3, 3, 3 };
 
-// @coop: Player 2 back to single lasers and 3 bombs (a new game, or the level restarting after Player 1 went down)
+// @coop: players 2-4 back to single lasers and 3 bombs (a new game, or the level restarting after Player 1 went down)
 void Coop_ResetPlayer2Loadout(void) {
-    sCoopP2Laser = LASERS_SINGLE;
-    sCoopP2Bombs = 3;
-    gLaserStrength[1] = LASERS_SINGLE;
-    gBombCount[1] = 3;
-    if (gPlayer != NULL && gCamCount >= 2) {
-        gPlayer[1].arwing.laserGunsYpos = 0.0f;
-        gPlayer[1].arwing.laserGunsXpos = 0.0f;
+    s32 i;
+
+    for (i = 1; i < 4; i++) {
+        sCoopLaser[i] = LASERS_SINGLE;
+        sCoopBombs[i] = 3;
+        gLaserStrength[i] = LASERS_SINGLE;
+        gBombCount[i] = 3;
+        if ((gPlayer != NULL) && (gCamCount > i)) {
+            gPlayer[i].arwing.laserGunsYpos = 0.0f;
+            gPlayer[i].arwing.laserGunsXpos = 0.0f;
+        }
     }
-    LUSLOG_INFO("[coop] P2 loadout reset (single lasers, 3 bombs)%s", "");
+    LUSLOG_INFO("[coop] players 2-4 loadout reset (single lasers, 3 bombs)%s", "");
 }
 
-// @coop: Player 1 keeps the controller they started the game with; Player 2 gets the next port
+// @coop: in co-op, gamepad N (port N) is always Player N
 s32 Coop_ControllerForPlayer(s32 playerNum) {
     if (!gCoopMode) {
         return gMainController;
     }
-    // Co-op: gamepad 1 (port 1) is always Player 1, gamepad 2 (port 2) always Player 2
-    return (playerNum == 0) ? 0 : 1;
+    return ((playerNum >= 0) && (playerNum < 4)) ? playerNum : 0;
 }
 
 static void Coop_SelectInput(s32 playerNum) {
@@ -7138,123 +7241,130 @@ static void Coop_SelectInput(s32 playerNum) {
     gControllerRumble = &gControllerRumbleFlags[port];
 }
 
-static bool Coop_IsFlying(Player* player) {
-    return (player->state == PLAYERSTATE_ACTIVE) || (player->state == PLAYERSTATE_U_TURN);
+// Is co-op player n (1-3) in the air right now?
+bool Coop_PlayerActive(s32 n) {
+    return gCoopMode && (n > 0) && (n < gCamCount) && !gCoopHidden[n] && Coop_IsFlying(&gPlayer[n]);
 }
 
-// @coop: drop Player 2 into the action right next to Player 1
-static void Coop_SpawnPlayer2(void) {
+// @coop: drop a player into the action next to Player 1, each on their own side so they don't spawn on top of
+// each other
+static void Coop_SpawnPlayer(s32 n) {
     Player* p1 = &gPlayer[0];
-    Player* p2 = &gPlayer[1];
+    Player* pn = &gPlayer[n];
+    f32 side = (p1->pos.x > 0.0f) ? -150.0f : 150.0f;
 
-    *p2 = *p1;
-    p2->num = 1;
-    p2->state = PLAYERSTATE_ACTIVE;
-    p2->shields = 255;
-    p2->pos.x += (p1->pos.x > 0.0f) ? -150.0f : 150.0f;
-    p2->mercyTimer = 60;
-    p2->hitTimer = 0;
-    p2->dmgEffectTimer = 0;
-    p2->radioDamageTimer = 0;
-    p2->damageShake = 0.0f;
-    p2->alternateView = false;
-    p2->somersault = false;
-    p2->arwing.rightWingState = WINGSTATE_INTACT;
-    p2->arwing.leftWingState = WINGSTATE_INTACT;
-    p2->draw = true;
+    *pn = *p1;
+    pn->num = n;
+    pn->state = PLAYERSTATE_ACTIVE;
+    pn->shields = 255;
+    if (n == 1) {
+        pn->pos.x += side;
+    } else if (n == 2) {
+        pn->pos.x -= side;
+    } else {
+        pn->pos.y += (p1->pos.y > 400.0f) ? -110.0f : 110.0f;
+    }
+    pn->mercyTimer = 60;
+    pn->hitTimer = 0;
+    pn->dmgEffectTimer = 0;
+    pn->radioDamageTimer = 0;
+    pn->damageShake = 0.0f;
+    pn->alternateView = false;
+    pn->somersault = false;
+    pn->arwing.rightWingState = WINGSTATE_INTACT;
+    pn->arwing.leftWingState = WINGSTATE_INTACT;
+    pn->draw = true;
 
-    gLeftWingHealth[1] = gRightWingHealth[1] = gExpertMode ? 10 : 60;
-    // Player 2's own lasers and bombs: kept through cutscenes and from level to level, reset only when shot down
-    gLaserStrength[1] = sCoopP2Laser;
-    gBombCount[1] = sCoopP2Bombs;
-    p2->arwing.laserGunsYpos = (sCoopP2Laser > LASERS_SINGLE) ? -10.0f : 0.0f;
-    gChargeTimers[1] = 0;
-    gShieldTimer[1] = 0;
-    gHasShield[1] = 0;
-    gControllerRumbleTimers[1] = 0;
+    gLeftWingHealth[n] = gRightWingHealth[n] = gExpertMode ? 10 : 60;
+    // The player's own lasers and bombs: kept through cutscenes and from level to level, reset only when shot down
+    gLaserStrength[n] = sCoopLaser[n];
+    gBombCount[n] = sCoopBombs[n];
+    pn->arwing.laserGunsYpos = (sCoopLaser[n] > LASERS_SINGLE) ? -10.0f : 0.0f;
+    gChargeTimers[n] = 0;
+    gShieldTimer[n] = 0;
+    gHasShield[n] = 0;
+    gControllerRumbleTimers[n] = 0;
 
-    gCoopP2Hidden = false;
-    LUSLOG_INFO("[coop] P2 joins (lasers %d, bombs %d)", gLaserStrength[1], gBombCount[1]);
+    gCoopHidden[n] = false;
+    LUSLOG_INFO("[coop] P%d joins (lasers %d, bombs %d)", n + 1, gLaserStrength[n], gBombCount[n]);
 }
 
-static void Coop_HidePlayer2(Player* p2, s32 respawnDelay) {
-    p2->draw = false;
-    p2->vel.x = p2->vel.y = p2->vel.z = 0.0f;
-    Audio_StopPlayerNoise(1);
-    gChargeTimers[1] = 0;
-    gCoopP2Hidden = true;
-    sCoopP2RespawnTimer = respawnDelay;
-    LUSLOG_INFO("[coop] P2 leaves (lasers %d, saved %d, P1 state %d)", gLaserStrength[1], sCoopP2Laser,
+static void Coop_HidePlayer(s32 n, s32 respawnDelay) {
+    Player* pn = &gPlayer[n];
+
+    pn->draw = false;
+    pn->vel.x = pn->vel.y = pn->vel.z = 0.0f;
+    Audio_StopPlayerNoise(n);
+    gChargeTimers[n] = 0;
+    gCoopHidden[n] = true;
+    sCoopRespawnTimer[n] = respawnDelay;
+    LUSLOG_INFO("[coop] P%d leaves (lasers %d, saved %d, P1 state %d)", n + 1, gLaserStrength[n], sCoopLaser[n],
                 gPlayer[0].state);
 }
 
-// @coop: Player 2 only flies while Player 1 is flying. During cutscenes, level clears and
-// Player 1's deaths, Player 2's half of the screen shows Player 1's view instead.
-static void Coop_UpdatePlayer2(Player* p2) {
+// @coop: players 2-4 only fly while Player 1 is flying. During cutscenes, level clears and Player 1's deaths, their
+// part of the screen shows Player 1's view instead.
+static void Coop_UpdatePlayer(s32 n) {
     Player* p1 = &gPlayer[0];
+    Player* pn = &gPlayer[n];
 
-    if (gCoopP2Hidden) {
-        p2->draw = false;
-        if (sCoopP2RespawnTimer > 0) {
-            sCoopP2RespawnTimer--;
+    if (gCoopHidden[n]) {
+        pn->draw = false;
+        if (sCoopRespawnTimer[n] > 0) {
+            sCoopRespawnTimer[n]--;
         } else if (Coop_IsFlying(p1)) {
-            Coop_SpawnPlayer2();
+            Coop_SpawnPlayer(n);
         }
         return;
     }
 
     if (!Coop_IsFlying(p1)) {
-        Coop_HidePlayer2(p2, 0);
+        Coop_HidePlayer(n, 0);
         return;
     }
 
-    Player_Update(p2);
+    Player_Update(pn);
 
-    sCoopP2Laser = gLaserStrength[1];
-    sCoopP2Bombs = gBombCount[1];
+    sCoopLaser[n] = gLaserStrength[n];
+    sCoopBombs[n] = gBombCount[n];
 
-    if (p2->state == PLAYERSTATE_DOWN) {
-        // Player 2 was shot down: blow up, then rejoin after 3 seconds with the usual fresh start (single lasers,
-        // 3 bombs). No lives lost.
-        func_effect_8007D0E0(p2->pos.x, p2->pos.y, p2->trueZpos, 6.0f);
-        sCoopP2Laser = LASERS_SINGLE;
-        sCoopP2Bombs = 3;
-        Coop_HidePlayer2(p2, 180);
-    } else if (!Coop_IsFlying(p2)) {
-        // Player 2 should never run a cutscene of their own
-        Coop_HidePlayer2(p2, 0);
+    if (pn->state == PLAYERSTATE_DOWN) {
+        // Shot down: blow up, then rejoin after 3 seconds with the usual fresh start (single lasers, 3 bombs).
+        // No lives lost.
+        func_effect_8007D0E0(pn->pos.x, pn->pos.y, pn->trueZpos, 6.0f);
+        sCoopLaser[n] = LASERS_SINGLE;
+        sCoopBombs[n] = 3;
+        Coop_HidePlayer(n, 180);
+    } else if (!Coop_IsFlying(pn)) {
+        // Players 2-4 never run a cutscene of their own
+        Coop_HidePlayer(n, 0);
     }
 
     // The status screens and HUD belong to Player 1
     gShowHud = (p1->state == PLAYERSTATE_ACTIVE) || (p1->state == PLAYERSTATE_U_TURN);
 }
 
-// @coop: the two ships can't pass through each other. When they get too close they're pushed apart and given a
-// gentle sideways nudge (the game's own knockback, which fades out over a few frames). No damage.
+// @coop: ships can't pass through each other. When two get too close they're pushed apart and given a gentle
+// sideways nudge (the game's own knockback, which fades out over a few frames). No damage.
 #define COOP_BUMP_DISTANCE 55.0f
 #define COOP_BUMP_PUSH 6.0f
 
-static void Coop_BumpPlayers(void) {
-    Player* p1 = &gPlayer[0];
-    Player* p2 = &gPlayer[1];
+static bool Coop_InPlay(s32 n) {
+    return (n == 0) ? Coop_IsFlying(&gPlayer[0]) : Coop_PlayerActive(n);
+}
+
+static void Coop_BumpPair(Player* p1, Player* p2, s32* sfxTimer) {
     f32 dx;
     f32 dy;
     f32 dz;
     f32 dist;
     f32 overlap;
-    static s32 sBumpSfxTimer = 0;
-
-    if (sBumpSfxTimer > 0) {
-        sBumpSfxTimer--;
-    }
-    if (!gCoopMode || gCoopP2Hidden || !Coop_IsFlying(p1) || !Coop_IsFlying(p2)) {
-        return;
-    }
+    bool sameRail = (gLevelMode == LEVELMODE_ON_RAILS) && !Coop_SeparatePace();
 
     dx = p2->pos.x - p1->pos.x;
     dy = p2->pos.y - p1->pos.y;
-    // On rails both ships ride the same path, so only the screen-space gap counts
-    dz = (gLevelMode == LEVELMODE_ON_RAILS) ? 0.0f : (p2->trueZpos - p1->trueZpos);
+    // On rails the ships usually ride the same path, so only the screen-space gap counts
+    dz = sameRail ? 0.0f : (p2->trueZpos - p1->trueZpos);
     dist = sqrtf(SQ(dx) + SQ(dy) + SQ(dz));
 
     if (dist >= COOP_BUMP_DISTANCE) {
@@ -7293,11 +7403,31 @@ static void Coop_BumpPlayers(void) {
         p2->knockback.z = dz * COOP_BUMP_PUSH;
     }
 
-    if (sBumpSfxTimer == 0) {
-        sBumpSfxTimer = 20;
-        Player_PlaySfx(p1->sfxSource, NA_SE_OB_METAL_BOUND_M, 0);
-        Player_PlaySfx(p2->sfxSource, NA_SE_OB_METAL_BOUND_M, 1);
-        gControllerRumbleTimers[0] = gControllerRumbleTimers[1] = 4;
+    if (*sfxTimer == 0) {
+        *sfxTimer = 20;
+        Player_PlaySfx(p1->sfxSource, NA_SE_OB_METAL_BOUND_M, p1->num);
+        Player_PlaySfx(p2->sfxSource, NA_SE_OB_METAL_BOUND_M, p2->num);
+        gControllerRumbleTimers[p1->num] = gControllerRumbleTimers[p2->num] = 4;
+    }
+}
+
+static void Coop_BumpPlayers(void) {
+    static s32 sBumpSfxTimer = 0;
+    s32 a;
+    s32 b;
+
+    if (sBumpSfxTimer > 0) {
+        sBumpSfxTimer--;
+    }
+    if (!gCoopMode) {
+        return;
+    }
+    for (a = 0; a < gCamCount; a++) {
+        for (b = a + 1; b < gCamCount; b++) {
+            if (Coop_InPlay(a) && Coop_InPlay(b)) {
+                Coop_BumpPair(&gPlayer[a], &gPlayer[b], &sBumpSfxTimer);
+            }
+        }
     }
 }
 
@@ -7318,8 +7448,8 @@ void Play_Update(void) {
 
     for (i = 0; i < gCamCount; i++) {
         gPlayer[i].num = gPlayerNum = i;
-        if (gCoopMode && (i == 1)) {
-            Coop_UpdatePlayer2(&gPlayer[i]);
+        if (gCoopMode && (i >= 1)) {
+            Coop_UpdatePlayer(i);
             // Everything after this point in the frame belongs to Player 1's controller again
             Coop_SelectInput(0);
             gPlayerNum = 0;
@@ -7329,13 +7459,14 @@ void Play_Update(void) {
     }
 
     Coop_BumpPlayers();
+    Coop_PaceUpdate();
 
     Object_Update();
     PlayerShot_UpdateAll();
     BonusText_Update();
 
     for (i = 0; i < gCamCount; i++) {
-        if (gCoopMode && (i == 1) && gCoopP2Hidden) {
+        if (gCoopMode && (i >= 1) && gCoopHidden[i]) {
             continue;
         }
         gPlayer[i].num = gPlayerNum = i;

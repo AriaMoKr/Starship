@@ -15,7 +15,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..93b23d7c 100644
+index 806a858e..792a5e34 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -13,6 +13,8 @@
@@ -120,7 +120,7 @@ index 806a858e..93b23d7c 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1376,263 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1376,349 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -128,28 +128,35 @@ index 806a858e..93b23d7c 100644
 +
 +
 +// ---------------------------------------------------------------------------------------------------------------------
-+// @coop: a second window showing Player 2's off-screen frame, letterboxed to 16:9. It has its own swap chain on the
-+// same device; it is drawn with a separate device-context state object, so none of the main renderer's state changes.
-+// Double-click, F11 or Alt+Enter toggles full screen on whichever monitor it's on; closing it goes back to the
-+// side-by-side layout.
++// @coop: extra windows (up to 3) showing other players' off-screen frames: one view at its own aspect ratio, or two
++// side by side, letterboxed. They have their own swap chains on the same device and are drawn with a separate
++// device-context state object, so none of the main renderer's state changes. Double-click, F11 or Alt+Enter toggles
++// full screen on whichever monitor the window is on; closing one goes back to the one-screen layout.
 +// ---------------------------------------------------------------------------------------------------------------------
 +namespace {
-+struct CoopSecondWindow {
++struct CoopWindow {
 +    HWND hwnd = nullptr;
 +    Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain;
 +    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
++    UINT width = 0;
++    UINT height = 0;
++    bool visible = false;
++    bool fullscreen = false;
++    int players = -1;
++    RECT windowedRect = {};
++};
++CoopWindow sCoopWins[3];
++
++// Shared by all the windows
++struct CoopWindowShared {
++    bool ready = false;
++    bool failed = false;
 +    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
 +    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
 +    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
 +    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
-+    UINT width = 0;
-+    UINT height = 0;
-+    bool failed = false;
-+    bool visible = false;
-+    bool fullscreen = false;
-+    RECT windowedRect = {};
 +};
-+CoopSecondWindow sCoopWin;
++CoopWindowShared sCoopShared;
 +
 +const char* kCoopBlitShader = R"(
 +Texture2D tex : register(t0);
@@ -165,32 +172,54 @@ index 806a858e..93b23d7c 100644
 +float4 ps_main(VO i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1.0); }
 +)";
 +
++CoopWindow* CoopWindowFor(HWND h) {
++    for (auto& w : sCoopWins) {
++        if (w.hwnd == h) {
++            return &w;
++        }
++    }
++    return nullptr;
++}
++
 +void CoopToggleFullscreen(HWND h) {
-+    if (!sCoopWin.fullscreen) {
-+        GetWindowRect(h, &sCoopWin.windowedRect);
++    CoopWindow* win = CoopWindowFor(h);
++    if (win == nullptr) {
++        return;
++    }
++    if (!win->fullscreen) {
++        GetWindowRect(h, &win->windowedRect);
 +        MONITORINFO mi = { sizeof(mi) };
 +        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
 +        SetWindowLongPtrW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 +        SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
 +                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
-+        sCoopWin.fullscreen = true;
++        win->fullscreen = true;
 +    } else {
-+        RECT& r = sCoopWin.windowedRect;
++        RECT& r = win->windowedRect;
 +        SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 +        SetWindowPos(h, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
 +                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
-+        sCoopWin.fullscreen = false;
++        win->fullscreen = false;
 +    }
 +}
 +
 +LRESULT CALLBACK CoopWndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 +    switch (msg) {
-+        case WM_CLOSE:
-+            // Closing the Player 2 window switches back to the side-by-side layout
-+            CVarSetInteger("gCoopLayout", 0);
-+            ShowWindow(h, SW_HIDE);
-+            sCoopWin.visible = false;
++        case WM_CLOSE: {
++            // Closing a player window switches back to the one-screen layout
++            if (CVarGetInteger("gCoopPlayers", 2) <= 2) {
++                CVarSetInteger("gCoopLayout", 0);
++            } else {
++                CVarSetInteger("gCoopLayoutMulti", 0);
++            }
++            for (auto& win : sCoopWins) {
++                if (win.hwnd != nullptr && win.visible) {
++                    ShowWindow(win.hwnd, SW_HIDE);
++                    win.visible = false;
++                }
++            }
 +            return 0;
++        }
 +        case WM_LBUTTONDBLCLK:
 +            CoopToggleFullscreen(h);
 +            return 0;
@@ -213,24 +242,61 @@ index 806a858e..93b23d7c 100644
 +    }
 +    return DefWindowProcW(h, msg, w, l);
 +}
++
++std::wstring CoopWindowTitle(int players, int index) {
++    std::wstring who;
++    int count = 0;
++    for (int p = 0; p < 4; p++) {
++        if (players & (1 << p)) {
++            count++;
++        }
++    }
++    if (count == 0) {
++        who = L"Player " + std::to_wstring(index + 2);
++    } else {
++        who = (count == 1) ? L"Player " : L"Players ";
++        int n = 0;
++        for (int p = 0; p < 4; p++) {
++            if (players & (1 << p)) {
++                if (n > 0) {
++                    who += L" & ";
++                }
++                who += std::to_wstring(p + 1);
++                n++;
++            }
++        }
++    }
++    return L"Starship: Co-op Unleashed - " + who + L"   (double-click or F11: full screen)";
++}
 +} // namespace
 +
-+void GfxRenderingAPIDX11::UpdateSecondWindow(int fbId) {
++void GfxRenderingAPIDX11::UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
 +    using Microsoft::WRL::ComPtr;
 +
-+    if (fbId == -1 || fbId >= (int)mFrameBuffers.size() || fbId < -2) {
-+        if (sCoopWin.hwnd != nullptr && sCoopWin.visible) {
-+            ShowWindow(sCoopWin.hwnd, SW_HIDE);
-+            sCoopWin.visible = false;
++    if (index < 0 || index >= 3) {
++        return;
++    }
++    CoopWindow& win = sCoopWins[index];
++
++    if (fbA >= (int)mFrameBuffers.size()) {
++        fbA = -1;
++    }
++    if (fbB >= (int)mFrameBuffers.size()) {
++        fbB = -1;
++    }
++    if (state == 0) {
++        if (win.hwnd != nullptr && win.visible) {
++            ShowWindow(win.hwnd, SW_HIDE);
++            win.visible = false;
 +        }
 +        return;
 +    }
-+    if (sCoopWin.failed) {
++    if (sCoopShared.failed) {
 +        return;
 +    }
 +
-+    if (sCoopWin.hwnd == nullptr) {
-+        HINSTANCE inst = GetModuleHandleW(nullptr);
++    HINSTANCE inst = GetModuleHandleW(nullptr);
++    if (!sCoopShared.ready) {
 +        WNDCLASSEXW wc = { sizeof(wc) };
 +        wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
 +        wc.lpfnWndProc = CoopWndProc;
@@ -242,14 +308,47 @@ index 806a858e..93b23d7c 100644
 +        wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
 +        RegisterClassExW(&wc);
 +
++        ComPtr<ID3DBlob> vsBlob, psBlob, err;
++        bool ok = SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr,
++                                       "vs_main", "vs_4_0", 0, 0, &vsBlob, &err)) &&
++                  SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr,
++                                       "ps_main", "ps_4_0", 0, 0, &psBlob, &err)) &&
++                  SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
++                                                        &sCoopShared.vs)) &&
++                  SUCCEEDED(mDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr,
++                                                       &sCoopShared.ps));
++        if (ok) {
++            D3D11_SAMPLER_DESC sd = {};
++            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++            sd.MaxLOD = D3D11_FLOAT32_MAX;
++            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sCoopShared.sampler));
++        }
++        if (ok) {
++            ComPtr<ID3D11Device1> device1;
++            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
++            ok = SUCCEEDED(mDevice.As(&device1)) &&
++                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
++                                                             nullptr, &sCoopShared.state));
++        }
++        if (!ok) {
++            SPDLOG_ERROR("Co-op: couldn't set up the player windows");
++            sCoopShared = CoopWindowShared();
++            sCoopShared.failed = true;
++            return;
++        }
++        sCoopShared.ready = true;
++    }
++
++    if (win.hwnd == nullptr) {
 +        RECT r = { 0, 0, 960, 540 };
 +        AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-+        sCoopWin.hwnd = CreateWindowExW(0, wc.lpszClassName,
-+                                        L"Starship: Co-op Unleashed - Player 2   (double-click or F11: full screen)",
-+                                        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
-+                                        r.bottom - r.top, nullptr, nullptr, inst, nullptr);
++        win.hwnd = CreateWindowExW(0, L"StarshipCoopPlayer2", CoopWindowTitle(players, index).c_str(),
++                                   WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
++                                   r.bottom - r.top, nullptr, nullptr, inst, nullptr);
++        win.players = players;
 +
-+        bool ok = sCoopWin.hwnd != nullptr;
++        bool ok = win.hwnd != nullptr;
 +        ComPtr<IDXGIDevice> dxgiDevice;
 +        ComPtr<IDXGIAdapter> adapter;
 +        ComPtr<IDXGIFactory2> factory;
@@ -263,87 +362,65 @@ index 806a858e..93b23d7c 100644
 +            d.BufferCount = 2;
 +            d.Scaling = DXGI_SCALING_STRETCH;
 +            d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-+            if (FAILED(factory->CreateSwapChainForHwnd(mDevice.Get(), sCoopWin.hwnd, &d, nullptr, nullptr,
-+                                                       &sCoopWin.swapChain))) {
++            if (FAILED(factory->CreateSwapChainForHwnd(mDevice.Get(), win.hwnd, &d, nullptr, nullptr,
++                                                       &win.swapChain))) {
 +                d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; // older Windows
 +                d.BufferCount = 1;
-+                ok = SUCCEEDED(factory->CreateSwapChainForHwnd(mDevice.Get(), sCoopWin.hwnd, &d, nullptr, nullptr,
-+                                                               &sCoopWin.swapChain));
++                ok = SUCCEEDED(
++                    factory->CreateSwapChainForHwnd(mDevice.Get(), win.hwnd, &d, nullptr, nullptr, &win.swapChain));
 +            }
 +            if (ok) {
-+                factory->MakeWindowAssociation(sCoopWin.hwnd, DXGI_MWA_NO_ALT_ENTER);
++                factory->MakeWindowAssociation(win.hwnd, DXGI_MWA_NO_ALT_ENTER);
 +            }
-+        }
-+        if (ok) {
-+            ComPtr<ID3DBlob> vsBlob, psBlob, err;
-+            ok = SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr, "vs_main",
-+                                      "vs_4_0", 0, 0, &vsBlob, &err)) &&
-+                 SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr, "ps_main",
-+                                      "ps_4_0", 0, 0, &psBlob, &err)) &&
-+                 SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
-+                                                       &sCoopWin.vs)) &&
-+                 SUCCEEDED(mDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr,
-+                                                      &sCoopWin.ps));
-+        }
-+        if (ok) {
-+            D3D11_SAMPLER_DESC sd = {};
-+            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-+            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-+            sd.MaxLOD = D3D11_FLOAT32_MAX;
-+            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sCoopWin.sampler));
-+        }
-+        if (ok) {
-+            ComPtr<ID3D11Device1> device1;
-+            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
-+            ok = SUCCEEDED(mDevice.As(&device1)) &&
-+                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
-+                                                             nullptr, &sCoopWin.state));
 +        }
 +        if (!ok) {
-+            SPDLOG_ERROR("Co-op: couldn't create the Player 2 window");
-+            if (sCoopWin.hwnd != nullptr) {
-+                DestroyWindow(sCoopWin.hwnd);
++            SPDLOG_ERROR("Co-op: couldn't create player window {}", index + 2);
++            if (win.hwnd != nullptr) {
++                DestroyWindow(win.hwnd);
 +            }
-+            sCoopWin = CoopSecondWindow();
-+            sCoopWin.failed = true;
++            win = CoopWindow();
 +            return;
 +        }
-+        SPDLOG_INFO("Co-op: Player 2 window created");
++        SPDLOG_INFO("Co-op: player window {} created", index + 2);
 +    }
 +
-+    if (!sCoopWin.visible) {
-+        ShowWindow(sCoopWin.hwnd, SW_SHOWNOACTIVATE);
-+        sCoopWin.visible = true;
++    if (players != 0 && players != win.players) {
++        win.players = players;
++        SetWindowTextW(win.hwnd, CoopWindowTitle(players, index).c_str());
++    }
++    if (!win.visible) {
++        ShowWindow(win.hwnd, SW_SHOWNOACTIVATE);
++        win.visible = true;
 +    }
 +
 +    MSG m;
-+    while (PeekMessageW(&m, sCoopWin.hwnd, 0, 0, PM_REMOVE)) {
++    while (PeekMessageW(&m, win.hwnd, 0, 0, PM_REMOVE)) {
 +        TranslateMessage(&m);
 +        DispatchMessageW(&m);
 +    }
-+    if (!sCoopWin.visible || IsIconic(sCoopWin.hwnd)) {
++    if (!win.visible || IsIconic(win.hwnd)) {
 +        return;
 +    }
 +
 +    RECT rc;
-+    GetClientRect(sCoopWin.hwnd, &rc);
++    GetClientRect(win.hwnd, &rc);
 +    UINT w = (UINT)(rc.right - rc.left);
 +    UINT h = (UINT)(rc.bottom - rc.top);
 +    if (w == 0 || h == 0) {
 +        return;
 +    }
-+    if (w != sCoopWin.width || h != sCoopWin.height || !sCoopWin.rtv) {
-+        sCoopWin.rtv.Reset();
-+        if (FAILED(sCoopWin.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) {
++    if (w != win.width || h != win.height || !win.rtv) {
++        win.rtv.Reset();
++        if (FAILED(win.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) {
 +            return;
 +        }
 +        ComPtr<ID3D11Texture2D> backBuffer;
-+        if (FAILED(sCoopWin.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) ||
-+            FAILED(mDevice->CreateRenderTargetView(backBuffer.Get(), nullptr, &sCoopWin.rtv))) {
++        if (FAILED(win.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) ||
++            FAILED(mDevice->CreateRenderTargetView(backBuffer.Get(), nullptr, &win.rtv))) {
 +            return;
 +        }
-+        sCoopWin.width = w;
-+        sCoopWin.height = h;
++        win.width = w;
++        win.height = h;
 +    }
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
@@ -351,41 +428,50 @@ index 806a858e..93b23d7c 100644
 +        return;
 +    }
 +    ComPtr<ID3DDeviceContextState> mainState;
-+    ctx->SwapDeviceContextState(sCoopWin.state.Get(), &mainState);
++    ctx->SwapDeviceContextState(sCoopShared.state.Get(), &mainState);
 +
 +    const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-+    ctx->ClearRenderTargetView(sCoopWin.rtv.Get(), black);
-+    if (fbId >= 0) {
-+        // 16:9, as large as fits, centered
-+        float vw = (float)w;
-+        float vh = vw * 9.0f / 16.0f;
-+        if (vh > (float)h) {
-+            vh = (float)h;
-+            vw = vh * 16.0f / 9.0f;
++    ctx->ClearRenderTargetView(win.rtv.Get(), black);
++    if (state == 2 && fbA >= 0) {
++        int tiles = (fbB >= 0) ? 2 : 1;
++        float aspect = (tileAspect > 0.1f) ? tileAspect : (16.0f / 9.0f);
++        // The tiles side by side, as large as fits, centered
++        float tw = (float)w / tiles;
++        float th = tw / aspect;
++        if (th > (float)h) {
++            th = (float)h;
++            tw = th * aspect;
 +        }
-+        D3D11_VIEWPORT vp = { ((float)w - vw) / 2.0f, ((float)h - vh) / 2.0f, vw, vh, 0.0f, 1.0f };
-+        ID3D11ShaderResourceView* srv = mTextures[mFrameBuffers[fbId].texture_id].resource_view.Get();
-+        ID3D11SamplerState* smp = sCoopWin.sampler.Get();
-+        ctx->OMSetRenderTargets(1, sCoopWin.rtv.GetAddressOf(), nullptr);
-+        ctx->RSSetViewports(1, &vp);
++        float x0 = ((float)w - tw * tiles) / 2.0f;
++        float y0 = ((float)h - th) / 2.0f;
++        ID3D11SamplerState* smp = sCoopShared.sampler.Get();
++        ctx->OMSetRenderTargets(1, win.rtv.GetAddressOf(), nullptr);
 +        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +        ctx->IASetInputLayout(nullptr);
-+        ctx->VSSetShader(sCoopWin.vs.Get(), nullptr, 0);
-+        ctx->PSSetShader(sCoopWin.ps.Get(), nullptr, 0);
-+        ctx->PSSetShaderResources(0, 1, &srv);
++        ctx->VSSetShader(sCoopShared.vs.Get(), nullptr, 0);
++        ctx->PSSetShader(sCoopShared.ps.Get(), nullptr, 0);
 +        ctx->PSSetSamplers(0, 1, &smp);
-+        ctx->Draw(3, 0);
++        for (int t = 0; t < tiles; t++) {
++            int fb = (t == 0) ? fbA : fbB;
++            // A thin black divider between two tiles
++            float gap = (tiles == 2) ? 1.0f : 0.0f;
++            D3D11_VIEWPORT vp = { x0 + tw * t + ((t == 1) ? gap : 0.0f), y0, tw - gap, th, 0.0f, 1.0f };
++            ID3D11ShaderResourceView* srv = mTextures[mFrameBuffers[fb].texture_id].resource_view.Get();
++            ctx->RSSetViewports(1, &vp);
++            ctx->PSSetShaderResources(0, 1, &srv);
++            ctx->Draw(3, 0);
++        }
 +        ID3D11ShaderResourceView* none = nullptr;
 +        ctx->PSSetShaderResources(0, 1, &none);
 +    }
 +    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
-+    sCoopWin.swapChain->Present(0, 0);
++    win.swapChain->Present(0, 0);
 +}
 +
  } // namespace Fast
  #endif
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-index bfe5f960..5a4cec47 100644
+index bfe5f960..573b67f8 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 @@ -34,6 +34,9 @@ struct Coord {
@@ -402,7 +488,7 @@ index bfe5f960..5a4cec47 100644
      void SetTextureFilter(FilteringMode mode) override;
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
-+    void UpdateSecondWindow(int fbId) override;
++    void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) override;
      ImTextureID GetTextureById(int id) override;
  
      PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
@@ -415,22 +501,22 @@ index bfe5f960..5a4cec47 100644
      std::vector<FramebufferDX11> mFrameBuffers;
  
 diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-index d95bcc0d..495b110e 100644
+index d95bcc0d..172b0540 100644
 --- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
 +++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
 @@ -71,6 +71,10 @@ class GfxRenderingAPI {
      virtual void SetTextureFilter(FilteringMode mode) = 0;
      virtual FilteringMode GetTextureFilter() = 0;
      virtual void SetSrgbMode() = 0;
-+    // @coop: show an off-screen frame in a second window (fbId >= 0), a black second window (-2), or hide it (-1).
-+    // Only Direct3D 11 implements it.
-+    virtual void UpdateSecondWindow(int fbId) {
++    // @coop: extra player window `index` (0-2): state 0 hidden, 1 black, 2 shows frame fbA (and fbB beside it, if
++    // >= 0), each tile at tileAspect. players: bitmask of the players shown, for the title. Only Direct3D 11 has it.
++    virtual void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
 +    }
      virtual ImTextureID GetTextureById(int id) = 0;
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..e33f49b4 100644
+index 607909ec..f0ad0909 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -446,20 +532,30 @@ index 607909ec..e33f49b4 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -4356,7 +4362,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4356,7 +4362,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
-+// @coop: set by the game: which off-screen frame the second (Player 2) window shows; -1 hides it, -2 shows black
-+extern "C" int gCoopSecondWindowFb;
-+int gCoopSecondWindowFb = -1;
++// @coop: set by the game: the extra player windows (up to 3). State 0 hidden, 1 black, 2 shows one frame, or two side
++// by side, each tile at the given aspect ratio. Players: bitmask of the players shown, for the window title.
++extern "C" int gCoopExtraWindowState[3];
++extern "C" int gCoopExtraWindowFb[3][2];
++extern "C" float gCoopExtraWindowTileAspect[3];
++extern "C" int gCoopExtraWindowPlayers[3];
++int gCoopExtraWindowState[3] = { 0, 0, 0 };
++int gCoopExtraWindowFb[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } };
++float gCoopExtraWindowTileAspect[3] = { 16.0f / 9.0f, 16.0f / 9.0f, 16.0f / 9.0f };
++int gCoopExtraWindowPlayers[3] = { 0, 0, 0 };
 +
  void Interpreter::EndFrame() {
-+    mRapi->UpdateSecondWindow(gCoopSecondWindowFb);
++    for (int i = 0; i < 3; i++) {
++        mRapi->UpdateCoopWindow(i, gCoopExtraWindowState[i], gCoopExtraWindowFb[i][0], gCoopExtraWindowFb[i][1],
++                                gCoopExtraWindowTileAspect[i], gCoopExtraWindowPlayers[i]);
++    }
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4642,15 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4652,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -469,6 +565,30 @@ index 607909ec..e33f49b4 100644
 +    auto it = gfx->mFrameBuffers.find(fb);
 +    if (it != gfx->mFrameBuffers.end()) {
 +        it->second.wide_aspect = wide;
++    }
++}
++
++// @coop: give a resizable off-screen frame a new "native" size (the window size it is scaled against)
++extern "C" void gfx_create_framebuffer_resize(int fb, uint32_t width, uint32_t height, uint32_t native_width,
++                                              uint32_t native_height) {
++    auto gfx = Fast::mInstance.lock().get();
++    auto it = gfx->mFrameBuffers.find(fb);
++    if (it == gfx->mFrameBuffers.end()) {
++        return;
++    }
++    uint32_t w = width;
++    uint32_t h = height;
++    it->second.orig_width = width;
++    it->second.orig_height = height;
++    it->second.native_width = native_width;
++    it->second.native_height = native_height;
++    if (it->second.resize) {
++        gfx->AdjustWidthHeightForScale(w, h, native_width, native_height);
++    }
++    if (w != it->second.applied_width || h != it->second.applied_height) {
++        gfx->mRapi->UpdateFramebufferParameters(fb, w, h, 1, true, true, true, true);
++        it->second.applied_width = w;
++        it->second.applied_height = h;
 +    }
 +}
 +

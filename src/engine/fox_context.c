@@ -310,7 +310,7 @@ s32 gVsMatchType;
 s32 gVsTimeTrialLimit;
 bool gVersusMode;
 bool gCoopMode = false;
-bool gCoopP2Hidden = true;
+bool gCoopHidden[4] = { true, true, true, true };
 bool gCoopForce43 = false; // true while a co-op view is drawn into its own frame
 float gCoopViewAspect = 0.0f;
 bool gCoopRetryToMap = false;

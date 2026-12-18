@@ -805,7 +805,7 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                                 if ((actor->aiType >= AI360_WOLF) && (actor->aiType < AI360_ENEMY) &&
                                     (((gCurrentLevel == LEVEL_VENOM_2) &&
                                       (shot->sourceId <= NPC_SHOT_ID + AI360_PEPPY)) ||
-                                     ((gCurrentLevel != LEVEL_VENOM_2) && ((shot->sourceId == AI360_FOX) || (gCoopMode && (shot->sourceId == 1))))) &&
+                                     ((gCurrentLevel != LEVEL_VENOM_2) && ((shot->sourceId == AI360_FOX) || (Coop_IsPlayer(shot->sourceId) && (shot->sourceId > 0))))) &&
                                     (shot->obj.id != PLAYERSHOT_LOCK_ON) &&
                                     (fabsf(actor->obj.pos.x - shot->obj.pos.x) < 500.0f) &&
                                     (fabsf(actor->obj.pos.y - shot->obj.pos.y) < 300.0f) &&

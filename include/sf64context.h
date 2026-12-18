@@ -263,10 +263,22 @@ extern bool gVersusMode;
 // @coop: split-screen campaign co-op, Player 2 flies as Falco
 extern bool gCoopMode;
 // @coop: hits from either co-op player count as the player's (Fox's) hits, for score, Hit+ bonuses and the like
+// (players 2-4 are shot sources 1-3)
+extern s32 gCamCount;
 static inline s32 Coop_DmgSource(s32 sourceId) {
-    return (gCoopMode && (sourceId == 1)) ? 1 : (sourceId + 1);
+    return (gCoopMode && (sourceId >= 1) && (sourceId < gCamCount)) ? 1 : (sourceId + 1);
 }
-extern bool gCoopP2Hidden;
+// @coop: is shot source / player number n one of the co-op players?
+static inline bool Coop_IsPlayer(s32 n) {
+    return gCoopMode && (n >= 0) && (n < gCamCount);
+}
+// @coop: true while co-op player n (1-3) is waiting to join (cutscene, respawn); their view shows Player 1's
+extern bool gCoopHidden[4];
+bool Coop_PlayerActive(s32 n);
+// @coop: the "separate pace" option: on-rails, each player flies at their own pace instead of all sharing one
+bool Coop_SeparatePace(void);
+// @coop: objects are culled behind the rearmost player's camera (Player 1's unless separate pace is on)
+f32 Coop_CullEyeZ(void);
 extern bool gCoopForce43;
 extern float gCoopViewAspect;
 extern bool gCoopRetryToMap;

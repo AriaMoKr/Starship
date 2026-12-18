@@ -670,7 +670,7 @@ static float CoopAspect(float aspect) {
 
 // @coop: by default every gamepad drives port 1 and ports 2-4 ignore all gamepads. With split-screen co-op on, the
 // gamepads are split by controller number (Steam Input's controller 1, 2...): every device numbered like the first
-// controller drives Player 1, every device numbered like the second drives Player 2. Matching by number, not by single
+// controller drives Player 1, every device numbered like the second drives Player 2, and so on up to Player 4. Matching by number, not by single
 // device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam silences, and Steam's
 // virtual pad), and both copies must go to the same player.
 extern "C" void Coop_AssignGamepads(bool coop) {
@@ -703,36 +703,41 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     std::sort(numbers.begin(), numbers.end());
     std::sort(pads.begin(), pads.end(), [](const Pad& a, const Pad& b) { return a.id < b.id; });
 
-    // Which pads belong to Player 2
-    std::vector<int32_t> p2;
-    if (coop) {
-        if (numbers.size() >= 2) {
-            for (auto& pad : pads) {
-                if (pad.playerIndex == numbers[1]) {
-                    p2.push_back(pad.id);
+    // Which player (0-3) each pad belongs to: pads numbered like the Nth controller go to Player N
+    int players = coop ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
+    std::vector<std::pair<int32_t, int>> owner; // pad id -> player
+    for (size_t k = 0; k < pads.size(); k++) {
+        int player = 0;
+        if (coop) {
+            if (numbers.size() >= 2) {
+                auto it = std::find(numbers.begin(), numbers.end(), pads[k].playerIndex);
+                if (it != numbers.end()) {
+                    player = (int) (it - numbers.begin());
                 }
+            } else if (pads.size() <= (size_t) players) {
+                // No usable controller numbers: split the pads by connection order
+                player = (int) k;
             }
-        } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
-            // No usable controller numbers: split the two pads by connection order
-            p2.push_back(pads[1].id);
+            if (player >= players) {
+                player = 0; // more controllers than players: the extras drive Player 1
+            }
+        }
+        owner.push_back({ pads[k].id, player });
+    }
+
+    for (auto& [id, player] : owner) {
+        for (int port = 0; port < 4; port++) {
+            if (port == player) {
+                manager->UnignoreInstanceIdForPort(port, id);
+            } else {
+                manager->IgnoreInstanceIdForPort(port, id);
+            }
         }
     }
 
-    for (auto& pad : pads) {
-        bool isP2 = std::find(p2.begin(), p2.end(), pad.id) != p2.end();
-        if (isP2) {
-            manager->IgnoreInstanceIdForPort(0, pad.id);
-            manager->UnignoreInstanceIdForPort(1, pad.id);
-        } else {
-            // Player 1 gets everything that isn't Player 2's, so a pad is never left driving nobody
-            manager->UnignoreInstanceIdForPort(0, pad.id);
-            manager->IgnoreInstanceIdForPort(1, pad.id);
-        }
-    }
-
-    log += " -> P2:";
-    for (auto id : p2) {
-        log += " " + std::to_string(id);
+    log += " ->";
+    for (auto& [id, player] : owner) {
+        log += " " + std::to_string(id) + ":P" + std::to_string(player + 1);
     }
     if (log != sLastLog) {
         sLastLog = log;

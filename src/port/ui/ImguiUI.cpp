@@ -733,6 +733,18 @@ static const char* coopLayouts[] = {
     "Over and under (16:9 each)",
     "Separate window for Player 2 (16:9 each)",
 };
+static const char* coopPlayerCounts[] = { "2 players", "3 players", "4 players" };
+static const char* coopLayouts3[] = {
+    "One screen (P1 on top 16:9, P2 + P3 below 4:3)",
+    "Every player in their own window (16:9)",
+    "Two windows (P1 + P2 side by side 4:3, P3 alone 16:9)",
+};
+static const char* coopLayouts4[] = {
+    "One screen (2x2 grid, 16:9 each)",
+    "Every player in their own window (16:9)",
+    "Two windows (two players side by side 4:3 in each)",
+};
+static const char* coopEnemyHealth[] = { "Normal", "Double (2x)", "Triple (3x)", "Quadruple (4x)" };
 
 void DrawCoopMenu() {
     if (UIWidgets::BeginMenu("Co-op")) {
@@ -740,11 +752,36 @@ void DrawCoopMenu() {
         ImGui::Text(COOP_PRODUCT_NAME);
         ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
         UIWidgets::Spacer(0);
-        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
-                .tooltip = "Player 2 (the second controller) takes Falco's place in the campaign. "
+        UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
+                .tooltip = "The other players take your wingmen's places in the campaign: Player 2 flies as "
+                           "Falco, Player 3 as Slippy, Player 4 as Peppy. Controller N is Player N. "
                            "Takes effect when the next level starts."
             });
         UIWidgets::Spacer(0);
+        {
+            int players = std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+            int index = players - 2;
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::Combo("Players", &index, coopPlayerCounts, IM_ARRAYSIZE(coopPlayerCounts))) {
+                CVarSetInteger("gCoopPlayers", index + 2);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("How many people are flying. Takes effect when the next level starts.");
+            }
+        }
+        UIWidgets::Spacer(0);
+        if (CVarGetInteger("gCoopPlayers", 2) >= 3) {
+            bool four = CVarGetInteger("gCoopPlayers", 2) >= 4;
+            UIWidgets::CVarCombobox("Screen layout ", "gCoopLayoutMulti", std::span<const char*>(four ? coopLayouts4 : coopLayouts3, 3), {
+                .tooltip = "One screen: everyone on this window.\n"
+                           "Own windows: Player 1 stays here, every other player gets a window of their own (drag "
+                           "them to other monitors). Double-click a window (or press F11 in it) for full screen; "
+                           "closing one goes back to one screen.\n"
+                           "Two windows: Players 1 and 2 here, the rest in a second window. DirectX only.",
+                .defaultIndex = 0,
+            });
+        } else
         UIWidgets::CVarCombobox("Screen layout", "gCoopLayout", coopLayouts, {
                 .tooltip = "Side by side: two 4:3 screens next to each other.\n"
                            "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
@@ -756,6 +793,17 @@ void DrawCoopMenu() {
                            "(or press F11 in it) for full screen; closing it goes back to side by side. "
                            "DirectX only.",
                 .defaultIndex = 0,
+            });
+        UIWidgets::Spacer(0);
+        UIWidgets::CVarCombobox("Enemy health", "gCoopEnemyHealth", coopEnemyHealth, {
+                .tooltip = "Makes enemies and bosses tougher for a bigger team. Health bars look the same; they "
+                           "just go down more slowly. Co-op only.",
+                .defaultIndex = 0,
+            });
+        UIWidgets::CVarCheckbox("Separate pace (experimental)", "gCoopSeparatePace", {
+                .tooltip = "On rails, each player boosts, brakes and loops at their own pace instead of everyone "
+                           "sharing one, so you can pass each other or fall behind (within reach of Player 1, who "
+                           "carries the level along). Fallen behind? Press D-pad Up to catch up with the leader."
             });
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
@@ -792,9 +840,9 @@ void DrawCheatsMenu() {
         UIWidgets::CVarCheckbox("Self destruct button", "gHit64SelfDestruct", {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
             });
-        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
-                .tooltip = "Player 2 (controller port 2) takes Falco's place in the campaign, on the bottom half "
-                           "of the screen. Takes effect when the next level starts."
+        UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
+                .tooltip = "Up to 4 players take the team's places in the campaign (see the Co-op menu). "
+                           "Takes effect when the next level starts."
             });
         UIWidgets::CVarCheckbox("Start with Falco dead", "gHit64FalcoDead", {
                 .tooltip = "Start the level with with Falco dead."

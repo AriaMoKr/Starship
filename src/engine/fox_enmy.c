@@ -2720,7 +2720,7 @@ void Actor_Move(Actor* this) {
         var_fv0 = 100000.0f;
     }
 
-    if (((gPlayer[0].cam.eye.z + this->info.cullDistance) < (this->obj.pos.z + gPathProgress)) ||
+    if (((Coop_CullEyeZ() + this->info.cullDistance) < (this->obj.pos.z + gPathProgress)) ||
         ((this->obj.pos.z + gPathProgress) < -15000.0f) || (this->obj.pos.y < (gPlayer[0].yPath - var_fv0)) ||
         ((gPlayer[0].yPath + var_fv0) < this->obj.pos.y) || ((gPlayer[0].xPath + var_fv0) < this->obj.pos.x) ||
         (this->obj.pos.x < (gPlayer[0].xPath - var_fv0))) {
@@ -2760,7 +2760,7 @@ void Boss_Move(Boss* this) {
     this->obj.pos.z += this->vel.z;
     this->vel.y -= this->gravity;
 
-    if (gCullObjects && ((this->obj.pos.z + gPathProgress) > (this->info.cullDistance - gPlayer[0].cam.eye.z))) {
+    if (gCullObjects && ((this->obj.pos.z + gPathProgress) > (this->info.cullDistance - Coop_CullEyeZ()))) {
         if (gPlayer[0].cam.eye.z) {} //! FAKE
         Object_Kill(&this->obj, this->sfxSource);
     }
@@ -2783,7 +2783,7 @@ void Scenery_Move(Scenery* this) {
         if ((fabsf(gPlayer[0].yRot_114) > 1.0f) || (gCurrentLevel == LEVEL_MACBETH)) {
             temp_fv0 = 0.0f;
         }
-        temp_fv0 -= gPlayer[0].cam.eye.z;
+        temp_fv0 -= Coop_CullEyeZ();
 
         // @port: increase cullDistance by 50%.
         f32 portCulldistance = 1.5f;
@@ -2810,7 +2810,7 @@ void Sprite_Move(Sprite* this) {
         }
 
         temp_fv0 = ((temp_fv0 - var_fa0) < 0.0f) ? 0.0f * 1.7f : (temp_fv0 - var_fa0) * 1.7f;
-        temp_fv0 -= gPlayer[0].cam.eye.z;
+        temp_fv0 -= Coop_CullEyeZ();
 
         if ((this->info.cullDistance - temp_fv0) < (this->obj.pos.z + gPathProgress)) {
             this->obj.status = OBJ_FREE;
@@ -2824,7 +2824,7 @@ void Effect_Move(Effect* this) {
     this->obj.pos.z += this->vel.z;
 
     if (gCullObjects) {
-        if ((gPlayer[0].cam.eye.z + this->info.cullDistance) < (this->obj.pos.z + gPathProgress)) {
+        if ((Coop_CullEyeZ() + this->info.cullDistance) < (this->obj.pos.z + gPathProgress)) {
             Object_Kill(&this->obj, this->sfxSource);
         } else if ((fabsf(this->obj.pos.y - gPlayer[0].cam.eye.y) > 25000.0f) ||
                    (fabsf(this->obj.pos.x - gPlayer[0].cam.eye.x) > 25000.0f)) {
@@ -2835,7 +2835,7 @@ void Effect_Move(Effect* this) {
 
 void Item_Move(Item* this) {
     if (gCullObjects) {
-        f32 temp = (0.0f - gPlayer[0].cam.eye.z);
+        f32 temp = (0.0f - Coop_CullEyeZ());
 
         if ((this->info.cullDistance - temp) < (this->obj.pos.z + gPathProgress)) {
             Object_Kill(&this->obj, this->sfxSource);
@@ -2846,8 +2846,50 @@ void Item_Move(Item* this) {
     }
 }
 
+// @coop: the "enemy health" option (2x, 3x, 4x). Enemies and bosses keep their normal health, so health bars look
+// the same, but each hit takes away only 1/N of its damage; the remainder carries over to the next hit, so nothing is
+// lost to rounding.
+typedef struct {
+    s32 carry;
+    s32 lastOut;
+    bool pending; // this hit was already scaled and the object hasn't used it up yet
+} CoopDmgScale;
+
+static CoopDmgScale sCoopActorDmg[ARRAY_COUNT(gActors)];
+static CoopDmgScale sCoopBossDmg[ARRAY_COUNT(gBosses)];
+
+static s32 Coop_EnemyHealthMult(void) {
+    return gCoopMode ? CLAMP(CVarGetInteger("gCoopEnemyHealth", 0) + 1, 1, 4) : 1;
+}
+
+static s32 Coop_ScaleHit(CoopDmgScale* st, s32 dmgType, s32 damage) {
+    s32 mult = Coop_EnemyHealthMult();
+    s32 acc;
+
+    if (dmgType == DMG_NONE) {
+        st->pending = false;
+        return damage;
+    }
+    if ((mult <= 1) || (damage <= 0) || (st->pending && (damage == st->lastOut))) {
+        return damage;
+    }
+    acc = st->carry + damage;
+    st->lastOut = acc / mult;
+    st->carry = acc % mult;
+    st->pending = true;
+    return st->lastOut;
+}
+
 void Actor_Update(Actor* this) {
     s32 i;
+
+    {
+        s32 idx = this - gActors;
+
+        if ((idx >= 0) && (idx < ARRAY_COUNT(gActors))) {
+            this->damage = Coop_ScaleHit(&sCoopActorDmg[idx], this->dmgType, this->damage);
+        }
+    }
 
     if (this->timer_0BC != 0) {
         this->timer_0BC--;
@@ -2877,7 +2919,7 @@ void Actor_Update(Actor* this) {
     } else {
         // @coop: check each co-op player's lock-on against their own controller
         bool rapidFire = CVarGetInteger("gRapidFire", 0) == 1;
-        s32 players = gCoopMode ? 2 : 1;
+        s32 players = gCoopMode ? gCamCount : 1;
 
         for (i = 0; i < players; i++) {
             if (this->lockOnTimers[i] != 0) {
@@ -2932,6 +2974,13 @@ void Actor_Update(Actor* this) {
 }
 
 void Boss_Update(Boss* this) {
+    {
+        s32 idx = this - gBosses;
+
+        if ((idx >= 0) && (idx < ARRAY_COUNT(gBosses))) {
+            this->damage = Coop_ScaleHit(&sCoopBossDmg[idx], this->dmgType, this->damage);
+        }
+    }
     if (this->timer_050 != 0) {
         this->timer_050--;
     }

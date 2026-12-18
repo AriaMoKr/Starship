@@ -952,9 +952,16 @@ void Display_LandmasterEngineGlow_Draw(Player* player) {
         Matrix_Scale(gGfxMatrix, 0.9f * 0.9f, 0.9f * 0.63f, 1.0f, MTXF_APPLY);
     }
     Matrix_SetGfxMtx(&gMasterDisp);
-    if (gCoopMode && (player->num < 2)) {
-        // @coop: blue exhaust for Player 1, red for Player 2, on every level (normally red on planets, blue in space)
-        Display_DrawEngineGlow((player->num == 0) ? EG_BLUE : EG_RED);
+    if (gCoopMode && (player->num < 4)) {
+        // @coop: each player's exhaust has its own colour on every level (normally red on planets, blue in space):
+        // Player 1 blue, Player 2 red, Player 3 green, Player 4 gold
+        static const u8 sCoopGlow[4][3] = { { 0, 0, 255 }, { 255, 0, 0 }, { 0, 255, 0 }, { 255, 170, 0 } };
+
+        RCP_SetupDL(&gMasterDisp, SETUPDL_67);
+        gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
+        gDPSetEnvColor(gMasterDisp++, sCoopGlow[player->num][0], sCoopGlow[player->num][1],
+                       sCoopGlow[player->num][2], 255);
+        gSPDisplayList(gMasterDisp++, aOrbDL);
     } else {
         Display_DrawEngineGlow(gLevelType);
     }
