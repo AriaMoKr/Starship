@@ -358,6 +358,8 @@ void CoopTest_Monitor(void);
 
 #define COOP_MAX_VIEWS 4
 static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
+// The view being drawn is shown in a window of its own (it gets the final post effects itself)
+static bool sCoopViewOwnWindow = false;
 
 static bool Coop_SplitActive(void) {
     return gCoopMode && (gCamCount >= 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
@@ -382,6 +384,9 @@ static void Coop_DrawView(s32 view) {
     gPlayerNum = camPlayer;
     Display_Update();
 
+    // Post effects on this player's scene, before their HUD is drawn
+    gsSPPostFx(gMasterDisp++, 1);
+
     Graphics_FillRectangle(&gMasterDisp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, gPlayerGlareReds[camPlayer],
                            gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer], gPlayerGlareAlphas[camPlayer]);
 
@@ -395,6 +400,9 @@ static void Coop_DrawView(s32 view) {
         } else if (!gCoopHidden[view]) {
             HUD_CoopPlayer_Draw(view);
         }
+    }
+    if (sCoopViewOwnWindow) {
+        gsSPPostFx(gMasterDisp++, 2);
     }
 
     // The original game sometimes pops one matrix too many while drawing (harmless in single player, where the
@@ -710,7 +718,9 @@ static void Coop_DrawSplitScreen(void) {
         gCoopViewAspect = plan[view].w / plan[view].h;
         FrameInterpolation_RecordOpenChild("CoopView", view);
         gCoopKeepRadarMarks = (view < count - 1); // the other players' radars need the same marks
+        sCoopViewOwnWindow = (plan[view].window != 0);
         Coop_DrawView(view);
+        sCoopViewOwnWindow = false;
         // Back to where this view started, whatever the game's drawing opened or closed inside it
         FrameInterpolation_SetPathDepth(depth);
     }
@@ -1056,6 +1066,11 @@ void Game_Update(void) {
             HUD_8008CB8C();
         }
 
+        // Post effects on the finished 3D scene, before the HUD (split screen does this inside each view)
+        if (!coopSplit && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING)) && (gDrawMode != DRAW_NONE)) {
+            gsSPPostFx(gMasterDisp++, 1);
+        }
+
         partialFill = false;
 
         if (coopSplit) {
@@ -1114,6 +1129,8 @@ void Game_Update(void) {
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
                                    gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);
         }
+        // Final post effects (scanlines) over the whole picture
+        gsSPPostFx(gMasterDisp++, 2);
         Audio_dummy_80016A50();
 
         // @port: @event: Call GamePostUpdateEvent

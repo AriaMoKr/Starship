@@ -746,6 +746,145 @@ static const char* coopLayouts4[] = {
 };
 static const char* coopEnemyHealth[] = { "Normal", "Double (2x)", "Triple (3x)", "Quadruple (4x)" };
 
+// @coop: post effects, all hand-tweakable. They run on the 3D scene before the HUD is drawn (scanlines go over the
+// whole picture). DirectX 11 only.
+struct PfxFloat {
+    const char* cvar;
+    float def;
+};
+static const PfxFloat sPfxFloats[] = {
+    { "gPfxBloomStrength", 0.6f },  { "gPfxBloomFalloff", 0.5f },     { "gPfxBloomThreshold", 0.6f },
+    { "gPfxSmoothAmount", 0.75f },  { "gPfxSharpenAmount", 0.3f },    { "gPfxExposure", 0.0f },
+    { "gPfxContrast", 1.0f },       { "gPfxSaturation", 1.0f },       { "gPfxVibrance", 0.0f },
+    { "gPfxTemperature", 0.0f },    { "gPfxTint", 0.0f },             { "gPfxGamma", 1.0f },
+    { "gPfxVignetteStrength", 0.35f }, { "gPfxVignetteSize", 0.5f },  { "gPfxVignetteSoftness", 0.5f },
+    { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
+    { "gPfxScanlineMask", 0.0f },
+};
+static const char* sPfxToggles[] = { "gPfxBloom", "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
+                                     "gPfxVignette", "gPfxGrain", "gPfxScanlines" };
+
+static void PfxResetAll() {
+    for (auto& f : sPfxFloats) {
+        CVarSetFloat(f.cvar, f.def);
+    }
+    for (auto t : sPfxToggles) {
+        CVarSetInteger(t, 0);
+    }
+    CVarSetInteger("gPfxScanlineCount", 240);
+}
+
+static void PfxHeading(const char* text) {
+    UIWidgets::PaddedSeparator();
+    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", text);
+}
+
+static void PfxSlider(const char* label, const char* cvar, float min, float max, float def, bool on,
+                      const char* tooltip, const char* format = "%.2f") {
+    UIWidgets::CVarSliderFloat(label, cvar, min, max, def, {
+        .tooltip = tooltip,
+        .disabled = !on,
+        .disabledTooltip = "Turn this effect on first",
+        .format = format,
+    });
+}
+
+void DrawPostFxMenu() {
+    if (UIWidgets::BeginMenu("Post Effects")) {
+        ImGui::Dummy(ImVec2(300, 0.0f));
+        UIWidgets::CVarCheckbox("Post effects", "gPostFx", {
+                .tooltip = "Turns all the effects below on or off at once. They're drawn on the 3D scene only, so the "
+                           "HUD stays crisp (scanlines cover the whole picture). DirectX 11 only.",
+            });
+        const bool master = CVarGetInteger("gPostFx", 0) != 0;
+        if (UIWidgets::Button("Recommended look", { .tooltip = "Turns everything on except vignette, grain and "
+                                                               "scanlines, with gentle settings" })) {
+            PfxResetAll();
+            CVarSetInteger("gPostFx", 1);
+            CVarSetInteger("gPfxBloom", 1);
+            CVarSetInteger("gPfxSmooth", 1);
+            CVarSetInteger("gPfxSharpen", 1);
+            CVarSetInteger("gPfxGrade", 1);
+            CVarSetFloat("gPfxContrast", 1.05f);
+            CVarSetFloat("gPfxVibrance", 0.2f);
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (UIWidgets::Button("Reset all to defaults", { .tooltip = "Every effect off, every slider back to its "
+                                                                    "default" })) {
+            PfxResetAll();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (!master) {
+            ImGui::TextDisabled("Tick \"Post effects\" to see the effects below");
+        }
+
+        PfxHeading("Bloom");
+        UIWidgets::CVarCheckbox("Bloom", "gPfxBloom", { .tooltip = "Lasers, explosions, engines and the sun glow" });
+        bool on = CVarGetInteger("gPfxBloom", 0) != 0;
+        PfxSlider("Bloom strength", "gPfxBloomStrength", 0.0f, 2.0f, 0.6f, on, "How bright the glow is");
+        PfxSlider("Bloom falloff", "gPfxBloomFalloff", 0.0f, 1.0f, 0.5f, on,
+                  "How quickly the glow fades: low spreads it wide and soft, high keeps it tight around bright "
+                  "things");
+        PfxSlider("Bloom threshold", "gPfxBloomThreshold", 0.0f, 1.0f, 0.6f, on,
+                  "How bright something must be to glow. Lower makes more of the picture glow");
+
+        PfxHeading("Smoothing and sharpening");
+        UIWidgets::CVarCheckbox("Smoothing (FXAA)", "gPfxSmooth",
+                                { .tooltip = "Softens jagged edges. Cheap; works with or without MSAA" });
+        on = CVarGetInteger("gPfxSmooth", 0) != 0;
+        PfxSlider("Smoothing amount", "gPfxSmoothAmount", 0.0f, 1.0f, 0.75f, on, "How much edges are smoothed");
+        UIWidgets::CVarCheckbox("Sharpening", "gPfxSharpen",
+                                { .tooltip = "Crisper textures and edges, without bright or dark halos" });
+        on = CVarGetInteger("gPfxSharpen", 0) != 0;
+        PfxSlider("Sharpen amount", "gPfxSharpenAmount", 0.0f, 1.0f, 0.3f, on, "How strong the sharpening is");
+
+        PfxHeading("Colour grading");
+        UIWidgets::CVarCheckbox("Colour grading", "gPfxGrade", { .tooltip = "Brightness, contrast and colour" });
+        on = CVarGetInteger("gPfxGrade", 0) != 0;
+        PfxSlider("Exposure", "gPfxExposure", -2.0f, 2.0f, 0.0f, on, "Overall brightness, in stops");
+        PfxSlider("Contrast", "gPfxContrast", 0.5f, 1.5f, 1.0f, on, "1 = unchanged");
+        PfxSlider("Saturation", "gPfxSaturation", 0.0f, 2.0f, 1.0f, on, "Colour strength. 0 = black and white");
+        PfxSlider("Vibrance", "gPfxVibrance", -1.0f, 1.0f, 0.0f, on,
+                  "Like saturation, but mostly boosts dull colours and leaves strong ones alone");
+        PfxSlider("Temperature", "gPfxTemperature", -1.0f, 1.0f, 0.0f, on, "Cooler (blue) or warmer (orange)");
+        PfxSlider("Tint", "gPfxTint", -1.0f, 1.0f, 0.0f, on, "Magenta or green");
+        PfxSlider("Gamma", "gPfxGamma", 0.5f, 2.0f, 1.0f, on, "Above 1 lifts the shadows and midtones");
+
+        PfxHeading("Vignette");
+        UIWidgets::CVarCheckbox("Vignette", "gPfxVignette", { .tooltip = "Darkens the edges of the picture" });
+        on = CVarGetInteger("gPfxVignette", 0) != 0;
+        PfxSlider("Vignette strength", "gPfxVignetteStrength", 0.0f, 1.0f, 0.35f, on, "How dark the edges get");
+        PfxSlider("Vignette size", "gPfxVignetteSize", 0.0f, 1.0f, 0.5f, on,
+                  "How far from the middle the darkening starts");
+        PfxSlider("Vignette softness", "gPfxVignetteSoftness", 0.0f, 1.0f, 0.5f, on, "How gradual the edge is");
+
+        PfxHeading("Film grain");
+        UIWidgets::CVarCheckbox("Film grain", "gPfxGrain", { .tooltip = "Moving noise, like film" });
+        on = CVarGetInteger("gPfxGrain", 0) != 0;
+        PfxSlider("Grain strength", "gPfxGrainStrength", 0.0f, 0.3f, 0.05f, on, "How visible the grain is", "%.3f");
+        PfxSlider("Grain size", "gPfxGrainSize", 1.0f, 4.0f, 1.5f, on, "Size of the grain specks");
+
+        PfxHeading("Scanlines (test)");
+        UIWidgets::CVarCheckbox("Scanlines", "gPfxScanlines",
+                                { .tooltip = "Old-TV lines over the whole picture, HUD included" });
+        on = CVarGetInteger("gPfxScanlines", 0) != 0;
+        PfxSlider("Scanline strength", "gPfxScanlineStrength", 0.0f, 1.0f, 0.35f, on, "How dark the gaps are");
+        UIWidgets::CVarSliderInt("Scanline count", "gPfxScanlineCount", 120, 1080, 240, {
+                .tooltip = "Lines from top to bottom. 240 is what the N64 drew",
+                .disabled = !on,
+                .disabledTooltip = "Turn this effect on first",
+            });
+        PfxSlider("RGB mask", "gPfxScanlineMask", 0.0f, 1.0f, 0.0f, on,
+                  "Red, green and blue stripes like a CRT's shadow mask. Best at high resolutions");
+
+        UIWidgets::PaddedSeparator();
+        ImGui::TextDisabled("N64-style texture filtering: Graphics > Texture Filter");
+        ImGui::TextDisabled("(Three-Point is the N64's own; it's the default)");
+
+        ImGui::EndMenu();
+    }
+}
+
 void DrawCoopMenu() {
     if (UIWidgets::BeginMenu("Co-op")) {
         ImGui::Dummy(ImVec2(260, 0.0f));
@@ -1030,6 +1169,10 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawCheatsMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawPostFxMenu();
 
         ImGui::SetCursorPosY(0.0f);
 

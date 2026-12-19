@@ -29,6 +29,11 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
   others keep flying, shooting and steering, and the looping player glides back into formation. The loop itself, and
   dodging with it, work as before. Single player is unchanged; so are all-range mode, the Landmaster and the Blue
   Marine.
+- **Post Effects menu** (DirectX 11). Bloom (strength, falloff, threshold), smoothing (FXAA), sharpening, colour
+  grading (exposure, contrast, saturation, vibrance, temperature, tint, gamma), vignette, film grain and test
+  scanlines with an RGB mask. Every effect has its own sliders, all are off by default, and "Recommended look"
+  turns on a gentle set. They're drawn on the 3D scene before the HUD, so the HUD never glows; scanlines cover
+  the whole picture. Works in every co-op layout and player window.
 - **Gold rings belong to whoever flies through them.** Each player has their own count: 3 rings make that player's
   shield gauge bigger, and 6 give the team an extra life. Every player's view shows their own rings and the team
   score next to them. As in the original, being shot down loses the rings picked up in that level.

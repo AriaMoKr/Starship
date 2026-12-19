@@ -1,3 +1,31 @@
+diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
+index 915d19c5..cc095411 100644
+--- a/include/libultraship/libultra/gbi.h
++++ b/include/libultraship/libultra/gbi.h
+@@ -192,6 +192,7 @@
+ #define G_LOAD_SHADER 0x43
+ #define G_SETTILESIZE_INTERP 0x44
+ #define G_SETTARGETINTERPINDEX 0x45
++#define G_POSTFX 0x46
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
+@@ -2743,6 +2744,15 @@ typedef union Gfx {
+         _g->words.w1 = fb;                      \
+     }
+ 
++// @coop: run the post effects on the frame being drawn. stage 1: scene effects (drawn before the HUD), 2: final
++#define gsSPPostFx(pkt, stage)                                                \
++    {                                                                         \
++        Gfx* _g = (Gfx*)(pkt);                                                \
++                                                                              \
++        _g->words.w0 = _SHIFTL(G_POSTFX, 24, 8) | _SHIFTL((stage), 0, 8);     \
++        _g->words.w1 = 0;                                                     \
++    }
++
+ #define gsSPResetFB(pkt)                          \
+     {                                             \
+         Gfx* _g = (Gfx*)(pkt);                    \
 diff --git a/src/graphic/Fast3D/Fast3dWindow.cpp b/src/graphic/Fast3D/Fast3dWindow.cpp
 index ca3abf0a..f2f23694 100644
 --- a/src/graphic/Fast3D/Fast3dWindow.cpp
@@ -15,10 +43,18 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..08c042d3 100644
+index 806a858e..b321b344 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-@@ -13,6 +13,8 @@
+@@ -5,6 +5,7 @@
+ #include <cmath>
+ 
+ #include <map>
++#include <algorithm>
+ #include <unordered_map>
+ 
+ #include <windows.h>
+@@ -13,6 +14,8 @@
  
  #include <dxgi1_3.h>
  #include <d3d11.h>
@@ -27,7 +63,7 @@ index 806a858e..08c042d3 100644
  #include <d3dcompiler.h>
  
  #ifndef _LANGUAGE_C
-@@ -39,6 +41,7 @@
+@@ -39,6 +42,7 @@
  #include <resource/factory/ShaderFactory.h>
  #include <resource/ResourceManager.h>
  #include "spdlog/spdlog.h"
@@ -35,7 +71,7 @@ index 806a858e..08c042d3 100644
  #include "nlohmann/json.hpp"
  
  #define DEBUG_D3D 0
-@@ -466,6 +469,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
+@@ -466,6 +470,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
  void GfxRenderingAPIDX11::SelectTexture(int tile, uint32_t texture_id) {
      mCurrentTile = tile;
      mCurrentTextureIds[tile] = texture_id;
@@ -43,7 +79,7 @@ index 806a858e..08c042d3 100644
  }
  
  static D3D11_TEXTURE_ADDRESS_MODE gfx_cm_to_d3d11(uint32_t val) {
-@@ -638,9 +642,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+@@ -638,9 +643,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
  
      for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
          if (mShaderProgram->usedTextures[i]) {
@@ -61,7 +97,7 @@ index 806a858e..08c042d3 100644
  
                  if (mCurrentFilterMode == FILTER_THREE_POINT) {
                      mPerDrawCbData.mTextures[i].width = mTextures[mCurrentTextureIds[i]].width;
-@@ -769,7 +778,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -769,7 +779,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
              texture_desc.Usage = D3D11_USAGE_DEFAULT;
              texture_desc.BindFlags =
                  (msaa_level <= 1 ? D3D11_BIND_SHADER_RESOURCE : 0) | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
@@ -72,7 +108,7 @@ index 806a858e..08c042d3 100644
              texture_desc.CPUAccessFlags = 0;
              texture_desc.MiscFlags = 0;
              texture_desc.ArraySize = 1;
-@@ -779,9 +790,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -779,9 +791,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
  
              ThrowIfFailed(mDevice->CreateTexture2D(&texture_desc, nullptr, tex.texture.ReleaseAndGetAddressOf()));
  
@@ -92,7 +128,7 @@ index 806a858e..08c042d3 100644
              }
          } else if (diff || (render_target && tex.texture.Get() == nullptr)) {
              DXGI_SWAP_CHAIN_DESC1 desc1;
-@@ -796,8 +816,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -796,8 +817,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
                  swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)tex.texture.ReleaseAndGetAddressOf()));
          }
          if (render_target) {
@@ -112,7 +148,7 @@ index 806a858e..08c042d3 100644
          }
  
          tex.width = width;
-@@ -865,6 +894,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -865,6 +895,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -120,7 +156,7 @@ index 806a858e..08c042d3 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1376,389 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,838 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -508,10 +544,459 @@ index 806a858e..08c042d3 100644
 +    win.swapChain->Present(0, 0);
 +}
 +
++// ---------------------------------------------------------------------------------------------------------------------
++// @coop: post effects. The game marks the frame twice: once when the 3D scene is finished, before the HUD is drawn
++// (stage 1: smoothing, sharpening, bloom, colour grading, vignette, film grain), and once when the whole picture is
++// finished (stage 2: scanlines). Each stage copies the frame, runs its passes in a device-context state of its own
++// (the main renderer's state is untouched) and draws the result back over the frame. All settings are CVars.
++// ---------------------------------------------------------------------------------------------------------------------
++namespace {
++struct PfxTarget {
++    Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
++    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
++    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
++    UINT w = 0;
++    UINT h = 0;
++};
++
++constexpr int kPfxMaxMips = 6;
++
++// The textures for one frame size (the main frame and each player's view can differ)
++struct PfxSet {
++    PfxTarget scene;  // copy of the frame
++    PfxTarget smooth; // after smoothing (FXAA)
++    PfxTarget mip[kPfxMaxMips];
++    PfxTarget tmp[kPfxMaxMips];
++    int mips = 0;
++};
++
++// Mirrors cbuffer P in the shader
++struct PfxCB {
++    float texel[4];  // 1/w, 1/h of the pass's input
++    float bloom[4];  // threshold, knee, strength, -
++    float bloomW0[4];
++    float bloomW1[4];
++    float grade[4];  // exposure, contrast, saturation, gamma
++    float grade2[4]; // temperature, tint, vibrance, -
++    float sharp[4];  // sharpen amount, smoothing amount, -, -
++    float vig[4];    // strength, size, softness, aspect
++    float grain[4];  // strength, size, seed, -
++    float scan[4];   // strength, lines, mask, -
++    float flags[4];  // bloom on, grading on, blur direction x, y
++};
++
++struct PfxShared {
++    bool ready = false;
++    bool failed = false;
++    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> bright, down, blur, fxaa, composite, scan;
++    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
++    Microsoft::WRL::ComPtr<ID3D11Buffer> cb;
++    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
++    std::map<uint64_t, PfxSet> sets;
++    uint32_t frame = 0;
++};
++PfxShared sPfx;
++
++const char* kPfxShader = R"(
++Texture2D t0 : register(t0);
++Texture2D m0 : register(t1);
++Texture2D m1 : register(t2);
++Texture2D m2 : register(t3);
++Texture2D m3 : register(t4);
++Texture2D m4 : register(t5);
++Texture2D m5 : register(t6);
++SamplerState sLin : register(s0);
++cbuffer P : register(b0) {
++    float4 uTexel; float4 uBloom; float4 uBloomW0; float4 uBloomW1; float4 uGrade; float4 uGrade2;
++    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags;
++};
++struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
++VO vs_main(uint id : SV_VertexID) {
++    VO o;
++    float2 uv = float2((id << 1) & 2, id & 2);
++    o.uv = uv;
++    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
++    return o;
++}
++float3 toLin(float3 c) { return pow(max(c, 0.0), 2.2); }
++float3 toGam(float3 c) { return pow(max(c, 0.0), 1.0 / 2.2); }
++float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
++float hash(float2 p) {
++    float3 p3 = frac(float3(p.xyx) * 0.1031);
++    p3 += dot(p3, p3.yzx + 33.33);
++    return frac((p3.x + p3.y) * p3.z);
++}
++float3 down4(Texture2D t, float2 uv, bool lin) {
++    float2 o = uTexel.xy;
++    float3 a = t.Sample(sLin, uv + float2(-o.x, -o.y)).rgb;
++    float3 b = t.Sample(sLin, uv + float2(o.x, -o.y)).rgb;
++    float3 c = t.Sample(sLin, uv + float2(-o.x, o.y)).rgb;
++    float3 d = t.Sample(sLin, uv + float2(o.x, o.y)).rgb;
++    if (lin) { a = toLin(a); b = toLin(b); c = toLin(c); d = toLin(d); }
++    return (a + b + c + d) * 0.25;
++}
++// Bright parts of the frame, at half size, in linear light
++float4 ps_bright(VO i) : SV_Target {
++    float3 c = down4(t0, i.uv, true);
++    float l = max(c.r, max(c.g, c.b));
++    float k = max(uBloom.y, 0.0001);
++    float soft = clamp(l - uBloom.x + k, 0.0, 2.0 * k);
++    soft = soft * soft / (4.0 * k + 0.00001);
++    return float4(c * (max(soft, l - uBloom.x) / max(l, 0.0001)), 1.0);
++}
++float4 ps_down(VO i) : SV_Target { return float4(down4(t0, i.uv, false), 1.0); }
++float4 ps_blur(VO i) : SV_Target {
++    float2 d = uFlags.zw * uTexel.xy;
++    float3 c = t0.Sample(sLin, i.uv).rgb * 0.2270270270;
++    c += (t0.Sample(sLin, i.uv + d * 1.3846153846).rgb + t0.Sample(sLin, i.uv - d * 1.3846153846).rgb) * 0.3162162162;
++    c += (t0.Sample(sLin, i.uv + d * 3.2307692308).rgb + t0.Sample(sLin, i.uv - d * 3.2307692308).rgb) * 0.0702702703;
++    return float4(c, 1.0);
++}
++// Smoothing: FXAA
++float4 ps_fxaa(VO i) : SV_Target {
++    float2 px = uTexel.xy;
++    float3 rgbM = t0.Sample(sLin, i.uv).rgb;
++    float lNW = luma(t0.Sample(sLin, i.uv + float2(-1.0, -1.0) * px).rgb);
++    float lNE = luma(t0.Sample(sLin, i.uv + float2(1.0, -1.0) * px).rgb);
++    float lSW = luma(t0.Sample(sLin, i.uv + float2(-1.0, 1.0) * px).rgb);
++    float lSE = luma(t0.Sample(sLin, i.uv + float2(1.0, 1.0) * px).rgb);
++    float lM = luma(rgbM);
++    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
++    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
++    float2 dir = float2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
++    float reduce = max((lNW + lNE + lSW + lSE) * (0.25 / 8.0), 1.0 / 128.0);
++    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
++    dir = clamp(dir * rcpMin, -8.0, 8.0) * px;
++    float3 a = 0.5 * (t0.Sample(sLin, i.uv + dir * (1.0 / 3.0 - 0.5)).rgb +
++                      t0.Sample(sLin, i.uv + dir * (2.0 / 3.0 - 0.5)).rgb);
++    float3 b = a * 0.5 + 0.25 * (t0.Sample(sLin, i.uv - dir * 0.5).rgb + t0.Sample(sLin, i.uv + dir * 0.5).rgb);
++    float lB = luma(b);
++    float3 res = ((lB < lMin) || (lB > lMax)) ? a : b;
++    return float4(lerp(rgbM, res, uSharp.y), 1.0);
++}
++float4 ps_composite(VO i) : SV_Target {
++    float2 px = uTexel.xy;
++    float3 c = t0.Sample(sLin, i.uv).rgb;
++    if (uSharp.x > 0.0) {
++        float3 n = t0.Sample(sLin, i.uv + float2(0.0, -px.y)).rgb;
++        float3 s = t0.Sample(sLin, i.uv + float2(0.0, px.y)).rgb;
++        float3 e = t0.Sample(sLin, i.uv + float2(px.x, 0.0)).rgb;
++        float3 w = t0.Sample(sLin, i.uv + float2(-px.x, 0.0)).rgb;
++        float3 mn = min(c, min(min(n, s), min(e, w)));
++        float3 mx = max(c, max(max(n, s), max(e, w)));
++        // Sharpened, but never past the neighbours' range (no bright or dark halos)
++        c = clamp(c + (4.0 * c - n - s - e - w) * uSharp.x, mn, mx);
++    }
++    float3 lin = toLin(c);
++    if (uFlags.x > 0.0) {
++        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
++                   m2.Sample(sLin, i.uv).rgb * uBloomW0.z + m3.Sample(sLin, i.uv).rgb * uBloomW0.w +
++                   m4.Sample(sLin, i.uv).rgb * uBloomW1.x + m5.Sample(sLin, i.uv).rgb * uBloomW1.y;
++        lin += b * uBloom.z;
++    }
++    if (uFlags.y > 0.0) {
++        lin *= exp2(uGrade.x);
++        lin *= float3(1.0 + 0.15 * uGrade2.x, 1.0 + 0.1 * uGrade2.y, 1.0 - 0.15 * uGrade2.x);
++    }
++    float3 g = toGam(lin);
++    if (uFlags.y > 0.0) {
++        g = (g - 0.5) * uGrade.y + 0.5;
++        float l = luma(g);
++        g = lerp(l.xxx, g, uGrade.z);
++        float sat = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
++        g = lerp(l.xxx, g, 1.0 + uGrade2.z * (1.0 - saturate(sat)));
++        g = pow(saturate(g), 1.0 / uGrade.w);
++    }
++    if (uVig.x > 0.0) {
++        float2 d = (i.uv - 0.5) * float2(uVig.w, 1.0);
++        float r = length(d) / length(float2(uVig.w, 1.0) * 0.5);
++        g *= 1.0 - uVig.x * smoothstep(uVig.y, uVig.y + max(uVig.z, 0.01), r);
++    }
++    if (uGrain.x > 0.0) {
++        float n = hash(floor(i.pos.xy / max(uGrain.y, 1.0)) + uGrain.z) - 0.5;
++        float l = luma(g);
++        g += n * uGrain.x * (1.0 - abs(l * 2.0 - 1.0) * 0.6);
++    }
++    return float4(saturate(g), 1.0);
++}
++// Scanlines (and an optional aperture-grille mask), over the whole picture
++float4 ps_scan(VO i) : SV_Target {
++    float3 c = t0.Sample(sLin, i.uv).rgb;
++    float beam = 0.5 + 0.5 * cos(6.2831853 * (i.uv.y * uScan.y - 0.5));
++    // Bright lines spread into the gaps, like a real beam
++    beam = lerp(beam, 1.0, luma(c) * 0.35);
++    c *= lerp(1.0, beam, uScan.x) * (1.0 + uScan.x * 0.25);
++    if (uScan.z > 0.0) {
++        int m = (int)fmod(i.pos.x, 3.0);
++        float k = 1.0 - uScan.z;
++        float3 mask = (m == 0) ? float3(1.0, k, k) : ((m == 1) ? float3(k, 1.0, k) : float3(k, k, 1.0));
++        c *= mask * (1.0 + uScan.z * 0.6);
++    }
++    return float4(saturate(c), 1.0);
++}
++)";
++
++bool PfxMake(ID3D11Device* dev, PfxTarget& t, UINT w, UINT h, DXGI_FORMAT format) {
++    D3D11_TEXTURE2D_DESC d = {};
++    d.Width = w;
++    d.Height = h;
++    d.MipLevels = 1;
++    d.ArraySize = 1;
++    d.Format = format;
++    d.SampleDesc.Count = 1;
++    d.Usage = D3D11_USAGE_DEFAULT;
++    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
++    t = PfxTarget();
++    if (FAILED(dev->CreateTexture2D(&d, nullptr, &t.tex)) ||
++        FAILED(dev->CreateShaderResourceView(t.tex.Get(), nullptr, &t.srv)) ||
++        FAILED(dev->CreateRenderTargetView(t.tex.Get(), nullptr, &t.rtv))) {
++        t = PfxTarget();
++        return false;
++    }
++    t.w = w;
++    t.h = h;
++    return true;
++}
++} // namespace
++
++void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
++    using Microsoft::WRL::ComPtr;
++
++    if (!CVarGetInteger("gPostFx", 0) || sPfx.failed || fbId <= 0 || fbId >= (int)mFrameBuffers.size()) {
++        return;
++    }
++    const bool smooth = (stage == 1) && CVarGetInteger("gPfxSmooth", 0);
++    const bool sharpen = (stage == 1) && CVarGetInteger("gPfxSharpen", 0);
++    const bool bloom = (stage == 1) && CVarGetInteger("gPfxBloom", 0);
++    const bool grade = (stage == 1) && CVarGetInteger("gPfxGrade", 0);
++    const bool vignette = (stage == 1) && CVarGetInteger("gPfxVignette", 0);
++    const bool grain = (stage == 1) && CVarGetInteger("gPfxGrain", 0);
++    const bool scan = (stage == 2) && CVarGetInteger("gPfxScanlines", 0);
++    if (!(smooth || sharpen || bloom || grade || vignette || grain || scan)) {
++        return;
++    }
++
++    FramebufferDX11& fb = mFrameBuffers[fbId];
++    TextureData& src = mTextures[fb.texture_id];
++    if (!fb.render_target_view || !src.texture || src.width < 16 || src.height < 16) {
++        return;
++    }
++
++    if (!sPfx.ready) {
++        auto ps = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) {
++            ComPtr<ID3DBlob> blob, err;
++            if (FAILED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, nullptr, nullptr, entry, "ps_4_0", 0, 0,
++                                  &blob, &err))) {
++                SPDLOG_ERROR("Post effects: shader {} failed: {}", entry,
++                             err ? (const char*)err->GetBufferPointer() : "?");
++                return false;
++            }
++            return SUCCEEDED(mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
++        };
++        ComPtr<ID3DBlob> vsBlob, err;
++        bool ok = SUCCEEDED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, nullptr, nullptr, "vs_main", "vs_4_0",
++                                       0, 0, &vsBlob, &err)) &&
++                  SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
++                                                        &sPfx.vs)) &&
++                  ps("ps_bright", sPfx.bright) && ps("ps_down", sPfx.down) && ps("ps_blur", sPfx.blur) &&
++                  ps("ps_fxaa", sPfx.fxaa) && ps("ps_composite", sPfx.composite) && ps("ps_scan", sPfx.scan);
++        if (ok) {
++            D3D11_SAMPLER_DESC sd = {};
++            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++            sd.MaxLOD = D3D11_FLOAT32_MAX;
++            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sPfx.sampler));
++        }
++        if (ok) {
++            D3D11_BUFFER_DESC bd = {};
++            bd.ByteWidth = sizeof(PfxCB);
++            bd.Usage = D3D11_USAGE_DYNAMIC;
++            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
++            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++            ok = SUCCEEDED(mDevice->CreateBuffer(&bd, nullptr, &sPfx.cb));
++        }
++        if (ok) {
++            ComPtr<ID3D11Device1> device1;
++            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
++            ok = SUCCEEDED(mDevice.As(&device1)) &&
++                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
++                                                             nullptr, &sPfx.state));
++        }
++        if (!ok) {
++            SPDLOG_ERROR("Post effects: couldn't set up; they stay off");
++            sPfx = PfxShared();
++            sPfx.failed = true;
++            return;
++        }
++        sPfx.ready = true;
++    }
++
++    // The textures for this frame size
++    const UINT W = src.width;
++    const UINT H = src.height;
++    const uint64_t key = ((uint64_t)W << 32) | H;
++    auto found = sPfx.sets.find(key);
++    if (found == sPfx.sets.end()) {
++        if (sPfx.sets.size() >= 8) {
++            sPfx.sets.clear();
++        }
++        PfxSet set;
++        bool ok = PfxMake(mDevice.Get(), set.scene, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
++        UINT mw = W / 2;
++        UINT mh = H / 2;
++        for (int m = 0; ok && m < kPfxMaxMips && mw >= 8 && mh >= 8; m++) {
++            ok = PfxMake(mDevice.Get(), set.mip[m], mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT) &&
++                 PfxMake(mDevice.Get(), set.tmp[m], mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT);
++            set.mips = m + 1;
++            mw /= 2;
++            mh /= 2;
++        }
++        if (!ok || set.mips == 0) {
++            SPDLOG_ERROR("Post effects: couldn't make textures for {}x{}", W, H);
++            return;
++        }
++        found = sPfx.sets.emplace(key, std::move(set)).first;
++    }
++    PfxSet& set = found->second;
++
++    // Copy the frame
++    if (fb.msaa_level > 1) {
++        mContext->ResolveSubresource(set.scene.tex.Get(), 0, src.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
++    } else {
++        mContext->CopyResource(set.scene.tex.Get(), src.texture.Get());
++    }
++
++    // Settings
++    PfxCB cb = {};
++    cb.bloom[0] = CVarGetFloat("gPfxBloomThreshold", 0.6f);
++    cb.bloom[1] = 0.25f;
++    cb.bloom[2] = CVarGetFloat("gPfxBloomStrength", 0.6f);
++    {
++        // Falloff: 0 = the glow spreads far, 1 = it stays tight around bright things
++        float f = 1.0f - 0.85f * CVarGetFloat("gPfxBloomFalloff", 0.5f);
++        float w[kPfxMaxMips] = {};
++        float sum = 0.0f;
++        for (int m = 0; m < set.mips; m++) {
++            w[m] = powf(f, (float)m);
++            sum += w[m];
++        }
++        for (int m = 0; m < kPfxMaxMips; m++) {
++            w[m] = (sum > 0.0f) ? w[m] / sum : 0.0f;
++        }
++        cb.bloomW0[0] = w[0];
++        cb.bloomW0[1] = w[1];
++        cb.bloomW0[2] = w[2];
++        cb.bloomW0[3] = w[3];
++        cb.bloomW1[0] = w[4];
++        cb.bloomW1[1] = w[5];
++    }
++    cb.grade[0] = CVarGetFloat("gPfxExposure", 0.0f);
++    cb.grade[1] = CVarGetFloat("gPfxContrast", 1.0f);
++    cb.grade[2] = CVarGetFloat("gPfxSaturation", 1.0f);
++    cb.grade[3] = std::max(0.1f, CVarGetFloat("gPfxGamma", 1.0f));
++    cb.grade2[0] = CVarGetFloat("gPfxTemperature", 0.0f);
++    cb.grade2[1] = CVarGetFloat("gPfxTint", 0.0f);
++    cb.grade2[2] = CVarGetFloat("gPfxVibrance", 0.0f);
++    cb.sharp[0] = sharpen ? CVarGetFloat("gPfxSharpenAmount", 0.3f) : 0.0f;
++    cb.sharp[1] = CVarGetFloat("gPfxSmoothAmount", 0.75f);
++    cb.vig[0] = vignette ? CVarGetFloat("gPfxVignetteStrength", 0.35f) : 0.0f;
++    cb.vig[1] = CVarGetFloat("gPfxVignetteSize", 0.5f);
++    cb.vig[2] = CVarGetFloat("gPfxVignetteSoftness", 0.5f);
++    cb.vig[3] = (float)W / (float)H;
++    cb.grain[0] = grain ? CVarGetFloat("gPfxGrainStrength", 0.05f) : 0.0f;
++    cb.grain[1] = CVarGetFloat("gPfxGrainSize", 1.5f) * std::max(1.0f, (float)H / 720.0f);
++    cb.grain[2] = (float)(sPfx.frame++ % 997) * 1.618f;
++    cb.scan[0] = CVarGetFloat("gPfxScanlineStrength", 0.35f);
++    cb.scan[1] = (float)CVarGetInteger("gPfxScanlineCount", 240);
++    cb.scan[2] = CVarGetFloat("gPfxScanlineMask", 0.0f);
++    cb.flags[0] = bloom ? 1.0f : 0.0f;
++    cb.flags[1] = grade ? 1.0f : 0.0f;
++
++    ComPtr<ID3D11DeviceContext1> ctx;
++    if (FAILED(mContext.As(&ctx))) {
++        return;
++    }
++    ComPtr<ID3DDeviceContextState> mainState;
++    ctx->SwapDeviceContextState(sPfx.state.Get(), &mainState);
++
++    ID3D11SamplerState* smp = sPfx.sampler.Get();
++    ID3D11Buffer* cbuf = sPfx.cb.Get();
++    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++    ctx->IASetInputLayout(nullptr);
++    ctx->VSSetShader(sPfx.vs.Get(), nullptr, 0);
++    ctx->PSSetSamplers(0, 1, &smp);
++    ctx->PSSetConstantBuffers(0, 1, &cbuf);
++
++    // One full-screen pass: inputs (t0...), into rtv (w x h), with inTexel the size of t0's texels
++    auto pass = [&](ID3D11PixelShader* ps, ID3D11ShaderResourceView* const* srvs, UINT count,
++                    ID3D11RenderTargetView* rtv, UINT w, UINT h, UINT inW, UINT inH) {
++        ID3D11ShaderResourceView* none[7] = {};
++        ctx->PSSetShaderResources(0, 7, none);
++        ctx->OMSetRenderTargets(1, &rtv, nullptr);
++        cb.texel[0] = 1.0f / (float)inW;
++        cb.texel[1] = 1.0f / (float)inH;
++        D3D11_MAPPED_SUBRESOURCE ms;
++        if (SUCCEEDED(ctx->Map(cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
++            memcpy(ms.pData, &cb, sizeof(cb));
++            ctx->Unmap(cbuf, 0);
++        }
++        D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
++        ctx->RSSetViewports(1, &vp);
++        ctx->PSSetShaderResources(0, count, srvs);
++        ctx->PSSetShader(ps, nullptr, 0);
++        ctx->Draw(3, 0);
++    };
++
++    if (stage == 2) {
++        ID3D11ShaderResourceView* in = set.scene.srv.Get();
++        pass(sPfx.scan.Get(), &in, 1, fb.render_target_view.Get(), W, H, W, H);
++    } else {
++        ID3D11ShaderResourceView* image = set.scene.srv.Get();
++        if (smooth) {
++            pass(sPfx.fxaa.Get(), &image, 1, set.smooth.rtv.Get(), W, H, W, H);
++            image = set.smooth.srv.Get();
++        }
++        if (bloom) {
++            // Bright parts at half size, then smaller and smaller copies, each blurred
++            pass(sPfx.bright.Get(), &image, 1, set.mip[0].rtv.Get(), set.mip[0].w, set.mip[0].h, W, H);
++            for (int m = 1; m < set.mips; m++) {
++                ID3D11ShaderResourceView* in = set.mip[m - 1].srv.Get();
++                pass(sPfx.down.Get(), &in, 1, set.mip[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m - 1].w,
++                     set.mip[m - 1].h);
++            }
++            for (int m = 0; m < set.mips; m++) {
++                ID3D11ShaderResourceView* in = set.mip[m].srv.Get();
++                cb.flags[2] = 1.0f;
++                cb.flags[3] = 0.0f;
++                pass(sPfx.blur.Get(), &in, 1, set.tmp[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m].w,
++                     set.mip[m].h);
++                in = set.tmp[m].srv.Get();
++                cb.flags[2] = 0.0f;
++                cb.flags[3] = 1.0f;
++                pass(sPfx.blur.Get(), &in, 1, set.mip[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m].w,
++                     set.mip[m].h);
++            }
++        }
++        ID3D11ShaderResourceView* in[7] = { image };
++        for (int m = 0; m < kPfxMaxMips; m++) {
++            // Unused levels: any valid texture (their weight is 0)
++            in[1 + m] = set.mip[(m < set.mips) ? m : 0].srv.Get();
++        }
++        pass(sPfx.composite.Get(), in, 7, fb.render_target_view.Get(), W, H, W, H);
++    }
++
++    ID3D11ShaderResourceView* none[7] = {};
++    ctx->PSSetShaderResources(0, 7, none);
++    ctx->OMSetRenderTargets(0, nullptr, nullptr);
++    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
++}
++
  } // namespace Fast
  #endif
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-index bfe5f960..573b67f8 100644
+index bfe5f960..540b60a7 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 @@ -34,6 +34,9 @@ struct Coord {
@@ -524,15 +1009,16 @@ index bfe5f960..573b67f8 100644
      Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_state;
      uint32_t width;
      uint32_t height;
-@@ -110,6 +113,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -110,6 +113,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      void SetTextureFilter(FilteringMode mode) override;
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
 +    void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) override;
++    void PostProcess(int fbId, int stage) override;
      ImTextureID GetTextureById(int id) override;
  
      PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
-@@ -156,6 +160,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -156,6 +161,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      std::vector<struct TextureData> mTextures;
      int mCurrentTile;
      uint32_t mCurrentTextureIds[SHADER_MAX_TEXTURES];
@@ -541,10 +1027,10 @@ index bfe5f960..573b67f8 100644
      std::vector<FramebufferDX11> mFrameBuffers;
  
 diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-index d95bcc0d..172b0540 100644
+index d95bcc0d..ff280d37 100644
 --- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
 +++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-@@ -71,6 +71,10 @@ class GfxRenderingAPI {
+@@ -71,6 +71,13 @@ class GfxRenderingAPI {
      virtual void SetTextureFilter(FilteringMode mode) = 0;
      virtual FilteringMode GetTextureFilter() = 0;
      virtual void SetSrgbMode() = 0;
@@ -552,11 +1038,14 @@ index d95bcc0d..172b0540 100644
 +    // >= 0), each tile at tileAspect. players: bitmask of the players shown, for the title. Only Direct3D 11 has it.
 +    virtual void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
 +    }
++    // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them.
++    virtual void PostProcess(int fbId, int stage) {
++    }
      virtual ImTextureID GetTextureById(int id) = 0;
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..f0ad0909 100644
+index 607909ec..9150c408 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -572,7 +1061,39 @@ index 607909ec..f0ad0909 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -4356,7 +4362,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -3494,6 +3500,23 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+     return false;
+ }
+ 
++// @coop: post effects (bloom, colour grading, ...) on the framebuffer being drawn to
++bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    int stage = C0(0, 8);
++    // (mActiveFrameBuffer is only valid while mFbActive)
++    int fb = (gfx->mFbActive && gfx->mActiveFrameBuffer != gfx->mFrameBuffers.end())
++                 ? gfx->mActiveFrameBuffer->first
++                 : (gfx->mRendersToFb ? gfx->mGameFb : 0);
++
++    gfx->Flush();
++    if (fb != 0) {
++        gfx->mRapi->PostProcess(fb, stage);
++    }
++    return false;
++}
++
+ bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     F3DGfx* cmd = *cmd0;
+@@ -3967,6 +3990,7 @@ static constexpr UcodeHandler otrHandlers = {
+     { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
+     { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
+     { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
++    { OTR_G_POSTFX, { "G_POSTFX", gfx_postfx_handler_custom } },
+ };
+ 
+ static constexpr UcodeHandler f3dex2Handlers = {
+@@ -4356,7 +4380,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -595,7 +1116,7 @@ index 607909ec..f0ad0909 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4652,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4670,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -648,3 +1169,16 @@ index e9e3f3b4..159b0191 100644
  };
  
  struct MaskedTextureEntry {
+diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
+index d212d59a..0c7c0aa4 100644
+--- a/src/graphic/Fast3D/lus_gbi.h
++++ b/src/graphic/Fast3D/lus_gbi.h
+@@ -70,6 +70,8 @@ constexpr int8_t OTR_G_MOVEMEM_HASH = OPCODE(0x42);
+ constexpr int8_t OTR_G_LOAD_SHADER = OPCODE(0x43);
+ constexpr int8_t RDP_G_SETTILESIZE_INTERP = OPCODE(0x44);
+ constexpr int8_t RDP_G_SETTARGETINTERPINDEX = OPCODE(0x45);
++// @coop: post effects on the frame being drawn (w0 low byte: 1 = scene, before the HUD; 2 = final, whole picture)
++constexpr int8_t OTR_G_POSTFX = OPCODE(0x46);
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
