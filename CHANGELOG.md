@@ -30,6 +30,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
   dodging with it, work as before. Single player is unchanged; so are all-range mode, the Landmaster and the Blue
   Marine.
 - **Post Effects menu** (DirectX 11). Bloom (strength, falloff, threshold), smoothing (FXAA), sharpening, colour
+- Post Effects: new **Ambient occlusion** (strength, radius, and a "Show AO only" view) for soft contact shadows where surfaces meet. Colour grading, vignette and grain now also apply on the title screen, map and menus (bloom and sharpening stay off there so text stays clean).
   grading (exposure, contrast, saturation, vibrance, temperature, tint, gamma), vignette, film grain and test
   scanlines with an RGB mask. Every effect has its own sliders, all are off by default, and "Recommended look"
   turns on a gentle set. They're drawn on the 3D scene before the HUD, so the HUD never glows; scanlines cover

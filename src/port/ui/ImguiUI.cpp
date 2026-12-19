@@ -759,10 +759,10 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxTemperature", 0.0f },    { "gPfxTint", 0.0f },             { "gPfxGamma", 1.0f },
     { "gPfxVignetteStrength", 0.35f }, { "gPfxVignetteSize", 0.5f },  { "gPfxVignetteSoftness", 0.5f },
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
-    { "gPfxScanlineMask", 0.0f },
+    { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
 };
 static const char* sPfxToggles[] = { "gPfxBloom", "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
-                                     "gPfxVignette", "gPfxGrain", "gPfxScanlines" };
+                                     "gPfxVignette", "gPfxGrain", "gPfxScanlines", "gPfxAO", "gPfxAODebug" };
 
 static void PfxResetAll() {
     for (auto& f : sPfxFloats) {
@@ -793,8 +793,9 @@ void DrawPostFxMenu() {
     if (UIWidgets::BeginMenu("Post Effects")) {
         ImGui::Dummy(ImVec2(300, 0.0f));
         UIWidgets::CVarCheckbox("Post effects", "gPostFx", {
-                .tooltip = "Turns all the effects below on or off at once. They're drawn on the 3D scene only, so the "
-                           "HUD stays crisp (scanlines cover the whole picture). DirectX 11 only.",
+                .tooltip = "Turns all the effects below on or off at once. In a level they're drawn on the 3D scene "
+                           "only, so the HUD stays crisp (scanlines cover the whole picture). On the title, map and "
+                           "menus only colour grading, vignette, grain and scanlines apply. DirectX 11 only.",
             });
         const bool master = CVarGetInteger("gPostFx", 0) != 0;
         if (UIWidgets::Button("Recommended look", { .tooltip = "Turns everything on except vignette, grain and "
@@ -827,6 +828,18 @@ void DrawPostFxMenu() {
                   "things");
         PfxSlider("Bloom threshold", "gPfxBloomThreshold", 0.0f, 1.0f, 0.6f, on,
                   "How bright something must be to glow. Lower makes more of the picture glow");
+
+        PfxHeading("Ambient occlusion");
+        UIWidgets::CVarCheckbox("Ambient occlusion", "gPfxAO",
+                                { .tooltip = "Soft contact shadows where surfaces meet: in canyons, under ships, around "
+                                             "buildings. Uses the depth of the 3D scene" });
+        on = CVarGetInteger("gPfxAO", 0) != 0;
+        PfxSlider("AO strength", "gPfxAOStrength", 0.0f, 3.0f, 1.0f, on, "How dark the shading gets");
+        PfxSlider("AO radius", "gPfxAORadius", 10.0f, 400.0f, 80.0f, on,
+                  "How far the shading reaches, in game units (an Arwing is about 100)", "%.0f");
+        UIWidgets::CVarCheckbox("Show AO only", "gPfxAODebug",
+                                { .tooltip = "Shows just the shading in grey, to see what the sliders do. Turn it off "
+                                             "to play", .disabled = !on, .disabledTooltip = "Turn AO on first" });
 
         PfxHeading("Smoothing and sharpening");
         UIWidgets::CVarCheckbox("Smoothing (FXAA)", "gPfxSmooth",

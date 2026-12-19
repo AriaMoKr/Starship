@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..b321b344 100644
+index 806a858e..52bc2067 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..b321b344 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,838 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1016 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -546,8 +546,9 @@ index 806a858e..b321b344 100644
 +
 +// ---------------------------------------------------------------------------------------------------------------------
 +// @coop: post effects. The game marks the frame twice: once when the 3D scene is finished, before the HUD is drawn
-+// (stage 1: smoothing, sharpening, bloom, colour grading, vignette, film grain), and once when the whole picture is
-+// finished (stage 2: scanlines). Each stage copies the frame, runs its passes in a device-context state of its own
++// (stage 1: ambient occlusion, smoothing, sharpening, bloom, colour grading, vignette, film grain), and once when the
++// whole picture is finished (stage 2: scanlines). Screens without a 3D scene (title, map, menus) get stage 3 instead:
++// colour grading, vignette and grain only, so their text isn't blurred or made to glow. Each stage copies the frame, runs its passes in a device-context state of its own
 +// (the main renderer's state is untouched) and draws the result back over the frame. All settings are CVars.
 +// ---------------------------------------------------------------------------------------------------------------------
 +namespace {
@@ -567,6 +568,8 @@ index 806a858e..b321b344 100644
 +    PfxTarget smooth; // after smoothing (FXAA)
 +    PfxTarget mip[kPfxMaxMips];
 +    PfxTarget tmp[kPfxMaxMips];
++    PfxTarget ao;    // ambient occlusion
++    PfxTarget aoTmp; // blur
 +    int mips = 0;
 +};
 +
@@ -583,13 +586,21 @@ index 806a858e..b321b344 100644
 +    float grain[4];  // strength, size, seed, -
 +    float scan[4];   // strength, lines, mask, -
 +    float flags[4];  // bloom on, grading on, blur direction x, y
++    float ao[4];     // radius, strength, near, far
++    float ao2[4];    // width, height, tan(fov/2), on
 +};
++
++// The game's current camera projection (for ambient occlusion)
++float sPfxNear = 10.0f;
++float sPfxFar = 12800.0f;
++float sPfxFovY = 45.0f;
 +
 +struct PfxShared {
 +    bool ready = false;
 +    bool failed = false;
 +    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
 +    Microsoft::WRL::ComPtr<ID3D11PixelShader> bright, down, blur, fxaa, composite, scan;
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> aoPs[2], aoBlur[2]; // [1]: multisampled depth
 +    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
 +    Microsoft::WRL::ComPtr<ID3D11Buffer> cb;
 +    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
@@ -599,6 +610,10 @@ index 806a858e..b321b344 100644
 +PfxShared sPfx;
 +
 +const char* kPfxShader = R"(
++#ifndef AO_PASS
++#define AO_PASS 0
++#endif
++#if !AO_PASS
 +Texture2D t0 : register(t0);
 +Texture2D m0 : register(t1);
 +Texture2D m1 : register(t2);
@@ -606,11 +621,44 @@ index 806a858e..b321b344 100644
 +Texture2D m3 : register(t4);
 +Texture2D m4 : register(t5);
 +Texture2D m5 : register(t6);
++Texture2D aoTex : register(t7);
++#endif
 +SamplerState sLin : register(s0);
 +cbuffer P : register(b0) {
 +    float4 uTexel; float4 uBloom; float4 uBloomW0; float4 uBloomW1; float4 uGrade; float4 uGrade2;
-+    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags;
++    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags; float4 uAo; float4 uAo2;
 +};
++#if AO_PASS
++#ifndef MSAA
++#define MSAA 0
++#endif
++#if MSAA
++Texture2DMS<float> depthTex : register(t0);
++#else
++Texture2D<float> depthTex : register(t0);
++#endif
++Texture2D aoIn : register(t1);
++float loadDepth(int2 p) {
++    p = clamp(p, int2(0, 0), int2(uAo2.xy) - 1);
++#if MSAA
++    return depthTex.Load(p, 0);
++#else
++    return depthTex.Load(int3(p, 0));
++#endif
++}
++// Distance from the camera, in game units
++float linZ(float d) {
++    float n = uAo.z;
++    float f = uAo.w;
++    float z = d * 2.0 - 1.0;
++    return 2.0 * n * f / (f + n - z * (f - n));
++}
++float3 viewPos(int2 p) {
++    float z = linZ(loadDepth(p));
++    float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
++    return float3(ndc.x * z * uAo2.z * (uAo2.x / uAo2.y), ndc.y * z * uAo2.z, z);
++}
++#endif
 +struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 +VO vs_main(uint id : SV_VertexID) {
 +    VO o;
@@ -627,6 +675,7 @@ index 806a858e..b321b344 100644
 +    p3 += dot(p3, p3.yzx + 33.33);
 +    return frac((p3.x + p3.y) * p3.z);
 +}
++#if !AO_PASS
 +float3 down4(Texture2D t, float2 uv, bool lin) {
 +    float2 o = uTexel.xy;
 +    float3 a = t.Sample(sLin, uv + float2(-o.x, -o.y)).rgb;
@@ -689,6 +738,13 @@ index 806a858e..b321b344 100644
 +        c = clamp(c + (4.0 * c - n - s - e - w) * uSharp.x, mn, mx);
 +    }
 +    float3 lin = toLin(c);
++    if (uAo2.w > 0.0) {
++        float occl = pow(saturate(aoTex.Sample(sLin, i.uv).r), uAo.y);
++        if (uAo2.w > 1.5) {
++            return float4(occl.xxx, 1.0); // "Show AO only"
++        }
++        lin *= occl;
++    }
 +    if (uFlags.x > 0.0) {
 +        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
 +                   m2.Sample(sLin, i.uv).rgb * uBloomW0.z + m3.Sample(sLin, i.uv).rgb * uBloomW0.w +
@@ -720,6 +776,65 @@ index 806a858e..b321b344 100644
 +    }
 +    return float4(saturate(g), 1.0);
 +}
++#endif
++#if AO_PASS
++// Ambient occlusion: how much nearby geometry hides each point (1 = open, 0 = fully hidden)
++float4 ps_ao(VO i) : SV_Target {
++    int2 p = int2(i.pos.xy);
++    float d = loadDepth(p);
++    if (d >= 0.99999) {
++        return float4(1.0, 1.0, 1.0, 1.0);
++    }
++    float3 P = viewPos(p);
++    // Surface direction from the neighbours on the flatter side
++    float3 px1 = viewPos(p + int2(1, 0)) - P;
++    float3 px0 = P - viewPos(p - int2(1, 0));
++    float3 py1 = viewPos(p + int2(0, 1)) - P;
++    float3 py0 = P - viewPos(p - int2(0, 1));
++    float3 dx = (abs(px1.z) < abs(px0.z)) ? px1 : px0;
++    float3 dy = (abs(py1.z) < abs(py0.z)) ? py1 : py0;
++    float3 N = normalize(cross(dy, dx));
++    if (N.z > 0.0) {
++        N = -N;
++    }
++    float R = uAo.x;
++    float rPix = clamp(R / (P.z * uAo2.z) * (uAo2.y * 0.5), 2.0, uAo2.y * 0.12);
++    float rot = hash(float2(p)) * 6.2831853;
++    float occ = 0.0;
++    const int COUNT = 12;
++    [unroll] for (int k = 0; k < COUNT; k++) {
++        float a = k * 2.3999632 + rot;
++        float r = rPix * sqrt((k + 0.5) / COUNT);
++        int2 q = p + int2(cos(a) * r, sin(a) * r);
++        float3 v = viewPos(q) - P;
++        float len = length(v) + 0.0001;
++        float fall = saturate(1.0 - len / (R * 1.5));
++        occ += saturate(dot(v / len, N) - 0.15) * fall;
++    }
++    float ao = 1.0 - occ / COUNT * 1.6;
++    // Fade out with distance (fog hides it there anyway)
++    ao = lerp(saturate(ao), 1.0, saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)));
++    return float4(ao, ao, ao, 1.0);
++}
++// Blur that doesn't spread across depth edges
++float4 ps_aoblur(VO i) : SV_Target {
++    int2 p = int2(i.pos.xy);
++    int2 dir = int2(uFlags.zw);
++    float z0 = linZ(loadDepth(p));
++    float sum = 0.0;
++    float wsum = 0.0;
++    [unroll] for (int k = -3; k <= 3; k++) {
++        int2 q = clamp(p + dir * k * 2, int2(0, 0), int2(uAo2.xy) - 1);
++        float z = linZ(loadDepth(q));
++        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (4.0 - abs(k));
++        sum += aoIn.Load(int3(q, 0)).r * w;
++        wsum += w;
++    }
++    float ao = sum / max(wsum, 0.0001);
++    return float4(ao, ao, ao, 1.0);
++}
++#endif
++#if !AO_PASS
 +// Scanlines (and an optional aperture-grille mask), over the whole picture
 +float4 ps_scan(VO i) : SV_Target {
 +    float3 c = t0.Sample(sLin, i.uv).rgb;
@@ -735,8 +850,23 @@ index 806a858e..b321b344 100644
 +    }
 +    return float4(saturate(c), 1.0);
 +}
++#endif
 +)";
 +
++} // namespace
++
++// @coop: the game tells the post effects its camera projection before marking a scene
++extern "C" void gfx_postfx_set_camera(float nearZ, float farZ, float fovY) {
++    if (nearZ > 0.0f && farZ > nearZ) {
++        sPfxNear = nearZ;
++        sPfxFar = farZ;
++    }
++    if (fovY > 1.0f && fovY < 179.0f) {
++        sPfxFovY = fovY;
++    }
++}
++
++namespace {
 +bool PfxMake(ID3D11Device* dev, PfxTarget& t, UINT w, UINT h, DXGI_FORMAT format) {
 +    D3D11_TEXTURE2D_DESC d = {};
 +    d.Width = w;
@@ -766,14 +896,17 @@ index 806a858e..b321b344 100644
 +    if (!CVarGetInteger("gPostFx", 0) || sPfx.failed || fbId <= 0 || fbId >= (int)mFrameBuffers.size()) {
 +        return;
 +    }
++    // Stage 1: a 3D scene (everything). Stage 3: a screen without one (no AO, smoothing, sharpening or bloom).
++    const bool scene = (stage == 1) || (stage == 3);
 +    const bool smooth = (stage == 1) && CVarGetInteger("gPfxSmooth", 0);
 +    const bool sharpen = (stage == 1) && CVarGetInteger("gPfxSharpen", 0);
 +    const bool bloom = (stage == 1) && CVarGetInteger("gPfxBloom", 0);
-+    const bool grade = (stage == 1) && CVarGetInteger("gPfxGrade", 0);
-+    const bool vignette = (stage == 1) && CVarGetInteger("gPfxVignette", 0);
-+    const bool grain = (stage == 1) && CVarGetInteger("gPfxGrain", 0);
++    bool ao = (stage == 1) && CVarGetInteger("gPfxAO", 0);
++    const bool grade = scene && CVarGetInteger("gPfxGrade", 0);
++    const bool vignette = scene && CVarGetInteger("gPfxVignette", 0);
++    const bool grain = scene && CVarGetInteger("gPfxGrain", 0);
 +    const bool scan = (stage == 2) && CVarGetInteger("gPfxScanlines", 0);
-+    if (!(smooth || sharpen || bloom || grade || vignette || grain || scan)) {
++    if (!(smooth || sharpen || bloom || ao || grade || vignette || grain || scan)) {
 +        return;
 +    }
 +
@@ -781,6 +914,9 @@ index 806a858e..b321b344 100644
 +    TextureData& src = mTextures[fb.texture_id];
 +    if (!fb.render_target_view || !src.texture || src.width < 16 || src.height < 16) {
 +        return;
++    }
++    if (!fb.has_depth_buffer || !fb.depth_stencil_srv) {
++        ao = false;
 +    }
 +
 +    if (!sPfx.ready) {
@@ -801,6 +937,22 @@ index 806a858e..b321b344 100644
 +                                                        &sPfx.vs)) &&
 +                  ps("ps_bright", sPfx.bright) && ps("ps_down", sPfx.down) && ps("ps_blur", sPfx.blur) &&
 +                  ps("ps_fxaa", sPfx.fxaa) && ps("ps_composite", sPfx.composite) && ps("ps_scan", sPfx.scan);
++        // Ambient occlusion reads the depth buffer: one version for plain depth, one for multisampled depth
++        for (int ms = 0; ok && ms < 2; ms++) {
++            const D3D_SHADER_MACRO defs[] = { { "AO_PASS", "1" }, { "MSAA", ms ? "1" : "0" }, { nullptr, nullptr } };
++            auto aops = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) {
++                ComPtr<ID3DBlob> blob, err;
++                if (FAILED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, defs, nullptr, entry, "ps_4_1", 0, 0,
++                                      &blob, &err))) {
++                    SPDLOG_ERROR("Post effects: shader {} failed: {}", entry,
++                                 err ? (const char*)err->GetBufferPointer() : "?");
++                    return false;
++                }
++                return SUCCEEDED(
++                    mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
++            };
++            ok = aops("ps_ao", sPfx.aoPs[ms]) && aops("ps_aoblur", sPfx.aoBlur[ms]);
++        }
 +        if (ok) {
 +            D3D11_SAMPLER_DESC sd = {};
 +            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -843,7 +995,9 @@ index 806a858e..b321b344 100644
 +        }
 +        PfxSet set;
 +        bool ok = PfxMake(mDevice.Get(), set.scene, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
-+                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
++                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.ao, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.aoTmp, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
 +        UINT mw = W / 2;
 +        UINT mh = H / 2;
 +        for (int m = 0; ok && m < kPfxMaxMips && mw >= 8 && mh >= 8; m++) {
@@ -913,6 +1067,14 @@ index 806a858e..b321b344 100644
 +    cb.scan[2] = CVarGetFloat("gPfxScanlineMask", 0.0f);
 +    cb.flags[0] = bloom ? 1.0f : 0.0f;
 +    cb.flags[1] = grade ? 1.0f : 0.0f;
++    cb.ao[0] = CVarGetFloat("gPfxAORadius", 80.0f);
++    cb.ao[1] = CVarGetFloat("gPfxAOStrength", 1.0f);
++    cb.ao[2] = sPfxNear;
++    cb.ao[3] = sPfxFar;
++    cb.ao2[0] = (float)W;
++    cb.ao2[1] = (float)H;
++    cb.ao2[2] = tanf(sPfxFovY * 0.5f * 3.14159265f / 180.0f);
++    cb.ao2[3] = 0.0f;
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
 +    if (FAILED(mContext.As(&ctx))) {
@@ -932,8 +1094,8 @@ index 806a858e..b321b344 100644
 +    // One full-screen pass: inputs (t0...), into rtv (w x h), with inTexel the size of t0's texels
 +    auto pass = [&](ID3D11PixelShader* ps, ID3D11ShaderResourceView* const* srvs, UINT count,
 +                    ID3D11RenderTargetView* rtv, UINT w, UINT h, UINT inW, UINT inH) {
-+        ID3D11ShaderResourceView* none[7] = {};
-+        ctx->PSSetShaderResources(0, 7, none);
++        ID3D11ShaderResourceView* none[8] = {};
++        ctx->PSSetShaderResources(0, 8, none);
 +        ctx->OMSetRenderTargets(1, &rtv, nullptr);
 +        cb.texel[0] = 1.0f / (float)inW;
 +        cb.texel[1] = 1.0f / (float)inH;
@@ -954,6 +1116,21 @@ index 806a858e..b321b344 100644
 +        pass(sPfx.scan.Get(), &in, 1, fb.render_target_view.Get(), W, H, W, H);
 +    } else {
 +        ID3D11ShaderResourceView* image = set.scene.srv.Get();
++        if (ao) {
++            // Occlusion from the depth buffer, then blurred across and down (but not across depth edges)
++            const int ms = (fb.msaa_level > 1) ? 1 : 0;
++            ID3D11ShaderResourceView* depth = fb.depth_stencil_srv.Get();
++            pass(sPfx.aoPs[ms].Get(), &depth, 1, set.ao.rtv.Get(), W, H, W, H);
++            ID3D11ShaderResourceView* in2[2] = { depth, set.ao.srv.Get() };
++            cb.flags[2] = 1.0f;
++            cb.flags[3] = 0.0f;
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.aoTmp.rtv.Get(), W, H, W, H);
++            in2[1] = set.aoTmp.srv.Get();
++            cb.flags[2] = 0.0f;
++            cb.flags[3] = 1.0f;
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), W, H, W, H);
++            cb.ao2[3] = CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f;
++        }
 +        if (smooth) {
 +            pass(sPfx.fxaa.Get(), &image, 1, set.smooth.rtv.Get(), W, H, W, H);
 +            image = set.smooth.srv.Get();
@@ -979,16 +1156,17 @@ index 806a858e..b321b344 100644
 +                     set.mip[m].h);
 +            }
 +        }
-+        ID3D11ShaderResourceView* in[7] = { image };
++        ID3D11ShaderResourceView* in[8] = { image };
 +        for (int m = 0; m < kPfxMaxMips; m++) {
 +            // Unused levels: any valid texture (their weight is 0)
 +            in[1 + m] = set.mip[(m < set.mips) ? m : 0].srv.Get();
 +        }
-+        pass(sPfx.composite.Get(), in, 7, fb.render_target_view.Get(), W, H, W, H);
++        in[7] = set.ao.srv.Get();
++        pass(sPfx.composite.Get(), in, 8, fb.render_target_view.Get(), W, H, W, H);
 +    }
 +
-+    ID3D11ShaderResourceView* none[7] = {};
-+    ctx->PSSetShaderResources(0, 7, none);
++    ID3D11ShaderResourceView* none[8] = {};
++    ctx->PSSetShaderResources(0, 8, none);
 +    ctx->OMSetRenderTargets(0, nullptr, nullptr);
 +    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
 +}

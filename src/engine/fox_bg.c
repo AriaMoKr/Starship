@@ -1317,6 +1317,14 @@ void AllRangeGround_Draw(void) {
     }
 }
 
+// @coop: the ground is drawn without depth, so ambient occlusion would treat it as sky. While AO is on it writes its
+// depth (still without testing it, so it draws exactly as before)
+static void Background_GroundDepth(void) {
+    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
+        gDPSetRenderMode(gMasterDisp++, G_RM_FOG_SHADE_A, G_RM_AA_OPA_SURF2 | Z_UPD);
+    }
+}
+
 void Background_DrawGround(void) {
     f32 sp1D4;
     s32 i;
@@ -1408,6 +1416,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             if (gLevelMode == LEVELMODE_ON_RAILS) {
@@ -1723,6 +1732,7 @@ void Background_DrawGround(void) {
 
         case LEVEL_AQUAS:
             RCP_SetupDL(&gMasterDisp, SETUPDL_20);
+            Background_GroundDepth();
             sp1C0 = D_AQ_600AB10;
             gSPFogPosition(gMasterDisp++, gFogNear, gFogFar);
 
@@ -1935,6 +1945,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             AllRangeGround_Draw();
@@ -1945,6 +1956,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             AllRangeGround_Draw();

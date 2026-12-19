@@ -360,6 +360,16 @@ void CoopTest_Monitor(void);
 static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
 // The view being drawn is shown in a window of its own (it gets the final post effects itself)
 static bool sCoopViewOwnWindow = false;
+// A 3D scene got its post effects this frame (otherwise the screen gets the menu-screen ones)
+static bool sPfxSceneMarked = false;
+extern void gfx_postfx_set_camera(float nearZ, float farZ, float fovY);
+
+// Post effects on the 3D scene drawn so far, before the HUD
+static void Pfx_MarkScene(void) {
+    gfx_postfx_set_camera(gProjectNear, gProjectFar, gFovY);
+    gsSPPostFx(gMasterDisp++, 1);
+    sPfxSceneMarked = true;
+}
 
 static bool Coop_SplitActive(void) {
     return gCoopMode && (gCamCount >= 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
@@ -385,7 +395,7 @@ static void Coop_DrawView(s32 view) {
     Display_Update();
 
     // Post effects on this player's scene, before their HUD is drawn
-    gsSPPostFx(gMasterDisp++, 1);
+    Pfx_MarkScene();
 
     Graphics_FillRectangle(&gMasterDisp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, gPlayerGlareReds[camPlayer],
                            gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer], gPlayerGlareAlphas[camPlayer]);
@@ -1068,7 +1078,7 @@ void Game_Update(void) {
 
         // Post effects on the finished 3D scene, before the HUD (split screen does this inside each view)
         if (!coopSplit && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING)) && (gDrawMode != DRAW_NONE)) {
-            gsSPPostFx(gMasterDisp++, 1);
+            Pfx_MarkScene();
         }
 
         partialFill = false;
@@ -1129,7 +1139,12 @@ void Game_Update(void) {
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
                                    gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);
         }
-        // Final post effects (scanlines) over the whole picture
+        // Screens without a 3D scene (title, map, menus) still get the colour grading, vignette and grain; then the
+        // final post effects (scanlines) over the whole picture
+        if (!sPfxSceneMarked) {
+            gsSPPostFx(gMasterDisp++, 3);
+        }
+        sPfxSceneMarked = false;
         gsSPPostFx(gMasterDisp++, 2);
         Audio_dummy_80016A50();
 
