@@ -761,7 +761,7 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
     { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
-    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f },
+    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLBossFade", 4.0f },
     { "gPfxHighlights", 0.0f },
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
@@ -790,6 +790,8 @@ static const PfxLightDef sPfxLightDefs[] = {
       10.0f, 3000.0f, 50.0f, 10000.0f, nullptr, "light orange, then light blue, then blue" },
     { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f, 30.0f, 6000.0f,
       "Explosions", nullptr },
+    { "Boss", "Boss explosions", "The huge explosion when a boss is destroyed. It keeps glowing after the fireball "
+      "is gone (Boss explosion fade)", 1.0f, 0.8f, 0.55f, 20.0f, 8000.0f, 80.0f, 30000.0f, nullptr, nullptr },
     { "Booster", "Boosters", "Every player's engines: brighter while boosting, dimmer while braking", 0.35f, 0.55f,
       1.0f, 1.0f, 250.0f, 20.0f, 3000.0f, "Ships and rings", "each player's engine colour" },
     { "Ring", "Rings", "Gold rings glow yellow, silver rings white, with a little flicker", 1.0f, 0.82f, 0.3f, 1.0f,
@@ -818,6 +820,37 @@ static void PfxResetAll() {
     CVarSetInteger("gPfxScanlineCount", 240);
 }
 
+// "Default look": RionRage's tuned settings (19 Dec 2026). Everything not listed is at its normal default
+static void PfxDefaultLook() {
+    static const char* sOn[] = { "gPostFx", "gPfxAO",      "gPfxShadows", "gPfxLights",
+                                 "gPfxBloom", "gPfxSharpen", "gPfxSmooth",  "gPfxVignette" };
+    static const struct {
+        const char* cvar;
+        float value;
+    } sValues[] = {
+        { "gPfxAORadius", 80.0f },           { "gPfxAOStrength", 1.43f },        { "gPfxShadowLength", 600.0f },
+        { "gPfxShadowStrength", 1.0f },      { "gPfxBloomStrength", 2.0f },      { "gPfxBloomThreshold", 0.45f },
+        { "gPfxBloomFalloff", 0.02f },       { "gPfxSharpenAmount", 0.28f },     { "gPfxSmoothAmount", 0.78f },
+        { "gPfxVignetteStrength", 0.4f },    { "gPfxVignetteSize", 0.53f },      { "gPfxVignetteSoftness", 0.44f },
+        { "gPfxGrainSize", 1.15f },          { "gPfxGrainStrength", 0.046f },    { "gPfxExposure", 0.61f },
+        { "gPfxContrast", 1.38f },           { "gPfxSaturation", 0.91f },        { "gPfxLLaserBright", 5.47f },
+        { "gPfxLLaserSpread", 550.0f },      { "gPfxLEnemyBright", 4.09f },      { "gPfxLEnemySpread", 523.0f },
+        { "gPfxLBombR", 0.35f },             { "gPfxLBombG", 0.78f },            { "gPfxLBombB", 1.0f },
+        { "gPfxLBombBright", 3.49f },        { "gPfxLBombSpread", 1752.0f },     { "gPfxLBlastBright", 16.83f },
+        { "gPfxLBlastSpread", 10000.0f },    { "gPfxLExplosionR", 1.0f },        { "gPfxLExplosionG", 0.74f },
+        { "gPfxLExplosionB", 0.3f },         { "gPfxLExplosionBright", 6.76f },  { "gPfxLExplosionSpread", 2674.0f },
+        { "gPfxLBoosterBright", 6.54f },
+    };
+    PfxResetAll();
+    for (auto c : sOn) {
+        CVarSetInteger(c, 1);
+    }
+    CVarSetInteger("gPfxAOMode", 1); // HBAO
+    for (auto& v : sValues) {
+        CVarSetFloat(v.cvar, v.value);
+    }
+}
+
 static void PfxHeading(const char* text) {
     UIWidgets::PaddedSeparator();
     ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", text);
@@ -842,6 +875,11 @@ void DrawPostFxMenu() {
                            "menus only colour grading, vignette, grain and scanlines apply. DirectX 11 only.",
             });
         const bool master = CVarGetInteger("gPostFx", 0) != 0;
+        if (UIWidgets::Button("Default look", { .tooltip = "RionRage's tuned look: HBAO, sun shadows, dynamic "
+                                                           "lights, bloom, smoothing, sharpening and vignette" })) {
+            PfxDefaultLook();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
         if (UIWidgets::Button("Recommended look", { .tooltip = "Turns everything on except vignette, grain and "
                                                                "scanlines, with gentle settings" })) {
             PfxResetAll();
@@ -974,6 +1012,10 @@ void DrawPostFxMenu() {
             PfxLightCVar(n, sizeof(n), l.key, "Spread");
             PfxSlider("Spread", n, 20.0f, l.maxSpread, l.spread, on,
                       "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
+            if (strcmp(l.key, "Boss") == 0) {
+                PfxSlider("Boss explosion fade", "gPfxLBossFade", 0.0f, 15.0f, 4.0f, on,
+                          "Seconds the boss explosion's light takes to fade out after the fireball is gone", "%.1f s");
+            }
             ImGui::PopID();
         }
 

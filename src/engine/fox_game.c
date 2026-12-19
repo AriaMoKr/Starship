@@ -375,7 +375,8 @@ typedef enum {
     PFX_LIGHT_ENEMY,
     PFX_LIGHT_EXPLOSION,
     PFX_LIGHT_BOOSTER,
-    PFX_LIGHT_RING
+    PFX_LIGHT_RING,
+    PFX_LIGHT_BOSS
 } PfxLightKind;
 #define PFX_MAX_LIGHTS 32
 #define PFX_LIGHT_FLOATS 9 // view-space x, y, z, kind, size (scales reach), fade (scales brightness), r, g, b (r < 0:
@@ -413,6 +414,7 @@ typedef struct {
     f32 size, fade;
     f32 r, g, b;
     f32 life; // fades in when it appears, out after its shot or blast is gone
+    f32 outTime; // seconds to fade out once gone (0: the Fade time setting)
     bool seen;
 } PfxSource;
 
@@ -439,6 +441,7 @@ static void Pfx_Push(PfxSource* cur, s32* n, s32 key, f32 x, f32 y, f32 z, s32 k
     l->g = g;
     l->b = b;
     l->life = 0.0f;
+    l->outTime = 0.0f;
     l->seen = true;
 }
 
@@ -491,7 +494,8 @@ static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32*
     // Gone ones fade out where they were last seen
     for (i = 0; i < *count;) {
         if (!list[i].seen) {
-            list[i].life -= outStep;
+            f32 t = list[i].outTime;
+            list[i].life -= (t > 0.01f) ? 1.0f / (t * 30.0f) : outStep;
             if (list[i].life <= 0.0f) {
                 list[i] = list[--(*count)];
                 continue;
@@ -676,9 +680,20 @@ static void Pfx_MarkScene(void) {
                 case OBJ_EFFECT_380:
                     Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     break;
-                case OBJ_EFFECT_383:
-                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f, 1.0f, -1.0f, 0.0f, 0.0f);
+                case OBJ_EFFECT_383: {
+                    // A boss's big death explosion: its own light, growing with the fireball and following its
+                    // fade, then lingering after it's gone (Boss explosion fade setting)
+                    f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.3f, 1.0f) : 1.0f;
+                    f32 alpha = CLAMP(effect->unk_44 / 200.0f, 0.0f, 1.0f);
+
+                    s32 before = n;
+
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_BOSS, grow, sqrtf(alpha), -1.0f, 0.0f, 0.0f);
+                    if (n > before) {
+                        cur[n - 1].outTime = CVarGetFloat("gPfxLBossFade", 4.0f);
+                    }
                     break;
+                }
                 case OBJ_EFFECT_384:
                 case OBJ_EFFECT_385:
                 case OBJ_EFFECT_386:
