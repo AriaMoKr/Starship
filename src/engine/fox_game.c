@@ -370,6 +370,7 @@ extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, c
 // Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
 typedef enum { PFX_LIGHT_LASER, PFX_LIGHT_BOMB, PFX_LIGHT_BLAST, PFX_LIGHT_ENEMY, PFX_LIGHT_EXPLOSION } PfxLightKind;
 #define PFX_MAX_LIGHTS 32
+#define PFX_LIGHT_FLOATS 6 // view-space x, y, z, kind, size (scales reach), fade (scales brightness)
 
 typedef struct {
     Vec3f eye, right, up, fwd;
@@ -393,7 +394,7 @@ static void Pfx_Normalize(Vec3f* v) {
     }
 }
 
-static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f32 z, s32 kind, f32 size) {
+static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f32 z, s32 kind, f32 size, f32 fade) {
     Vec3f lv;
     f32* o;
 
@@ -405,12 +406,13 @@ static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f3
     if ((lv.z < -300.0f) || (lv.z > gProjectFar)) {
         return count;
     }
-    o = &lights[count * 5];
+    o = &lights[count * PFX_LIGHT_FLOATS];
     o[0] = lv.x;
     o[1] = lv.y;
     o[2] = lv.z;
     o[3] = kind;
     o[4] = size;
+    o[5] = fade;
     return count + 1;
 }
 
@@ -438,7 +440,7 @@ static void Pfx_MarkScene(void) {
     Vec3f sunWorld;
     Vec3f sunView;
     f32 sun[3];
-    f32 lights[PFX_MAX_LIGHTS * 5];
+    f32 lights[PFX_MAX_LIGHTS * PFX_LIGHT_FLOATS];
     s32 count = 0;
     s32 i;
 
@@ -494,18 +496,20 @@ static void Pfx_MarkScene(void) {
                 case PLAYERSHOT_TANK:
                 case PLAYERSHOT_ON_FOOT:
                 case PLAYERSHOT_GFOX_LASER:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.0f);
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.0f, 1.0f);
                     break;
                 case PLAYERSHOT_LOCK_ON:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.6f);
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.6f, 1.0f);
                     break;
                 case PLAYERSHOT_BOMB:
                     if (shot->unk_5C == 0) {
-                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BOMB, 1.0f);
+                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f);
                     } else {
-                        // The blast grows as it goes off
+                        // The blast grows to its full size (reach), then fades out with it (brightness)
+                        f32 full = (shot->unk_48 > 1.0f) ? shot->unk_48 : 30.0f;
                         count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BLAST,
-                                             CLAMP(shot->scale / 10.0f, 0.3f, 2.0f));
+                                             CLAMP(shot->scale / full, 0.25f, 1.0f),
+                                             CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f));
                     }
                     break;
                 default:
@@ -527,15 +531,15 @@ static void Pfx_MarkScene(void) {
                 case OBJ_EFFECT_377:
                 case OBJ_EFFECT_378:
                 case OBJ_EFFECT_380:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_ENEMY, 1.0f);
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f);
                     break;
                 case OBJ_EFFECT_383:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f);
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f, 1.0f);
                     break;
                 case OBJ_EFFECT_384:
                 case OBJ_EFFECT_385:
                 case OBJ_EFFECT_386:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f);
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f);
                     break;
                 default:
                     break;

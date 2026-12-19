@@ -773,13 +773,18 @@ struct PfxLightDef {
     const char* title;
     const char* tooltip;
     float r, g, b, bright, spread;
+    float maxBright, maxSpread; // slider ranges
+    const char* group;          // heading shown before this one (or null)
 };
 static const PfxLightDef sPfxLightDefs[] = {
-    { "Laser", "Lasers", "Your lasers and charge shots", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },
-    { "Bomb", "Bombs (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 2.0f, 350.0f },
-    { "Blast", "Bomb blasts", "A bomb going off", 1.0f, 0.75f, 0.45f, 6.0f, 1500.0f },
-    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
-    { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },
+    { "Laser", "Lasers", "Your lasers and charge shots", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f,
+      "Shots" },
+    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr },
+    { "Bomb", "Bomb (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f, 50.0f, 10000.0f, "Bombs" },
+    { "Blast", "Bomb blast", "A bomb going off: grows with the blast, then fades with it", 1.0f, 0.75f, 0.45f,
+      10.0f, 3000.0f, 50.0f, 10000.0f, nullptr },
+    { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f, 30.0f, 6000.0f,
+      "Explosions" },
 };
 static void PfxLightCVar(char* out, size_t size, const char* key, const char* what) {
     snprintf(out, size, "gPfxL%s%s", key, what);
@@ -925,6 +930,10 @@ void DrawPostFxMenu() {
             const char* rgb[] = { "R", "G", "B" };
             const float def[] = { l.r, l.g, l.b };
             ImGui::PushID(l.key);
+            if (l.group != nullptr) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.4f, on ? 1.0f : 0.5f), "-- %s --", l.group);
+            }
             ImGui::BeginDisabled(!on);
             ImGui::Text("%s", l.title);
             if (ImGui::IsItemHovered()) {
@@ -943,9 +952,9 @@ void DrawPostFxMenu() {
             }
             ImGui::EndDisabled();
             PfxLightCVar(n, sizeof(n), l.key, "Bright");
-            PfxSlider("Brightness", n, 0.0f, 20.0f, l.bright, on, "How strong the light is");
+            PfxSlider("Brightness", n, 0.0f, l.maxBright, l.bright, on, "How strong the light is");
             PfxLightCVar(n, sizeof(n), l.key, "Spread");
-            PfxSlider("Spread", n, 20.0f, 4000.0f, l.spread, on,
+            PfxSlider("Spread", n, 20.0f, l.maxSpread, l.spread, on,
                       "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
             ImGui::PopID();
         }

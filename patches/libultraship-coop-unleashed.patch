@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..89ba2294 100644
+index 806a858e..a9349226 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -604,7 +604,7 @@ index 806a858e..89ba2294 100644
 +    float sun[3] = { 0.0f, 1.0f, 0.0f };
 +    bool sunOn = false;
 +    int count = 0;
-+    float lights[kPfxMaxLights][5] = {}; // view-space position, kind, size
++    float lights[kPfxMaxLights][6] = {}; // view-space position, kind, size (reach), fade (brightness)
 +};
 +PfxView sPfxViews[4];
 +
@@ -614,8 +614,8 @@ index 806a858e..89ba2294 100644
 +    float r, g, b, bright, spread;
 +};
 +const PfxLightKind kPfxLightKinds[] = {
-+    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },     { "Bomb", 1.0f, 0.45f, 0.35f, 2.0f, 350.0f },
-+    { "Blast", 1.0f, 0.75f, 0.45f, 6.0f, 1500.0f },    { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
++    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },     { "Bomb", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f },
++    { "Blast", 1.0f, 0.75f, 0.45f, 10.0f, 3000.0f },    { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
 +    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },
 +};
 +
@@ -1005,7 +1005,7 @@ index 806a858e..89ba2294 100644
 +    }
 +    v.count = std::clamp(count, 0, kPfxMaxLights);
 +    if (lights != nullptr) {
-+        memcpy(v.lights, lights, sizeof(float) * 5 * v.count);
++        memcpy(v.lights, lights, sizeof(float) * 6 * v.count);
 +    }
 +}
 +
@@ -1309,7 +1309,7 @@ index 806a858e..89ba2294 100644
 +                    snprintf(name, sizeof(name), "gPfxL%s%s", lk.name, what);
 +                    return CVarGetFloat(name, def);
 +                };
-+                const float bright = get("Bright", lk.bright);
++                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 1.0f);
 +                const float reach = get("Spread", lk.spread) * std::max(0.1f, l[4]);
 +                if (bright <= 0.0f || reach <= 1.0f) {
 +                    continue;
