@@ -691,6 +691,20 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         return;
     }
 
+    // Players 2-4 get the standard gamepad buttons if their slot has never been set up (only Player 1's slot gets
+    // defaults otherwise, so Players 3 and 4 had no controls at all). The keyboard stays with Player 1.
+    static bool sDefaultsChecked = false;
+    if (!sDefaultsChecked) {
+        sDefaultsChecked = true;
+        for (uint8_t port = 1; port < 4; port++) {
+            auto controller = deck->GetControllerByPort(port);
+            if (controller != nullptr && !controller->HasConfig()) {
+                controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
+                SPDLOG_INFO("Co-op: gave Player {} the default gamepad buttons", port + 1);
+            }
+        }
+    }
+
     // During a co-op level the number of players is the one the level started with (the setting only applies from
     // the next level, so changing it mid-mission must not take controllers away from players still in the level)
     int players = 1;

@@ -41,6 +41,9 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Players 3 and 4 had no controls.** Only Player 1's controller slot got buttons automatically, so controllers 3
+  and 4 were assigned but did nothing. Players 2 to 4 now get the standard gamepad layout when their slot has never
+  been set up (custom layouts are kept).
 - **Extra player windows froze after being resized.** A Players 2/3/4 window kept showing its last picture once you
   dragged its edge or maximized it. It now keeps drawing at any size.
 - **Radio portrait:** the red flash when a pilot is hit now lines up with the portrait in every layout.
