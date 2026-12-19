@@ -1835,6 +1835,8 @@ void Display_CsLevelCompleteHandleCamera(Player* player) {
     }
 }
 
+extern void Pfx_MarkSceneEarly(void);
+
 void Display_Update(void) {
     s32 i;
     Vec3f tempVec;
@@ -2078,6 +2080,12 @@ void Display_Update(void) {
 
     BonusText_DrawAll();
     Matrix_Pop(&gGfxMatrix);
+
+    // @port: post effects stop here, so the lens flare is part of the scene but the reticles, lock-on and wingman
+    // markers stay crisp and true to colour
+    Background_DrawLensFlare();
+    Pfx_MarkSceneEarly();
+
     Display_ActorMarks();
     Display_LockOnIndicator();
 
@@ -2101,8 +2109,6 @@ void Display_Update(void) {
     if ((gLevelMode == LEVELMODE_TURRET) && (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
         Turret_Draw(gPlayer);
     }
-
-    Background_DrawLensFlare();
 
     if (gVersusMode && ((camPlayer->state == PLAYERSTATE_ACTIVE) || (camPlayer->state == PLAYERSTATE_U_TURN))) {
         HUD_Draw();

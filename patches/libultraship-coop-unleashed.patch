@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..09888929 100644
+index 806a858e..85f490c6 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..09888929 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1240 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1241 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -618,7 +618,8 @@ index 806a858e..09888929 100644
 +const PfxLightKind kPfxLightKinds[] = {
 +    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },     { "Bomb", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f },
 +    { "Blast", 1.0f, 0.75f, 0.45f, 10.0f, 3000.0f },    { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
-+    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },
++    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },    { "Booster", 0.35f, 0.55f, 1.0f, 1.0f, 250.0f },
++    { "Ring", 1.0f, 0.82f, 0.3f, 1.0f, 300.0f },
 +};
 +
 +struct PfxShared {
@@ -1326,7 +1327,7 @@ index 806a858e..09888929 100644
 +                    snprintf(name, sizeof(name), "gPfxL%s%s", lk.name, what);
 +                    return CVarGetFloat(name, def);
 +                };
-+                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 1.0f);
++                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 2.5f); // boosters go past 1
 +                const float reach = get("Spread", lk.spread) * std::max(0.1f, l[4]);
 +                if (bright <= 0.0f || reach <= 1.0f) {
 +                    continue;

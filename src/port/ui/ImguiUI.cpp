@@ -776,16 +776,24 @@ struct PfxLightDef {
     float r, g, b, bright, spread;
     float maxBright, maxSpread; // slider ranges
     const char* group;          // heading shown before this one (or null)
+    const char* ownColour;      // the game picks the colour (described here); null: a colour picker
 };
 static const PfxLightDef sPfxLightDefs[] = {
     { "Laser", "Player lasers", "Every player's lasers and charge shots. Each lights things in that player's shot "
-      "colour (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots" },
-    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr },
-    { "Bomb", "Bomb (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f, 50.0f, 10000.0f, "Bombs" },
+      "colour (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
+      "each player's shot colour" },
+    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr,
+      nullptr },
+    { "Bomb", "Bomb (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f, 50.0f, 10000.0f, "Bombs",
+      nullptr },
     { "Blast", "Bomb blast", "A bomb going off: grows with the blast, then fades with it", 1.0f, 0.75f, 0.45f,
-      10.0f, 3000.0f, 50.0f, 10000.0f, nullptr },
+      10.0f, 3000.0f, 50.0f, 10000.0f, nullptr, "light orange, then light blue, then blue" },
     { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f, 30.0f, 6000.0f,
-      "Explosions" },
+      "Explosions", nullptr },
+    { "Booster", "Boosters", "Every player's engines: brighter while boosting, dimmer while braking", 0.35f, 0.55f,
+      1.0f, 1.0f, 250.0f, 20.0f, 3000.0f, "Ships and rings", "each player's engine colour" },
+    { "Ring", "Rings", "Gold rings glow yellow, silver rings white, with a little flicker", 1.0f, 0.82f, 0.3f, 1.0f,
+      300.0f, 20.0f, 3000.0f, nullptr, "yellow for gold, white for silver" },
 };
 static void PfxLightCVar(char* out, size_t size, const char* key, const char* what) {
     snprintf(out, size, "gPfxL%s%s", key, what);
@@ -946,9 +954,8 @@ void DrawPostFxMenu() {
                 PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
                 col[i] = CVarGetFloat(n, def[i]);
             }
-            const bool perPlayer = (strcmp(l.key, "Laser") == 0); // colour comes from each player's shots
-            if (perPlayer) {
-                ImGui::TextDisabled("Colour: each player's shot colour");
+            if (l.ownColour != nullptr) {
+                ImGui::TextDisabled("Colour: %s", l.ownColour);
             } else if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
                 for (int i = 0; i < 3; i++) {
                     PfxLightCVar(n, sizeof(n), l.key, rgb[i]);

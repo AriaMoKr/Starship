@@ -368,7 +368,15 @@ extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, c
                                 const float* lights);
 
 // Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
-typedef enum { PFX_LIGHT_LASER, PFX_LIGHT_BOMB, PFX_LIGHT_BLAST, PFX_LIGHT_ENEMY, PFX_LIGHT_EXPLOSION } PfxLightKind;
+typedef enum {
+    PFX_LIGHT_LASER,
+    PFX_LIGHT_BOMB,
+    PFX_LIGHT_BLAST,
+    PFX_LIGHT_ENEMY,
+    PFX_LIGHT_EXPLOSION,
+    PFX_LIGHT_BOOSTER,
+    PFX_LIGHT_RING
+} PfxLightKind;
 #define PFX_MAX_LIGHTS 32
 #define PFX_LIGHT_FLOATS 9 // view-space x, y, z, kind, size (scales reach), fade (scales brightness), r, g, b (r < 0:
                            // the kind's colour from the menu)
@@ -515,6 +523,19 @@ static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32*
     return out;
 }
 
+// Set when the 3D scene of the view being drawn already had its post effects (see Pfx_MarkSceneEarly)
+static bool sPfxViewDone;
+static void Pfx_MarkScene(void);
+
+// Called from Display_Update once the world is drawn but before the reticles, lock-on markers and bonus text, so
+// post effects (bloom, grading, AO...) don't touch those
+void Pfx_MarkSceneEarly(void) {
+    if (!sPfxViewDone && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING))) {
+        Pfx_MarkScene();
+        sPfxViewDone = true;
+    }
+}
+
 // Shots and blasts glow: while they're drawn they don't write depth, so AO and sun shadows neither shade them nor
 // let them cast shadows. They still hide behind things
 void Pfx_GlowBegin(void) {
@@ -614,10 +635,24 @@ static void Pfx_MarkScene(void) {
                     if (shot->unk_5C == 0) {
                         Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     } else {
-                        // The blast grows to its full size (reach), then fades out with it (brightness)
+                        // The blast grows to its full size (reach), then fades out with it (brightness). Its colour
+                        // goes from light orange as it bursts, to light blue at full size, to the bomb's blue as it
+                        // fades
                         f32 full = (shot->unk_48 > 1.0f) ? shot->unk_48 : 30.0f;
-                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BLAST, CLAMP(shot->scale / full, 0.25f, 1.0f),
-                                 CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f), -1.0f, 0.0f, 0.0f);
+                        f32 grow = CLAMP(shot->scale / full, 0.0f, 1.0f);
+                        f32 fade = CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f);
+                        f32 cr, cg, cb;
+
+                        if (fade >= 1.0f) {
+                            cr = 1.0f + (0.6f - 1.0f) * grow; // light orange -> light blue
+                            cg = 0.7f + (0.85f - 0.7f) * grow;
+                            cb = 0.4f + (1.0f - 0.4f) * grow;
+                        } else {
+                            cr = 0.6f + (0.2f - 0.6f) * (1.0f - fade); // light blue -> blue
+                            cg = 0.85f + (0.4f - 0.85f) * (1.0f - fade);
+                            cb = 1.0f;
+                        }
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BLAST, MAX(grow, 0.25f), fade, cr, cg, cb);
                     }
                     break;
                 default:
@@ -652,6 +687,58 @@ static void Pfx_MarkScene(void) {
                 default:
                     break;
             }
+        }
+        // Each player's boosters: brighter and wider while boosting, dimmer while braking. Same colour as the
+        // exhaust (in single player: red on planets, blue in space)
+        for (i = 0; i < ((gCoopMode && !gVersusMode) ? gCamCount : 1); i++) {
+            static const f32 sBoost[4][3] = {
+                { 0.35f, 0.55f, 1.0f }, { 1.0f, 0.35f, 0.25f }, { 0.35f, 1.0f, 0.4f }, { 1.0f, 0.7f, 0.2f }
+            };
+            Player* p = &gPlayer[i];
+            f32 glow = p->unk_194; // engine glow size: 1 cruising, up to 5 boosting, 0.3 braking
+            f32 speed;
+            f32 x = p->pos.x;
+            f32 y = p->pos.y;
+            f32 z = p->trueZpos + p->zPath;
+            const f32* c;
+
+            if (gCoopHidden[i] || ((p->form != FORM_ARWING) && (p->form != FORM_LANDMASTER)) || (glow <= 0.05f) ||
+                ((p->state != PLAYERSTATE_ACTIVE) && (p->state != PLAYERSTATE_U_TURN) &&
+                 (p->state != PLAYERSTATE_LEVEL_INTRO) && (p->state != PLAYERSTATE_LEVEL_COMPLETE))) {
+                continue;
+            }
+            // A little behind the ship, where the engines are
+            speed = sqrtf(SQ(p->vel.x) + SQ(p->vel.y) + SQ(p->vel.z));
+            if (speed > 1.0f) {
+                x -= p->vel.x / speed * 50.0f;
+                y -= p->vel.y / speed * 50.0f;
+                z -= p->vel.z / speed * 50.0f;
+            }
+            if (gCoopMode) {
+                c = sBoost[i];
+            } else {
+                c = (gLevelType == LEVELTYPE_SPACE) ? sBoost[0] : sBoost[1];
+            }
+            Pfx_Push(cur, &n, 3000 + i, x, y, z, PFX_LIGHT_BOOSTER, CLAMP(0.6f + glow * 0.2f, 0.5f, 1.6f),
+                     CLAMP(glow * 0.5f, 0.15f, 2.5f), c[0], c[1], c[2]);
+        }
+        // Gold rings glow yellow, silver rings white, with a little dance in brightness and size
+        for (i = 0; i < ARRAY_COUNT(gItems); i++) {
+            Item* item = &gItems[i];
+            f32 t;
+            bool gold;
+
+            if ((item->obj.status != OBJ_ACTIVE) ||
+                ((item->obj.id != OBJ_ITEM_GOLD_RING) && (item->obj.id != OBJ_ITEM_SILVER_RING) &&
+                 (item->obj.id != OBJ_ITEM_SILVER_STAR))) {
+                continue;
+            }
+            gold = (item->obj.id == OBJ_ITEM_GOLD_RING);
+            t = gGameFrameCount * 0.25f + i * 1.7f;
+            Pfx_Push(cur, &n, 4000 + i, item->obj.pos.x, item->obj.pos.y, item->obj.pos.z + gPathProgress,
+                     PFX_LIGHT_RING, 1.0f + 0.15f * sinf(t * 0.6f),
+                     0.7f + 0.2f * sinf(t) + 0.1f * sinf(t * 2.3f), gold ? 1.0f : 0.9f, gold ? 0.82f : 0.95f,
+                     gold ? 0.3f : 1.0f);
         }
         count = Pfx_UpdateFades(sPfxSlot, cur, n, &cam, lights);
     } else {
@@ -688,8 +775,11 @@ static void Coop_DrawView(s32 view) {
     gPlayerNum = camPlayer;
     Display_Update();
 
-    // Post effects on this player's scene, before their HUD is drawn
-    Pfx_MarkScene();
+    // Post effects on this player's scene, before their HUD is drawn (unless done already, before the reticles)
+    if (!sPfxViewDone) {
+        Pfx_MarkScene();
+    }
+    sPfxViewDone = false;
 
     Graphics_FillRectangle(&gMasterDisp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, gPlayerGlareReds[camPlayer],
                            gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer], gPlayerGlareAlphas[camPlayer]);
@@ -1373,9 +1463,11 @@ void Game_Update(void) {
         }
 
         // Post effects on the finished 3D scene, before the HUD (split screen does this inside each view)
-        if (!coopSplit && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING)) && (gDrawMode != DRAW_NONE)) {
+        if (!coopSplit && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING)) && (gDrawMode != DRAW_NONE) &&
+            !sPfxViewDone) {
             Pfx_MarkScene();
         }
+        sPfxViewDone = false;
 
         partialFill = false;
 
