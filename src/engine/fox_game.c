@@ -362,12 +362,177 @@ static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
 static bool sCoopViewOwnWindow = false;
 // A 3D scene got its post effects this frame (otherwise the screen gets the menu-screen ones)
 static bool sPfxSceneMarked = false;
-extern void gfx_postfx_set_camera(float nearZ, float farZ, float fovY);
+// Which player's view is being drawn (0 without split screen)
+static s32 sPfxSlot = 0;
+extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
+                                const float* lights);
 
-// Post effects on the 3D scene drawn so far, before the HUD
+// Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
+typedef enum { PFX_LIGHT_LASER, PFX_LIGHT_BOMB, PFX_LIGHT_BLAST, PFX_LIGHT_ENEMY, PFX_LIGHT_EXPLOSION } PfxLightKind;
+#define PFX_MAX_LIGHTS 32
+
+typedef struct {
+    Vec3f eye, right, up, fwd;
+} PfxCamera;
+
+static Vec3f Pfx_ToView(PfxCamera* cam, f32 x, f32 y, f32 z) {
+    Vec3f v = { x - cam->eye.x, y - cam->eye.y, z - cam->eye.z };
+    Vec3f out;
+    out.x = v.x * cam->right.x + v.y * cam->right.y + v.z * cam->right.z;
+    out.y = v.x * cam->up.x + v.y * cam->up.y + v.z * cam->up.z;
+    out.z = v.x * cam->fwd.x + v.y * cam->fwd.y + v.z * cam->fwd.z;
+    return out;
+}
+
+static void Pfx_Normalize(Vec3f* v) {
+    f32 len = sqrtf(SQ(v->x) + SQ(v->y) + SQ(v->z));
+    if (len > 0.0001f) {
+        v->x /= len;
+        v->y /= len;
+        v->z /= len;
+    }
+}
+
+static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f32 z, s32 kind, f32 size) {
+    Vec3f lv;
+    f32* o;
+
+    if (count >= PFX_MAX_LIGHTS) {
+        return count;
+    }
+    lv = Pfx_ToView(cam, x, y, z);
+    // Lights a little behind the camera still light what's in front
+    if ((lv.z < -300.0f) || (lv.z > gProjectFar)) {
+        return count;
+    }
+    o = &lights[count * 5];
+    o[0] = lv.x;
+    o[1] = lv.y;
+    o[2] = lv.z;
+    o[3] = kind;
+    o[4] = size;
+    return count + 1;
+}
+
+// Post effects on the 3D scene drawn so far, before the HUD. Tells the renderer this view's camera, the sun's
+// direction and where the lasers, bombs and explosions are
 static void Pfx_MarkScene(void) {
-    gfx_postfx_set_camera(gProjectNear, gProjectFar, gFovY);
+    Player* camPlayer = &gPlayer[gPlayerNum];
+    PfxCamera cam;
+    Vec3f src;
+    Vec3f up;
+    Vec3f sunWorld;
+    Vec3f sunView;
+    f32 sun[3];
+    f32 lights[PFX_MAX_LIGHTS * 5];
+    s32 count = 0;
+    s32 i;
+
+    // The camera, as the scene was drawn (see Play_Draw)
+    cam.eye = gPlayCamEye;
+    cam.fwd.x = gPlayCamAt.x - gPlayCamEye.x;
+    cam.fwd.y = gPlayCamAt.y - gPlayCamEye.y;
+    cam.fwd.z = gPlayCamAt.z - gPlayCamEye.z;
+    Pfx_Normalize(&cam.fwd);
+    Matrix_Push(&gCalcMatrix);
+    Matrix_RotateY(gCalcMatrix, -camPlayer->camYaw, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, camPlayer->camPitch, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, -camPlayer->camRoll * M_DTOR, MTXF_APPLY);
+    src.x = 0.0f;
+    src.y = 100.0f;
+    src.z = 0.0f;
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &up);
+    // The sun (the scene's main light), pointing towards it
+    Matrix_RotateX(gCalcMatrix, M_DTOR * gLight1xRot, MTXF_NEW);
+    Matrix_RotateY(gCalcMatrix, M_DTOR * gLight1yRot, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, M_DTOR * gLight1zRot, MTXF_APPLY);
+    src.x = 0.0f;
+    src.y = 0.0f;
+    src.z = 100.0f;
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &sunWorld);
+    Matrix_Pop(&gCalcMatrix);
+    cam.right.x = cam.fwd.y * up.z - cam.fwd.z * up.y;
+    cam.right.y = cam.fwd.z * up.x - cam.fwd.x * up.z;
+    cam.right.z = cam.fwd.x * up.y - cam.fwd.y * up.x;
+    Pfx_Normalize(&cam.right);
+    cam.up.x = cam.right.y * cam.fwd.z - cam.right.z * cam.fwd.y;
+    cam.up.y = cam.right.z * cam.fwd.x - cam.right.x * cam.fwd.z;
+    cam.up.z = cam.right.x * cam.fwd.y - cam.right.y * cam.fwd.x;
+    sunView = Pfx_ToView(&cam, cam.eye.x + sunWorld.x, cam.eye.y + sunWorld.y, cam.eye.z + sunWorld.z);
+    Pfx_Normalize(&sunView);
+    sun[0] = sunView.x;
+    sun[1] = sunView.y;
+    sun[2] = sunView.z;
+
+    if (CVarGetInteger("gPfxLights", 0)) {
+        for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+            PlayerShot* shot = &gPlayerShots[i];
+            f32 x = shot->obj.pos.x;
+            f32 y = shot->obj.pos.y;
+            f32 z = shot->obj.pos.z + gPathProgress;
+
+            if (shot->obj.status == 0) {
+                continue;
+            }
+            switch (shot->obj.id) {
+                case PLAYERSHOT_SINGLE_LASER:
+                case PLAYERSHOT_TWIN_LASER:
+                case PLAYERSHOT_TANK:
+                case PLAYERSHOT_ON_FOOT:
+                case PLAYERSHOT_GFOX_LASER:
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.0f);
+                    break;
+                case PLAYERSHOT_LOCK_ON:
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.6f);
+                    break;
+                case PLAYERSHOT_BOMB:
+                    if (shot->unk_5C == 0) {
+                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BOMB, 1.0f);
+                    } else {
+                        // The blast grows as it goes off
+                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BLAST,
+                                             CLAMP(shot->scale / 10.0f, 0.3f, 2.0f));
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        for (i = 0; i < ARRAY_COUNT(gEffects); i++) {
+            Effect* effect = &gEffects[i];
+            f32 x = effect->obj.pos.x;
+            f32 y = effect->obj.pos.y;
+            f32 z = effect->obj.pos.z + gPathProgress;
+
+            if (effect->obj.status == 0) {
+                continue;
+            }
+            switch (effect->obj.id) {
+                case OBJ_EFFECT_ENEMY_LASER_1:
+                case OBJ_EFFECT_376:
+                case OBJ_EFFECT_377:
+                case OBJ_EFFECT_378:
+                case OBJ_EFFECT_380:
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_ENEMY, 1.0f);
+                    break;
+                case OBJ_EFFECT_383:
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f);
+                    break;
+                case OBJ_EFFECT_384:
+                case OBJ_EFFECT_385:
+                case OBJ_EFFECT_386:
+                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY, (gLevelType == LEVELTYPE_PLANET) ? sun : NULL,
+                        count, lights);
     gsSPPostFx(gMasterDisp++, 1);
+    (gMasterDisp - 1)->words.w1 = sPfxSlot;
     sPfxSceneMarked = true;
 }
 
@@ -729,8 +894,10 @@ static void Coop_DrawSplitScreen(void) {
         FrameInterpolation_RecordOpenChild("CoopView", view);
         gCoopKeepRadarMarks = (view < count - 1); // the other players' radars need the same marks
         sCoopViewOwnWindow = (plan[view].window != 0);
+        sPfxSlot = view & 3;
         Coop_DrawView(view);
         sCoopViewOwnWindow = false;
+        sPfxSlot = 0;
         // Back to where this view started, whatever the game's drawing opened or closed inside it
         FrameInterpolation_SetPathDepth(depth);
     }

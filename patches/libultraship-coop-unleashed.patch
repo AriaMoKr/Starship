@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..52bc2067 100644
+index 806a858e..c3d88b35 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..52bc2067 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1016 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1203 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -568,8 +568,9 @@ index 806a858e..52bc2067 100644
 +    PfxTarget smooth; // after smoothing (FXAA)
 +    PfxTarget mip[kPfxMaxMips];
 +    PfxTarget tmp[kPfxMaxMips];
-+    PfxTarget ao;    // ambient occlusion
++    PfxTarget ao;    // ambient occlusion (r) and contact shadows (g)
 +    PfxTarget aoTmp; // blur
++    PfxTarget light; // light from lasers and bombs
 +    int mips = 0;
 +};
 +
@@ -588,19 +589,42 @@ index 806a858e..52bc2067 100644
 +    float flags[4];  // bloom on, grading on, blur direction x, y
 +    float ao[4];     // radius, strength, near, far
 +    float ao2[4];    // width, height, tan(fov/2), on
++    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
++    float sun[4];    // sun direction, number of lights
 +};
 +
-+// The game's current camera projection (for ambient occlusion)
-+float sPfxNear = 10.0f;
-+float sPfxFar = 12800.0f;
-+float sPfxFovY = 45.0f;
++// What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
++// each view keeps its own
++constexpr int kPfxMaxLights = 32;
++struct PfxView {
++    float nearZ = 10.0f;
++    float farZ = 12800.0f;
++    float fovY = 45.0f;
++    float sun[3] = { 0.0f, 1.0f, 0.0f };
++    bool sunOn = false;
++    int count = 0;
++    float lights[kPfxMaxLights][5] = {}; // view-space position, kind, size
++};
++PfxView sPfxViews[4];
++
++// The kinds of light and their default colour, brightness and reach (game units)
++struct PfxLightKind {
++    const char* name;
++    float r, g, b, bright, spread;
++};
++const PfxLightKind kPfxLightKinds[] = {
++    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },     { "Bomb", 1.0f, 0.45f, 0.35f, 2.0f, 350.0f },
++    { "Blast", 1.0f, 0.75f, 0.45f, 6.0f, 1500.0f },    { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
++    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },
++};
 +
 +struct PfxShared {
 +    bool ready = false;
 +    bool failed = false;
 +    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
 +    Microsoft::WRL::ComPtr<ID3D11PixelShader> bright, down, blur, fxaa, composite, scan;
-+    Microsoft::WRL::ComPtr<ID3D11PixelShader> aoPs[2], aoBlur[2]; // [1]: multisampled depth
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> aoPs[2], aoBlur[2], lightPs[2]; // [1]: multisampled depth
++    Microsoft::WRL::ComPtr<ID3D11Buffer> lightCb;
 +    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
 +    Microsoft::WRL::ComPtr<ID3D11Buffer> cb;
 +    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
@@ -622,11 +646,17 @@ index 806a858e..52bc2067 100644
 +Texture2D m4 : register(t5);
 +Texture2D m5 : register(t6);
 +Texture2D aoTex : register(t7);
++Texture2D lightTex : register(t8);
 +#endif
 +SamplerState sLin : register(s0);
 +cbuffer P : register(b0) {
 +    float4 uTexel; float4 uBloom; float4 uBloomW0; float4 uBloomW1; float4 uGrade; float4 uGrade2;
 +    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags; float4 uAo; float4 uAo2;
++    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
++    float4 uSun; // sun direction (towards it, view space), number of lights
++};
++cbuffer LB : register(b1) {
++    float4 uLight[64]; // per light: position (view space), reach; colour
 +};
 +#if AO_PASS
 +#ifndef MSAA
@@ -739,11 +769,16 @@ index 806a858e..52bc2067 100644
 +    }
 +    float3 lin = toLin(c);
 +    if (uAo2.w > 0.0) {
-+        float occl = pow(saturate(aoTex.Sample(sLin, i.uv).r), uAo.y);
++        float2 a = aoTex.Sample(sLin, i.uv).rg;
++        float occl = pow(saturate(a.r), uAo.y) * lerp(1.0, saturate(a.g), uAo3.w);
 +        if (uAo2.w > 1.5) {
-+            return float4(occl.xxx, 1.0); // "Show AO only"
++            return float4(toGam(occl.xxx), 1.0); // "Show shading only"
 +        }
 +        lin *= occl;
++    }
++    if (uSun.w > 0.0) {
++        float3 l = lightTex.Sample(sLin, i.uv).rgb;
++        lin += lin * l * 1.5 + l * 0.06;
 +    }
 +    if (uFlags.x > 0.0) {
 +        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
@@ -778,15 +813,8 @@ index 806a858e..52bc2067 100644
 +}
 +#endif
 +#if AO_PASS
-+// Ambient occlusion: how much nearby geometry hides each point (1 = open, 0 = fully hidden)
-+float4 ps_ao(VO i) : SV_Target {
-+    int2 p = int2(i.pos.xy);
-+    float d = loadDepth(p);
-+    if (d >= 0.99999) {
-+        return float4(1.0, 1.0, 1.0, 1.0);
-+    }
-+    float3 P = viewPos(p);
-+    // Surface direction from the neighbours on the flatter side
++// Surface direction from the neighbours on the flatter side
++float3 viewNormal(int2 p, float3 P) {
 +    float3 px1 = viewPos(p + int2(1, 0)) - P;
 +    float3 px0 = P - viewPos(p - int2(1, 0));
 +    float3 py1 = viewPos(p + int2(0, 1)) - P;
@@ -794,44 +822,131 @@ index 806a858e..52bc2067 100644
 +    float3 dx = (abs(px1.z) < abs(px0.z)) ? px1 : px0;
 +    float3 dy = (abs(py1.z) < abs(py0.z)) ? py1 : py0;
 +    float3 N = normalize(cross(dy, dx));
-+    if (N.z > 0.0) {
-+        N = -N;
++    return (N.z > 0.0) ? -N : N;
++}
++// Ambient occlusion (r: 1 = open, 0 = fully hidden) and sun contact shadows (g: 1 = lit, 0 = shadowed)
++float4 ps_ao(VO i) : SV_Target {
++    int2 p = int2(i.pos.xy);
++    float d = loadDepth(p);
++    if (d >= 0.99999) {
++        return float4(1.0, 1.0, 1.0, 1.0);
 +    }
++    float3 P = viewPos(p);
++    float3 N = viewNormal(p, P);
 +    float R = uAo.x;
-+    float rPix = clamp(R / (P.z * uAo2.z) * (uAo2.y * 0.5), 2.0, uAo2.y * 0.12);
-+    float rot = hash(float2(p)) * 6.2831853;
-+    float occ = 0.0;
-+    const int COUNT = 12;
-+    [unroll] for (int k = 0; k < COUNT; k++) {
-+        float a = k * 2.3999632 + rot;
-+        float r = rPix * sqrt((k + 0.5) / COUNT);
-+        int2 q = p + int2(cos(a) * r, sin(a) * r);
-+        float3 v = viewPos(q) - P;
-+        float len = length(v) + 0.0001;
-+        float fall = saturate(1.0 - len / (R * 1.5));
-+        occ += saturate(dot(v / len, N) - 0.15) * fall;
++    float rPix = clamp(R / (P.z * uAo2.z) * (uAo2.y * 0.5), 3.0, uAo2.y * 0.12);
++    float jit = hash(float2(p));
++    float rot = jit * 6.2831853;
++    float ao = 1.0;
++    if (uAo3.x > 1.5) {
++        // HBAO: walk outwards in several directions and find how high the surroundings rise above the surface
++        const int DIRS = 6;
++        const int STEPS = 6;
++        float occ = 0.0;
++        [unroll] for (int k = 0; k < DIRS; k++) {
++            float a = (k + jit) * (6.2831853 / DIRS);
++            float2 dir = float2(cos(a), sin(a));
++            float top = 0.1; // ignore tiny bumps
++            float dirOcc = 0.0;
++            [unroll] for (int s = 0; s < STEPS; s++) {
++                float t = max(1.0, rPix * (s + frac(jit * 7.0 + s * 0.37)) / STEPS);
++                float3 v = viewPos(p + int2(dir * t)) - P;
++                float len = length(v) + 0.0001;
++                float h = dot(v, N) / len;
++                if (h > top) {
++                    dirOcc += (h - top) * saturate(1.0 - (len * len) / (R * R));
++                    top = h;
++                }
++            }
++            occ += dirOcc;
++        }
++        ao = 1.0 - occ / DIRS * 1.4;
++    } else if (uAo3.x > 0.5) {
++        // SSAO: count nearby points in front of the surface
++        const int COUNT = 12;
++        float occ = 0.0;
++        [unroll] for (int k = 0; k < COUNT; k++) {
++            float a = k * 2.3999632 + rot;
++            float r = rPix * sqrt((k + 0.5) / COUNT);
++            float3 v = viewPos(p + int2(cos(a) * r, sin(a) * r)) - P;
++            float len = length(v) + 0.0001;
++            float fall = saturate(1.0 - len / (R * 1.5));
++            occ += saturate(dot(v / len, N) - 0.15) * fall;
++        }
++        ao = 1.0 - occ / COUNT * 1.6;
 +    }
-+    float ao = 1.0 - occ / COUNT * 1.6;
-+    // Fade out with distance (fog hides it there anyway)
-+    ao = lerp(saturate(ao), 1.0, saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)));
-+    return float4(ao, ao, ao, 1.0);
++    float far = saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)); // fog hides it far away
++    ao = lerp(saturate(ao), 1.0, far);
++
++    float lit = 1.0;
++    float3 L = uSun.xyz;
++    if (uAo3.y > 0.5 && dot(N, L) > 0.02) {
++        // Contact shadows: step from the surface towards the sun; anything in the way shades it
++        const int SS = 16;
++        float len = uAo3.z;
++        float aspect = uAo2.x / uAo2.y;
++        float3 start = P + N * (P.z * 0.002 + 1.0);
++        [loop] for (int s = 1; s <= SS; s++) {
++            float3 S = start + L * (len * (s - 1.0 + jit) / SS);
++            if (S.z <= uAo.z) {
++                break;
++            }
++            float2 ndc = float2(S.x / (S.z * uAo2.z * aspect), S.y / (S.z * uAo2.z));
++            if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) {
++                break;
++            }
++            int2 q = int2((ndc.x * 0.5 + 0.5) * uAo2.x, (0.5 - ndc.y * 0.5) * uAo2.y);
++            float gap = S.z - linZ(loadDepth(q));
++            if (gap > S.z * 0.004 + 1.0 && gap < len * 0.6 + 40.0) {
++                lit = (float)(s - 1) / SS * 0.5; // softer towards the end of the ray
++                break;
++            }
++        }
++        lit = lerp(lit, 1.0, far);
++    }
++    return float4(ao, lit, 1.0, 1.0);
++}
++// Light from lasers, bombs and explosions (added to the picture)
++float4 ps_lights(VO i) : SV_Target {
++    int2 p = int2(i.pos.xy);
++    float d = loadDepth(p);
++    if (d >= 0.99999) {
++        return float4(0.0, 0.0, 0.0, 1.0);
++    }
++    float3 P = viewPos(p);
++    float3 N = viewNormal(p, P);
++    float3 sum = 0.0;
++    int n = (int)uSun.w;
++    [loop] for (int k = 0; k < 32; k++) {
++        if (k >= n) {
++            break;
++        }
++        float4 a = uLight[k * 2];
++        float3 v = a.xyz - P;
++        float dist = length(v) + 0.0001;
++        float att = saturate(1.0 - dist / a.w);
++        att *= att;
++        float ndl = saturate(dot(N, v / dist)) * 0.8 + 0.2;
++        sum += uLight[k * 2 + 1].rgb * att * ndl;
++    }
++    return float4(sum, 1.0);
 +}
 +// Blur that doesn't spread across depth edges
 +float4 ps_aoblur(VO i) : SV_Target {
 +    int2 p = int2(i.pos.xy);
 +    int2 dir = int2(uFlags.zw);
 +    float z0 = linZ(loadDepth(p));
-+    float sum = 0.0;
++    float2 sum = 0.0;
 +    float wsum = 0.0;
 +    [unroll] for (int k = -3; k <= 3; k++) {
 +        int2 q = clamp(p + dir * k * 2, int2(0, 0), int2(uAo2.xy) - 1);
 +        float z = linZ(loadDepth(q));
 +        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (4.0 - abs(k));
-+        sum += aoIn.Load(int3(q, 0)).r * w;
++        sum += aoIn.Load(int3(q, 0)).rg * w;
 +        wsum += w;
 +    }
-+    float ao = sum / max(wsum, 0.0001);
-+    return float4(ao, ao, ao, 1.0);
++    float2 ao = sum / max(wsum, 0.0001);
++    return float4(ao, 1.0, 1.0);
 +}
 +#endif
 +#if !AO_PASS
@@ -855,14 +970,26 @@ index 806a858e..52bc2067 100644
 +
 +} // namespace
 +
-+// @coop: the game tells the post effects its camera projection before marking a scene
-+extern "C" void gfx_postfx_set_camera(float nearZ, float farZ, float fovY) {
++// @coop: the game describes a view (camera, sun direction in view space, lights) before marking its scene
++extern "C" void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
++                                    const float* lights) {
++    PfxView& v = sPfxViews[slot & 3];
 +    if (nearZ > 0.0f && farZ > nearZ) {
-+        sPfxNear = nearZ;
-+        sPfxFar = farZ;
++        v.nearZ = nearZ;
++        v.farZ = farZ;
 +    }
 +    if (fovY > 1.0f && fovY < 179.0f) {
-+        sPfxFovY = fovY;
++        v.fovY = fovY;
++    }
++    v.sunOn = (sun != nullptr);
++    if (sun != nullptr) {
++        v.sun[0] = sun[0];
++        v.sun[1] = sun[1];
++        v.sun[2] = sun[2];
++    }
++    v.count = std::clamp(count, 0, kPfxMaxLights);
++    if (lights != nullptr) {
++        memcpy(v.lights, lights, sizeof(float) * 5 * v.count);
 +    }
 +}
 +
@@ -893,6 +1020,9 @@ index 806a858e..52bc2067 100644
 +void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
 +    using Microsoft::WRL::ComPtr;
 +
++    // The marker carries the stage and which player's view it is
++    const PfxView& view = sPfxViews[(stage >> 4) & 3];
++    stage &= 15;
 +    if (!CVarGetInteger("gPostFx", 0) || sPfx.failed || fbId <= 0 || fbId >= (int)mFrameBuffers.size()) {
 +        return;
 +    }
@@ -901,12 +1031,13 @@ index 806a858e..52bc2067 100644
 +    const bool smooth = (stage == 1) && CVarGetInteger("gPfxSmooth", 0);
 +    const bool sharpen = (stage == 1) && CVarGetInteger("gPfxSharpen", 0);
 +    const bool bloom = (stage == 1) && CVarGetInteger("gPfxBloom", 0);
-+    bool ao = (stage == 1) && CVarGetInteger("gPfxAO", 0);
++    bool ao = (stage == 1) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0));
++    bool lights = (stage == 1) && CVarGetInteger("gPfxLights", 0) && (view.count > 0);
 +    const bool grade = scene && CVarGetInteger("gPfxGrade", 0);
 +    const bool vignette = scene && CVarGetInteger("gPfxVignette", 0);
 +    const bool grain = scene && CVarGetInteger("gPfxGrain", 0);
 +    const bool scan = (stage == 2) && CVarGetInteger("gPfxScanlines", 0);
-+    if (!(smooth || sharpen || bloom || ao || grade || vignette || grain || scan)) {
++    if (!(smooth || sharpen || bloom || ao || lights || grade || vignette || grain || scan)) {
 +        return;
 +    }
 +
@@ -917,6 +1048,7 @@ index 806a858e..52bc2067 100644
 +    }
 +    if (!fb.has_depth_buffer || !fb.depth_stencil_srv) {
 +        ao = false;
++        lights = false;
 +    }
 +
 +    if (!sPfx.ready) {
@@ -951,7 +1083,8 @@ index 806a858e..52bc2067 100644
 +                return SUCCEEDED(
 +                    mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
 +            };
-+            ok = aops("ps_ao", sPfx.aoPs[ms]) && aops("ps_aoblur", sPfx.aoBlur[ms]);
++            ok = aops("ps_ao", sPfx.aoPs[ms]) && aops("ps_aoblur", sPfx.aoBlur[ms]) &&
++                 aops("ps_lights", sPfx.lightPs[ms]);
 +        }
 +        if (ok) {
 +            D3D11_SAMPLER_DESC sd = {};
@@ -967,6 +1100,8 @@ index 806a858e..52bc2067 100644
 +            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 +            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 +            ok = SUCCEEDED(mDevice->CreateBuffer(&bd, nullptr, &sPfx.cb));
++            bd.ByteWidth = sizeof(float) * 4 * 2 * kPfxMaxLights;
++            ok = ok && SUCCEEDED(mDevice->CreateBuffer(&bd, nullptr, &sPfx.lightCb));
 +        }
 +        if (ok) {
 +            ComPtr<ID3D11Device1> device1;
@@ -997,7 +1132,8 @@ index 806a858e..52bc2067 100644
 +        bool ok = PfxMake(mDevice.Get(), set.scene, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
 +                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
 +                  PfxMake(mDevice.Get(), set.ao, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
-+                  PfxMake(mDevice.Get(), set.aoTmp, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
++                  PfxMake(mDevice.Get(), set.aoTmp, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.light, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT);
 +        UINT mw = W / 2;
 +        UINT mh = H / 2;
 +        for (int m = 0; ok && m < kPfxMaxMips && mw >= 8 && mh >= 8; m++) {
@@ -1069,12 +1205,20 @@ index 806a858e..52bc2067 100644
 +    cb.flags[1] = grade ? 1.0f : 0.0f;
 +    cb.ao[0] = CVarGetFloat("gPfxAORadius", 80.0f);
 +    cb.ao[1] = CVarGetFloat("gPfxAOStrength", 1.0f);
-+    cb.ao[2] = sPfxNear;
-+    cb.ao[3] = sPfxFar;
++    cb.ao[2] = view.nearZ;
++    cb.ao[3] = view.farZ;
 +    cb.ao2[0] = (float)W;
 +    cb.ao2[1] = (float)H;
-+    cb.ao2[2] = tanf(sPfxFovY * 0.5f * 3.14159265f / 180.0f);
++    cb.ao2[2] = tanf(view.fovY * 0.5f * 3.14159265f / 180.0f);
 +    cb.ao2[3] = 0.0f;
++    cb.ao3[0] = CVarGetInteger("gPfxAO", 0) ? (CVarGetInteger("gPfxAOMode", 0) ? 2.0f : 1.0f) : 0.0f;
++    cb.ao3[1] = (CVarGetInteger("gPfxShadows", 0) && view.sunOn) ? 1.0f : 0.0f;
++    cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 200.0f);
++    cb.ao3[3] = cb.ao3[1] ? CVarGetFloat("gPfxShadowStrength", 0.6f) : 0.0f;
++    cb.sun[0] = view.sun[0];
++    cb.sun[1] = view.sun[1];
++    cb.sun[2] = view.sun[2];
++    cb.sun[3] = 0.0f;
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
 +    if (FAILED(mContext.As(&ctx))) {
@@ -1090,12 +1234,14 @@ index 806a858e..52bc2067 100644
 +    ctx->VSSetShader(sPfx.vs.Get(), nullptr, 0);
 +    ctx->PSSetSamplers(0, 1, &smp);
 +    ctx->PSSetConstantBuffers(0, 1, &cbuf);
++    ID3D11Buffer* lcbuf = sPfx.lightCb.Get();
++    ctx->PSSetConstantBuffers(1, 1, &lcbuf);
 +
 +    // One full-screen pass: inputs (t0...), into rtv (w x h), with inTexel the size of t0's texels
 +    auto pass = [&](ID3D11PixelShader* ps, ID3D11ShaderResourceView* const* srvs, UINT count,
 +                    ID3D11RenderTargetView* rtv, UINT w, UINT h, UINT inW, UINT inH) {
-+        ID3D11ShaderResourceView* none[8] = {};
-+        ctx->PSSetShaderResources(0, 8, none);
++        ID3D11ShaderResourceView* none[9] = {};
++        ctx->PSSetShaderResources(0, 9, none);
 +        ctx->OMSetRenderTargets(1, &rtv, nullptr);
 +        cb.texel[0] = 1.0f / (float)inW;
 +        cb.texel[1] = 1.0f / (float)inH;
@@ -1131,6 +1277,46 @@ index 806a858e..52bc2067 100644
 +            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), W, H, W, H);
 +            cb.ao2[3] = CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f;
 +        }
++        if (lights) {
++            // Each light's colour, brightness and reach come from the menu, so they can be tuned while paused
++            float data[kPfxMaxLights * 8] = {};
++            int n = 0;
++            for (int k = 0; k < view.count; k++) {
++                const float* l = view.lights[k];
++                const int kind = std::clamp((int)l[3], 0, (int)(sizeof(kPfxLightKinds) / sizeof(kPfxLightKinds[0])) - 1);
++                const PfxLightKind& lk = kPfxLightKinds[kind];
++                char name[48];
++                auto get = [&](const char* what, float def) {
++                    snprintf(name, sizeof(name), "gPfxL%s%s", lk.name, what);
++                    return CVarGetFloat(name, def);
++                };
++                const float bright = get("Bright", lk.bright);
++                const float reach = get("Spread", lk.spread) * std::max(0.1f, l[4]);
++                if (bright <= 0.0f || reach <= 1.0f) {
++                    continue;
++                }
++                float* o = &data[n * 8];
++                o[0] = l[0];
++                o[1] = l[1];
++                o[2] = l[2];
++                o[3] = reach;
++                o[4] = get("R", lk.r) * bright;
++                o[5] = get("G", lk.g) * bright;
++                o[6] = get("B", lk.b) * bright;
++                n++;
++            }
++            if (n > 0) {
++                D3D11_MAPPED_SUBRESOURCE lm;
++                if (SUCCEEDED(ctx->Map(lcbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &lm))) {
++                    memcpy(lm.pData, data, sizeof(data));
++                    ctx->Unmap(lcbuf, 0);
++                }
++                const int ms = (fb.msaa_level > 1) ? 1 : 0;
++                ID3D11ShaderResourceView* depth = fb.depth_stencil_srv.Get();
++                cb.sun[3] = (float)n;
++                pass(sPfx.lightPs[ms].Get(), &depth, 1, set.light.rtv.Get(), W, H, W, H);
++            }
++        }
 +        if (smooth) {
 +            pass(sPfx.fxaa.Get(), &image, 1, set.smooth.rtv.Get(), W, H, W, H);
 +            image = set.smooth.srv.Get();
@@ -1156,17 +1342,18 @@ index 806a858e..52bc2067 100644
 +                     set.mip[m].h);
 +            }
 +        }
-+        ID3D11ShaderResourceView* in[8] = { image };
++        ID3D11ShaderResourceView* in[9] = { image };
 +        for (int m = 0; m < kPfxMaxMips; m++) {
 +            // Unused levels: any valid texture (their weight is 0)
 +            in[1 + m] = set.mip[(m < set.mips) ? m : 0].srv.Get();
 +        }
 +        in[7] = set.ao.srv.Get();
-+        pass(sPfx.composite.Get(), in, 8, fb.render_target_view.Get(), W, H, W, H);
++        in[8] = set.light.srv.Get();
++        pass(sPfx.composite.Get(), in, 9, fb.render_target_view.Get(), W, H, W, H);
 +    }
 +
-+    ID3D11ShaderResourceView* none[8] = {};
-+    ctx->PSSetShaderResources(0, 8, none);
++    ID3D11ShaderResourceView* none[9] = {};
++    ctx->PSSetShaderResources(0, 9, none);
 +    ctx->OMSetRenderTargets(0, nullptr, nullptr);
 +    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
 +}
@@ -1223,7 +1410,7 @@ index d95bcc0d..ff280d37 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..9150c408 100644
+index 607909ec..1a245564 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -1239,7 +1426,7 @@ index 607909ec..9150c408 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -3494,6 +3500,23 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+@@ -3494,6 +3500,24 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
      return false;
  }
  
@@ -1247,7 +1434,8 @@ index 607909ec..9150c408 100644
 +bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
 +    Interpreter* gfx = mInstance.lock().get();
 +    F3DGfx* cmd = *cmd0;
-+    int stage = C0(0, 8);
++    // Stage, plus which player's view this is (in the second word) for the view's own camera and lights
++    int stage = (C0(0, 8) & 15) | (int)((cmd->words.w1 & 3) << 4);
 +    // (mActiveFrameBuffer is only valid while mFbActive)
 +    int fb = (gfx->mFbActive && gfx->mActiveFrameBuffer != gfx->mFrameBuffers.end())
 +                 ? gfx->mActiveFrameBuffer->first
@@ -1263,7 +1451,7 @@ index 607909ec..9150c408 100644
  bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      F3DGfx* cmd = *cmd0;
-@@ -3967,6 +3990,7 @@ static constexpr UcodeHandler otrHandlers = {
+@@ -3967,6 +3991,7 @@ static constexpr UcodeHandler otrHandlers = {
      { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
      { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
      { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
@@ -1271,7 +1459,7 @@ index 607909ec..9150c408 100644
  };
  
  static constexpr UcodeHandler f3dex2Handlers = {
-@@ -4356,7 +4380,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4356,7 +4381,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -1294,7 +1482,7 @@ index 607909ec..9150c408 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4670,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4671,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  

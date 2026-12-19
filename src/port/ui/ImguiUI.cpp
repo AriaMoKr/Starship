@@ -760,9 +760,29 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxVignetteStrength", 0.35f }, { "gPfxVignetteSize", 0.5f },  { "gPfxVignetteSoftness", 0.5f },
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
+    { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 200.0f },
 };
-static const char* sPfxToggles[] = { "gPfxBloom", "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
-                                     "gPfxVignette", "gPfxGrain", "gPfxScanlines", "gPfxAO", "gPfxAODebug" };
+static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
+                                     "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
+                                     "gPfxAODebug",   "gPfxAOMode", "gPfxShadows", "gPfxLights" };
+// Light from shots and blasts: colour, brightness and spread (reach, in game units) for each kind. Keep in step with
+// kPfxLightKinds in libultraship's gfx_direct3d11.cpp
+struct PfxLightDef {
+    const char* key;
+    const char* title;
+    const char* tooltip;
+    float r, g, b, bright, spread;
+};
+static const PfxLightDef sPfxLightDefs[] = {
+    { "Laser", "Lasers", "Your lasers and charge shots", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },
+    { "Bomb", "Bombs (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 2.0f, 350.0f },
+    { "Blast", "Bomb blasts", "A bomb going off", 1.0f, 0.75f, 0.45f, 6.0f, 1500.0f },
+    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
+    { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },
+};
+static void PfxLightCVar(char* out, size_t size, const char* key, const char* what) {
+    snprintf(out, size, "gPfxL%s%s", key, what);
+}
 
 static void PfxResetAll() {
     for (auto& f : sPfxFloats) {
@@ -770,6 +790,15 @@ static void PfxResetAll() {
     }
     for (auto t : sPfxToggles) {
         CVarSetInteger(t, 0);
+    }
+    for (auto& l : sPfxLightDefs) {
+        char n[48];
+        const char* what[] = { "R", "G", "B", "Bright", "Spread" };
+        const float def[] = { l.r, l.g, l.b, l.bright, l.spread };
+        for (int i = 0; i < 5; i++) {
+            PfxLightCVar(n, sizeof(n), l.key, what[i]);
+            CVarSetFloat(n, def[i]);
+        }
     }
     CVarSetInteger("gPfxScanlineCount", 240);
 }
@@ -829,17 +858,84 @@ void DrawPostFxMenu() {
         PfxSlider("Bloom threshold", "gPfxBloomThreshold", 0.0f, 1.0f, 0.6f, on,
                   "How bright something must be to glow. Lower makes more of the picture glow");
 
-        PfxHeading("Ambient occlusion");
+        PfxHeading("Ambient occlusion and shadows");
         UIWidgets::CVarCheckbox("Ambient occlusion", "gPfxAO",
-                                { .tooltip = "Soft contact shadows where surfaces meet: in canyons, under ships, around "
+                                { .tooltip = "Soft shading where surfaces meet: in canyons, under ships, around "
                                              "buildings. Uses the depth of the 3D scene" });
         on = CVarGetInteger("gPfxAO", 0) != 0;
+        {
+            ImGui::BeginDisabled(!on);
+            int mode = CVarGetInteger("gPfxAOMode", 0);
+            ImGui::Text("Type:");
+            ImGui::SameLine();
+            if (ImGui::RadioButton("SSAO", mode == 0)) {
+                CVarSetInteger("gPfxAOMode", 0);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Classic screen-space AO: softer, cheaper");
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("HBAO", mode == 1)) {
+                CVarSetInteger("gPfxAOMode", 1);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Horizon-based AO: more accurate in corners and under things, fewer halos");
+            }
+            ImGui::EndDisabled();
+        }
         PfxSlider("AO strength", "gPfxAOStrength", 0.0f, 3.0f, 1.0f, on, "How dark the shading gets");
         PfxSlider("AO radius", "gPfxAORadius", 10.0f, 400.0f, 80.0f, on,
                   "How far the shading reaches, in game units (an Arwing is about 100)", "%.0f");
-        UIWidgets::CVarCheckbox("Show AO only", "gPfxAODebug",
-                                { .tooltip = "Shows just the shading in grey, to see what the sliders do. Turn it off "
-                                             "to play", .disabled = !on, .disabledTooltip = "Turn AO on first" });
+        UIWidgets::CVarCheckbox("Sun contact shadows", "gPfxShadows",
+                                { .tooltip = "Short shadows cast away from the sun: ships over the ground, buildings, "
+                                             "rocks. Only what's on screen can cast them. Planets only" });
+        const bool shadows = CVarGetInteger("gPfxShadows", 0) != 0;
+        PfxSlider("Shadow strength", "gPfxShadowStrength", 0.0f, 1.0f, 0.6f, shadows, "How dark the shadows are");
+        PfxSlider("Shadow length", "gPfxShadowLength", 20.0f, 1000.0f, 200.0f, shadows,
+                  "How far shadows reach, in game units", "%.0f");
+        UIWidgets::CVarCheckbox("Show shading only", "gPfxAODebug",
+                                { .tooltip = "Shows just the AO and shadows in grey, to see what the sliders do. Turn "
+                                             "it off to play",
+                                  .disabled = !(on || shadows),
+                                  .disabledTooltip = "Turn AO or shadows on first" });
+
+        PfxHeading("Lights from shots and blasts");
+        UIWidgets::CVarCheckbox("Dynamic lights", "gPfxLights",
+                                { .tooltip = "Lasers, bombs and explosions light up the ground, walls and ships "
+                                             "around them. Pause the game to tune them" });
+        on = CVarGetInteger("gPfxLights", 0) != 0;
+        for (auto& l : sPfxLightDefs) {
+            char n[48];
+            float col[3];
+            const char* rgb[] = { "R", "G", "B" };
+            const float def[] = { l.r, l.g, l.b };
+            ImGui::PushID(l.key);
+            ImGui::BeginDisabled(!on);
+            ImGui::Text("%s", l.title);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", l.tooltip);
+            }
+            for (int i = 0; i < 3; i++) {
+                PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+                col[i] = CVarGetFloat(n, def[i]);
+            }
+            if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
+                for (int i = 0; i < 3; i++) {
+                    PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+                    CVarSetFloat(n, col[i]);
+                }
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            ImGui::EndDisabled();
+            PfxLightCVar(n, sizeof(n), l.key, "Bright");
+            PfxSlider("Brightness", n, 0.0f, 20.0f, l.bright, on, "How strong the light is");
+            PfxLightCVar(n, sizeof(n), l.key, "Spread");
+            PfxSlider("Spread", n, 20.0f, 4000.0f, l.spread, on,
+                      "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
+            ImGui::PopID();
+        }
 
         PfxHeading("Smoothing and sharpening");
         UIWidgets::CVarCheckbox("Smoothing (FXAA)", "gPfxSmooth",
