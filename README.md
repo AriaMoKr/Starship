@@ -80,8 +80,8 @@ level starts.
 
 | Layout | What you get |
 |---|---|
-| **One screen** | Four players: a 2×2 grid of 16:9 views. Three players: Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3. |
-| **Each player in their own window** | Player 1 in the main window and every other player in a 16:9 window of their own, for several monitors or TVs. |
+| **One window** | Four players: a 2×2 grid of 16:9 views. Three players: Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3. |
+| **Three / Four windows** (one per player) | Player 1 in the main window and every other player in a 16:9 window of their own, for several monitors or TVs. |
 | **Two windows** | Players 1 and 2 side by side in the main window, Players 3 and 4 (or Player 3 alone, in 16:9) in a second window. |
 
 <p align="center">

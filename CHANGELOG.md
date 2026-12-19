@@ -11,8 +11,8 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
   - Every player has a radar color: Player 2 purple, Player 3 cyan, Player 4 orange.
   - Every player has an engine color: Player 1 blue, Player 2 red, Player 3 green, Player 4 gold.
 - **Screen layouts for 3 and 4 players:**
-  - **One screen:** a 2×2 grid of 16:9 views, or for three players Player 1 on top with Players 2 and 3 below.
-  - **Each player in their own window:** for several monitors.
+  - **One window:** a 2×2 grid of 16:9 views, or for three players Player 1 on top with Players 2 and 3 below.
+  - **Three or four windows,** one per player: for several monitors.
   - **Two windows:** two players side by side in each window.
 - **Enemy health option** (Normal, 2x, 3x, 4x). Enemies and bosses take more hits. Health bars look the same, and
   boss phases, scripted events and mission goals work as before. **Normal is exactly the original game.** Obstacles,

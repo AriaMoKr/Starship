@@ -735,13 +735,13 @@ static const char* coopLayouts[] = {
 };
 static const char* coopPlayerCounts[] = { "2 players", "3 players", "4 players" };
 static const char* coopLayouts3[] = {
-    "One screen (P1 on top 16:9, P2 + P3 below 4:3)",
-    "Every player in their own window (16:9)",
+    "One window (P1 on top 16:9, P2 + P3 below 4:3)",
+    "Three windows (one per player, 16:9)",
     "Two windows (P1 + P2 side by side 4:3, P3 alone 16:9)",
 };
 static const char* coopLayouts4[] = {
-    "One screen (2x2 grid, 16:9 each)",
-    "Every player in their own window (16:9)",
+    "One window (2x2 grid, 16:9 each)",
+    "Four windows (one per player, 16:9)",
     "Two windows (two players side by side 4:3 in each)",
 };
 static const char* coopEnemyHealth[] = { "Normal", "Double (2x)", "Triple (3x)", "Quadruple (4x)" };
