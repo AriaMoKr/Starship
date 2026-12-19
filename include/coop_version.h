@@ -6,4 +6,4 @@
 #define COOP_SUBTITLE "Star Fox 64 - 2 to 4 Player Campaign Co-op"
 #define COOP_VERSION "0.9.5"
 #define COOP_VERSION_LABEL "v0.9.5 Public Beta"
-#define COOP_GITHUB_REPO "RionRage-hash/starfox64-starship-coop"
+#define COOP_GITHUB_REPO "RionRage/starfox64-starship-coop"
