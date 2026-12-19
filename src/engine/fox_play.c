@@ -2849,6 +2849,8 @@ void Player_InitVersus(void) {
     Play_ClearObjectData();
 }
 
+static void Coop_TrackReset(void);
+
 void Play_Init(void) {
     s32 i;
 
@@ -2964,6 +2966,7 @@ void Play_Init(void) {
     gCoopMode = !gVersusMode && (gCurrentLevel != LEVEL_VERSUS) && (gCurrentLevel != LEVEL_TRAINING) &&
                 (CVarGetInteger("gCoopSplitscreen", 0) == 1);
     gCoopHidden[1] = gCoopHidden[2] = gCoopHidden[3] = true;
+    Coop_TrackReset();
     if (gCoopMode) {
         // 2, 3 or 4 players
         gCamCount = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
@@ -3664,13 +3667,19 @@ void Player_UseTankJets(Player* player) {
     player->unk_18C += fabsf(SIN_DEG(player->zRotBarrelRoll) * 20.0f);
 }
 
+// @coop: the shared on-rails track (defined further down, with the rest of the co-op flight)
+static bool Coop_TrackEngaged(void);
+static void Coop_TrackAdvance(Player* p1);
+static void Coop_TrackPlayer(Player* player);
+static void Coop_TrackRestart(void);
+
 void Player_UpdatePath(Player* player) {
     f32 temp_fv0;
     f32 temp_fv0_2;
     s32 temp_v0;
 
-    // @coop: Player 1 drives the level forward; the other players ride the same path. With the separate-pace
-    // option they keep their own spot along it (their own boosting, braking and somersaults move them).
+    // @coop: the other players ride Player 1's path. On rails in an Arwing they sit at their own spot along the shared
+    // track (see Coop_TrackPlayer); otherwise (Landmaster, Blue Marine) right where Player 1 is, as before.
     if (gCoopMode && (player->num != 0)) {
         Player* p1 = &gPlayer[0];
 
@@ -3680,23 +3689,30 @@ void Player_UpdatePath(Player* player) {
         player->yPath = p1->yPath;
         player->yRot_114 = p1->yRot_114;
         player->xRot_120 = p1->xRot_120;
-        if (!Coop_SeparatePace()) {
+        if (Coop_TrackEngaged() && (player->form == FORM_ARWING)) {
+            Coop_TrackPlayer(player);
+        } else {
             player->pos.z = p1->pos.z;
+            player->trueZpos = player->pos.z + player->camDist;
         }
-        player->trueZpos = player->pos.z + player->camDist;
         player->bankAngle = player->rot.z + player->zRotBank + player->zRotBarrelRoll;
         return;
     }
 
-    player->zPathVel = -player->vel.z;
-    player->zPath += -player->vel.z;
+    if (gCoopMode && Coop_TrackEngaged()) {
+        // @coop: the shared track moves the level along; Player 1 sits at their own spot on it like everyone else
+        Coop_TrackAdvance(player);
+    } else {
+        player->zPathVel = -player->vel.z;
+        player->zPath += -player->vel.z;
 
-    gPathVelZ = -player->vel.z;
-    gPathProgress = player->zPath;
-    gPathTexScroll += player->zPathVel;
+        gPathVelZ = -player->vel.z;
+        gPathProgress = player->zPath;
+        gPathTexScroll += player->zPathVel;
 
-    if (gGroundType == 4) {
-        gPathGroundScroll = player->zPathVel;
+        if (gGroundType == 4) {
+            gPathGroundScroll = player->zPathVel;
+        }
     }
 
     if (!gBossActive && (player->zPath > 500000.0f)) {
@@ -3704,6 +3720,10 @@ void Player_UpdatePath(Player* player) {
         player->pos.z = 0.0f;
         gObjectLoadIndex = 0;
         Play_ClearObjectData();
+        Coop_TrackRestart(); // @coop: the track starts over with the path
+    }
+    if (gCoopMode && Coop_TrackEngaged()) {
+        Coop_TrackPlayer(player);
     }
     player->trueZpos = player->pos.z + player->camDist;
     player->bankAngle = player->rot.z + player->zRotBank + player->zRotBarrelRoll;
@@ -4041,32 +4061,134 @@ static bool Coop_IsFlying(Player* player) {
     return (player->state == PLAYERSTATE_ACTIVE) || (player->state == PLAYERSTATE_U_TURN);
 }
 
-// @coop: the separate-pace option (on rails each player has their own spot along the path)
-// The option is read once per frame (Coop_FrameStart); this is asked many times per frame
-static bool sCoopPaceOption = false;
+// @coop: co-op flight on rails (Arwing only)
+//
+// All the ships ride one shared track. The track drives the level exactly as Player 1's flight did before: it sets
+// gPathProgress, which loads the objects, starts the scripted events and scrolls the ground, and it only ever moves
+// forward, so nothing is skipped, repeated or rewound. Each player sits at their own offset along the track (0 = in
+// formation, more = further behind; z grows backwards), and each player's camera follows their own offset.
+//  - Always, in multiplayer: a somersault moves only the player doing it. They drift back part of the way the original
+//    loop would have held up the whole level, then glide back into formation. (In the original game the whole level
+//    follows the looping ship, so one player's loop used to stop everyone.)
+//  - Independent Flight Controls (experimental, off by default): boosting and braking also move only you, within
+//    limits, and you ease back into formation afterwards.
+// Single player, all-range mode, the Landmaster and the Blue Marine are not affected.
+static bool sCoopIndependentOption = false; // read once per frame (Coop_FrameStart)
+static bool sCoopTrackEngaged = false;
+static f32 sCoopTrackBase = 0.0f;  // Player 1's z relative to the path (pos.z + zPath) when in formation
+static f32 sCoopTrackVel = 0.0f;   // how far the track moves this frame (negative = forward)
+static f32 sCoopOffset[4];         // each player's offset from the track
+static f32 sCoopRecoverVel[4];     // how fast each player is easing back into formation
+static f32 sCoopCamOffset[4];      // the offset each player's camera was last shifted by
 static f32 sCoopCullEyeZ = 0.0f;
 
-bool Coop_SeparatePace(void) {
-    return gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && sCoopPaceOption;
+// Tuning, read from the settings file once per frame so it can be adjusted for testing (not shown in the menu)
+static f32 sCoopMaxAhead = 700.0f;     // furthest a player can get ahead of the formation
+static f32 sCoopMaxBehind = 1100.0f;   // furthest a player can fall behind
+static f32 sCoopRecoverRate = 0.04f;   // share of the gap closed per frame when easing back
+static f32 sCoopRecoverMax = 12.0f;    // fastest easing back, in units per frame
+static f32 sCoopLoopLag = 0.2f;        // how much of the original loop's hold-up the looping player feels (0 to 1)
+static f32 sCoopBoostGain = 1.0f;      // Independent Flight: how strongly boost and brake move you along the track
+
+// Is the shared track in charge of the on-rails flight right now?
+static bool Coop_TrackEngaged(void) {
+    return sCoopTrackEngaged;
 }
 
-// How far a player may get ahead of / fall behind Player 1, who drives the level (objects appear ahead of
-// Player 1 and are cleared behind the rearmost player)
-#define COOP_PACE_MAX_AHEAD 1800.0f
-#define COOP_PACE_MAX_BEHIND 2200.0f
+// Independent Flight Controls in effect (on rails, Arwing)
+bool Coop_IndependentFlight(void) {
+    return sCoopTrackEngaged && sCoopIndependentOption;
+}
 
-// Asked for every object every frame: worked out once per frame in Coop_FrameStart
+// Kept for the object culling: true when the players can be at different spots along the track
+bool Coop_SeparatePace(void) {
+    return sCoopTrackEngaged;
+}
+
+// Objects behind the rearmost player's camera are cleared (asked for every object every frame: worked out once per
+// frame in Coop_FrameStart)
 f32 Coop_CullEyeZ(void) {
-    return Coop_SeparatePace() ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+    return sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+}
+
+// The players' boost (or brake) that sets the formation's pace. Players in a somersault don't count.
+//  - Normally: whoever is boosting or braking hardest, so anyone can speed the screen up or slow it down.
+//  - Independent Flight: the average, so one player boosting mostly moves only themselves.
+static f32 Coop_SharedBoost(void) {
+    f32 boost = 0.0f;
+    f32 sum = 0.0f;
+    s32 count = 0;
+    s32 i;
+
+    for (i = 0; i < gCamCount; i++) {
+        Player* pl = &gPlayer[i];
+
+        if (((i == 0) ? !Coop_IsFlying(pl) : !Coop_PlayerActive(i)) || pl->somersault) {
+            continue;
+        }
+        sum += pl->boostSpeed;
+        count++;
+        if (fabsf(pl->boostSpeed) > fabsf(boost)) {
+            boost = pl->boostSpeed;
+        }
+    }
+    if (sCoopIndependentOption) {
+        return (count > 0) ? (sum / count) : 0.0f;
+    }
+    return boost;
+}
+
+// The boost a player's own flight uses: normally Player 1 carries the shared pace; with Independent Flight everyone
+// uses their own
+static f32 Coop_PaceBoost(Player* player) {
+    if (!gCoopMode || (player->num != 0) || sCoopIndependentOption) {
+        return player->boostSpeed;
+    }
+    return Coop_SharedBoost();
 }
 
 // @coop: once per frame, before anything moves
 static void Coop_FrameStart(void) {
+    bool engage;
     s32 i;
 
-    sCoopPaceOption = gCoopMode && (CVarGetInteger("gCoopSeparatePace", 0) == 1);
+    sCoopIndependentOption = gCoopMode && (CVarGetInteger("gCoopIndependentFlight", 0) == 1);
+    sCoopMaxAhead = CLAMP(CVarGetFloat("gCoopFlightMaxAhead", 700.0f), 0.0f, 3000.0f);
+    sCoopMaxBehind = CLAMP(CVarGetFloat("gCoopFlightMaxBehind", 1100.0f), 0.0f, 3000.0f);
+    sCoopRecoverRate = CLAMP(CVarGetFloat("gCoopFlightRecoverRate", 0.04f), 0.001f, 1.0f);
+    sCoopRecoverMax = CLAMP(CVarGetFloat("gCoopFlightRecoverMax", 12.0f), 0.5f, 100.0f);
+    sCoopLoopLag = CLAMP(CVarGetFloat("gCoopFlightLoopLag", 0.2f), 0.0f, 1.0f);
+    sCoopBoostGain = CLAMP(CVarGetFloat("gCoopFlightBoostGain", 1.0f), 0.0f, 3.0f);
+
+    engage = gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && (gPlayer[0].form == FORM_ARWING) &&
+             (gPlayer[0].state == PLAYERSTATE_ACTIVE) && (gPlayState != PLAY_PAUSE);
+    if (gPlayState == PLAY_PAUSE) {
+        engage = sCoopTrackEngaged; // pausing changes nothing
+    } else if (sCoopTrackEngaged && gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) &&
+               (gPlayer[0].state == PLAYERSTATE_DOWN)) {
+        // Player 1 shot down: the others keep their spots (no jump) while the wreck goes down and the path runs on
+        engage = true;
+        sCoopTrackVel = -gPathVelZ;
+    }
+    if (engage && !sCoopTrackEngaged) {
+        // Taking over: everyone starts in formation where Player 1 is
+        sCoopTrackBase = gPlayer[0].pos.z + gPlayer[0].zPath;
+        sCoopTrackVel = gPlayer[0].vel.z;
+        for (i = 0; i < 4; i++) {
+            sCoopOffset[i] = sCoopRecoverVel[i] = 0.0f;
+        }
+    } else if (!engage && sCoopTrackEngaged) {
+        // Handing back (cutscene, level clear, all-range, Player 1 down): the cameras lose their offsets
+        for (i = 0; i < gCamCount; i++) {
+            gPlayer[i].cam.eye.z -= sCoopCamOffset[i];
+            gPlayer[i].cam.at.z -= sCoopCamOffset[i];
+            sCoopCamOffset[i] = sCoopOffset[i] = sCoopRecoverVel[i] = 0.0f;
+        }
+    }
+    sCoopTrackEngaged = engage;
+
     sCoopCullEyeZ = gPlayer[0].cam.eye.z;
-    if (Coop_SeparatePace()) {
+    if (sCoopTrackEngaged) {
         for (i = 1; i < gCamCount; i++) {
             if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > sCoopCullEyeZ)) {
                 sCoopCullEyeZ = gPlayer[i].cam.eye.z;
@@ -4075,102 +4197,136 @@ static void Coop_FrameStart(void) {
     }
 }
 
-// @coop: separate pace: keep everyone within reach of Player 1, and let a player who fell behind press D-pad Up
-// to catch up with whoever is in front
-static void Coop_PaceUpdate(void) {
-    Player* p1 = &gPlayer[0];
-    s32 i;
-    s32 lead = 0;
+// Player 1's turn: move the track along. Normally at exactly the speed Player 1 flies (which already carries every
+// player's boost and brake), so it is the original pace; during Player 1's somersault, and with Independent Flight,
+// at the formation's straight-ahead speed instead.
+static void Coop_TrackAdvance(Player* p1) {
+    if (!sCoopIndependentOption && !p1->somersault && (sCoopOffset[0] == 0.0f)) {
+        sCoopTrackVel = p1->vel.z;
+    } else {
+        f32 target = -(p1->baseSpeed + Coop_SharedBoost()) * COS_DEG(p1->yRot_114) * COS_DEG(p1->xRot_120);
 
-    if (!Coop_SeparatePace() || !Coop_IsFlying(p1)) {
-        return;
+        if (gCurrentLevel == LEVEL_VENOM_ANDROSS) {
+            target += D_Andross_801A7F58;
+        }
+        if (!sCoopIndependentOption && !p1->somersault) {
+            // Normal flight while Player 1 eases back from a somersault: the formation's speed without the easing
+            target = p1->vel.z;
+        }
+        Math_SmoothStepToF(&sCoopTrackVel, target, 0.3f, 4.0f, 0.0f);
     }
-    for (i = 1; i < gCamCount; i++) {
-        if (Coop_PlayerActive(i) && (gPlayer[i].pos.z < gPlayer[lead].pos.z)) {
-            lead = i;
-        }
+    if (sCoopTrackVel > 0.0f) {
+        sCoopTrackVel = 0.0f; // the track never runs backwards
     }
-    for (i = 0; i < gCamCount; i++) {
-        Player* pl = &gPlayer[i];
-        Player* leader = &gPlayer[lead];
-
-        if ((i != 0) && !Coop_PlayerActive(i)) {
-            continue;
-        }
-        if (gBossActive) {
-            // Boss fights: everyone eases back to Player 1's distance, so nobody flies into the boss or out of the
-            // arena the fight was laid out for
-            if (i != 0) {
-                f32 z = pl->pos.z;
-
-                Math_SmoothStepToF(&pl->pos.z, p1->pos.z, 0.1f, 60.0f, 0.0f);
-                pl->trueZpos += pl->pos.z - z;
-            }
-            continue;
-        }
-        if ((gControllerPress[Coop_ControllerForPlayer(i)].button & U_JPAD) && (i != lead) &&
-            ((pl->pos.z - leader->pos.z) > 300.0f)) {
-            if (i == 0) {
-                // Player 1 carries the level along and can't jump ahead (the level would skip what's in between).
-                // Instead the players in front regroup just ahead of Player 1.
-                s32 j;
-
-                for (j = 1; j < gCamCount; j++) {
-                    if (Coop_PlayerActive(j) && (gPlayer[j].pos.z < (p1->pos.z - 200.0f))) {
-                        f32 dz = (p1->pos.z - 200.0f) - gPlayer[j].pos.z;
-
-                        gPlayer[j].pos.z += dz;
-                        gPlayer[j].trueZpos += dz;
-                        gPlayer[j].cam.eye.z += dz;
-                        gPlayer[j].cam.at.z += dz;
-                    }
-                }
-                LUSLOG_INFO("[coop] P1 regrouped the team%s", "");
-            } else {
-                // Catch up: drop in just behind the leader
-                f32 dz = (leader->pos.z + 200.0f) - pl->pos.z;
-
-                pl->pos.z += dz;
-                pl->trueZpos += dz;
-                pl->cam.eye.z += dz;
-                pl->cam.at.z += dz;
-                pl->pos.x = leader->pos.x + ((pl->pos.x < leader->pos.x) ? -120.0f : 120.0f);
-                pl->pos.y = leader->pos.y;
-                pl->mercyTimer = MAX(pl->mercyTimer, 30);
-                LUSLOG_INFO("[coop] P%d caught up with P%d", i + 1, lead + 1);
-            }
-            AUDIO_PLAY_SFX(NA_SE_ARWING_BOOST, pl->sfxSource, 0);
-        }
-        if (i != 0) {
-            f32 minZ = p1->pos.z - COOP_PACE_MAX_AHEAD;
-            f32 maxZ = p1->pos.z + COOP_PACE_MAX_BEHIND;
-            f32 clamped = CLAMP(pl->pos.z, minZ, maxZ);
-
-            if (clamped != pl->pos.z) {
-                pl->trueZpos += clamped - pl->pos.z;
-                pl->pos.z = clamped;
-            }
-        }
+    p1->zPathVel = -sCoopTrackVel;
+    p1->zPath += -sCoopTrackVel;
+    gPathVelZ = -sCoopTrackVel;
+    gPathProgress = p1->zPath;
+    gPathTexScroll += p1->zPathVel;
+    if (gGroundType == 4) {
+        gPathGroundScroll = p1->zPathVel;
     }
 }
 
-// @coop: Player 1 sets the pace that every ship rides along. Whichever player is boosting or braking hardest
-// decides it, so anyone can speed the screen up or slow it down, and nobody can leave the others behind.
-// (With the separate-pace option each player flies at their own pace instead; see Player_UpdatePath.)
-static f32 Coop_PaceBoost(Player* player) {
-    f32 boost;
-    s32 i;
+// How much of a move away from the formation still goes through: everything near it, less and less towards the limit
+static f32 Coop_SoftLimit(f32 off, f32 limit) {
+    f32 t;
 
-    if (!gCoopMode || (player->num != 0) || Coop_SeparatePace()) {
-        return player->boostSpeed;
+    if (limit <= 0.0f) {
+        return 0.0f;
     }
-    boost = gPlayer[0].boostSpeed;
-    for (i = 1; i < gCamCount; i++) {
-        if (Coop_PlayerActive(i) && (fabsf(gPlayer[i].boostSpeed) > fabsf(boost))) {
-            boost = gPlayer[i].boostSpeed;
+    t = off / limit;
+    if (t <= 0.6f) {
+        return 1.0f;
+    }
+    if (t >= 1.0f) {
+        return 0.0f;
+    }
+    t = (t - 0.6f) / 0.4f;
+    return 1.0f - (t * t);
+}
+
+// Each player, after their own flight this frame: update their offset and put them on the track
+static void Coop_TrackPlayer(Player* player) {
+    s32 n = player->num;
+    f32 off = sCoopOffset[n];
+    f32 move = 0.0f;
+    bool maneuver = false;
+
+    if (player->somersault) {
+        // The loop itself (player->vel.z is the loop's), plus part of the hold-up the original loop caused
+        move = player->vel.z - (sCoopLoopLag * sCoopTrackVel);
+        maneuver = true;
+    } else if (sCoopIndependentOption && !gBossActive) {
+        // Your own speed against the formation's: boosting moves you ahead, braking lets you fall behind
+        move = (player->vel.z - sCoopTrackVel) * sCoopBoostGain;
+        maneuver = (fabsf(player->boostSpeed) > 1.0f);
+    }
+    if ((move > 0.0f) && (off > 0.0f)) {
+        move *= Coop_SoftLimit(off, sCoopMaxBehind);
+    } else if ((move < 0.0f) && (off < 0.0f)) {
+        move *= Coop_SoftLimit(-off, sCoopMaxAhead);
+    }
+    off += move;
+
+    // Easing back into formation, with a gentle start and finish
+    {
+        f32 target = 0.0f;
+
+        if (!maneuver && (off != 0.0f)) {
+            target = CLAMP(off * sCoopRecoverRate, -sCoopRecoverMax, sCoopRecoverMax);
+            if (gBossActive && sCoopIndependentOption) {
+                target *= 2.0f; // boss fights: regroup sooner
+            }
+        }
+        Math_SmoothStepToF(&sCoopRecoverVel[n], target, 0.15f, 1.5f, 0.0f);
+        if (fabsf(sCoopRecoverVel[n]) > fabsf(off)) {
+            sCoopRecoverVel[n] = off;
+        }
+        off -= sCoopRecoverVel[n];
+        if (!maneuver && (fabsf(off) < 0.5f)) {
+            off = 0.0f;
+            sCoopRecoverVel[n] = 0.0f;
         }
     }
-    return boost;
+
+    sCoopOffset[n] = CLAMP(off, -sCoopMaxAhead, sCoopMaxBehind);
+    player->pos.z = sCoopTrackBase - gPlayer[0].zPath + sCoopOffset[n];
+    player->trueZpos = player->pos.z + player->camDist;
+}
+
+// The offset a player's on-rails camera is shifted by (0 when the track isn't in charge)
+static f32 Coop_CameraOffset(Player* player) {
+    if (!sCoopTrackEngaged || (player->num < 0) || (player->num >= 4)) {
+        return 0.0f;
+    }
+    return sCoopOffset[player->num];
+}
+
+// For the automated tests: a player's offset from the formation (0 when the track isn't in charge)
+f32 Coop_TrackOffset(s32 n) {
+    return (sCoopTrackEngaged && (n >= 0) && (n < 4)) ? sCoopOffset[n] : 0.0f;
+}
+
+// A new level (or a retry): nobody has an offset, and nothing is carried over
+static void Coop_TrackReset(void) {
+    s32 i;
+
+    sCoopTrackEngaged = false;
+    for (i = 0; i < 4; i++) {
+        sCoopOffset[i] = sCoopRecoverVel[i] = sCoopCamOffset[i] = 0.0f;
+    }
+}
+
+static void Coop_TrackRestart(void) {
+    sCoopTrackBase = 0.0f;
+}
+
+// A player joining (or rejoining) flies in formation
+static void Coop_TrackJoin(s32 n) {
+    if ((n >= 0) && (n < 4)) {
+        sCoopOffset[n] = sCoopRecoverVel[n] = 0.0f;
+    }
 }
 
 void Player_MoveArwingOnRails(Player* player) {
@@ -4310,18 +4466,6 @@ void Player_MoveArwingOnRails(Player* player) {
 
     if (gCurrentLevel == LEVEL_VENOM_ANDROSS) {
         player->vel.z += D_Andross_801A7F58;
-    }
-    // @coop: every ship rides Player 1's path, so Player 1's somersault already holds the others back. Make it
-    // equal: while another player somersaults, Player 1 (and the path) follow that loop instead of flying on.
-    if (gCoopMode && (player->num == 0) && !Coop_SeparatePace()) {
-        s32 i;
-
-        for (i = 1; i < gCamCount; i++) {
-            if (Coop_PlayerActive(i) && gPlayer[i].somersault) {
-                player->vel.z = gPlayer[i].vel.z;
-                break;
-            }
-        }
     }
     sp68.x = 0.0f;
     sp68.y = 0.0f;
@@ -6432,6 +6576,7 @@ void Camera_UpdateArwingOnRails(Player* player) {
     f32 var_fv1;
     f32 var_fv0;
     f32 temp;
+    f32 coopOff;
 
     gCsCamEyeX = (player->pos.x - player->xPath) * player->unk_148;
 
@@ -6480,6 +6625,15 @@ void Camera_UpdateArwingOnRails(Player* player) {
         gCsCamEyeZ -= 50.0f;
     }
 
+    // @coop: the camera is worked out where the player would be in formation, then moved to their own spot along
+    // the track, so it follows them exactly (no lag) wherever they fly
+    coopOff = Coop_CameraOffset(player);
+    if (gCoopMode && (player->num >= 0) && (player->num < 4)) {
+        player->cam.eye.z -= sCoopCamOffset[player->num];
+        player->cam.at.z -= sCoopCamOffset[player->num];
+        gCsCamAtZ -= coopOff;
+    }
+
     if (player->somersault) {
         gCsCamEyeZ += 200.0f;
         gCsCamAtY = (player->pos.y - player->yPath) * 0.9f;
@@ -6495,6 +6649,11 @@ void Camera_UpdateArwingOnRails(Player* player) {
     Math_SmoothStepToF(&player->cam.at.x, gCsCamAtX, player->unk_014, 1000.0f, 0.0f);
     Math_SmoothStepToF(&player->cam.at.y, gCsCamAtY, player->unk_018, 1000.0f, 0.0f);
     Math_SmoothStepToF(&player->cam.at.z, gCsCamAtZ, player->unk_014, 1000.0f, 0.0f);
+    if (gCoopMode && (player->num >= 0) && (player->num < 4)) {
+        player->cam.eye.z += coopOff;
+        player->cam.at.z += coopOff;
+        sCoopCamOffset[player->num] = coopOff;
+    }
     Math_SmoothStepToF(&player->unk_014, 1.0f, 1.0f, 0.05f, 0.0f);
     temp = -player->rot.z;
     if (gLevelType == LEVELTYPE_PLANET) {
@@ -7320,6 +7479,7 @@ static void Coop_SpawnPlayer(s32 n) {
     gControllerRumbleTimers[n] = 0;
 
     gCoopHidden[n] = false;
+    Coop_TrackJoin(n);
     LUSLOG_INFO("[coop] P%d joins (lasers %d, bombs %d)", n + 1, gLaserStrength[n], gBombCount[n]);
 }
 
@@ -7393,7 +7553,8 @@ static void Coop_BumpPair(Player* p1, Player* p2, s32* sfxTimer) {
     f32 dz;
     f32 dist;
     f32 overlap;
-    bool sameRail = (gLevelMode == LEVELMODE_ON_RAILS) && !Coop_SeparatePace();
+    // On rails the ships ride the same path; only the screen-space gap counts unless they're at different spots on it
+    bool sameRail = (gLevelMode == LEVELMODE_ON_RAILS) && (fabsf(p2->trueZpos - p1->trueZpos) < 1.0f);
 
     dx = p2->pos.x - p1->pos.x;
     dy = p2->pos.y - p1->pos.y;
@@ -7494,7 +7655,6 @@ void Play_Update(void) {
     }
 
     Coop_BumpPlayers();
-    Coop_PaceUpdate();
 
     Object_Update();
     PlayerShot_UpdateAll();

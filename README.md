@@ -42,8 +42,9 @@ page instead.
   talk, need rescuing and open the alternate routes, so the original campaign is all there.
 - **Every pilot is a real player.** Each player has their own laser upgrades, smart bombs, shields, lock-on reticle
   and HUD. Pick-ups go to whoever grabs them. Upgrades carry over from level to level and only reset when you die.
-- **Shared pace, fair for everyone.** On-rails levels move at one speed. Any player can boost, brake or somersault, and
-  the others fly along. Ships gently bump instead of hurting each other.
+- **Shared pace, fair for everyone.** On-rails levels move at one speed, and any player's boost or brake sets it. A
+  somersault moves only the player doing it: the others fly on, and the looper glides back into formation. Ships
+  gently bump instead of hurting each other.
 - **One team score.** Every player's hits count toward the score and the hit-bonus multiplier. The world map keeps
   your best score for each planet, even when you replay it.
 - **All-range battles your way.** In all-range mode, players can shoot each other for half damage, but can't lock on
@@ -55,9 +56,9 @@ page instead.
 - **Tougher enemies, if you want them.** The **Enemy health** option makes enemies and bosses take 2, 3 or 4 times as
   many hits, for bigger groups. Health bars look the same; they just go down more slowly. **Normal** is the original
   game.
-- **Separate pace (experimental, off by default).** On rails, each player can fly ahead or fall behind on their own,
-  within limits. Fell too far behind? Press **D-pad Up** to catch up with the leader. Player 1 pressing it pulls the
-  players in front back to them. Everyone regroups for boss fights.
+- **Independent Flight Controls (experimental, off by default).** On rails in an Arwing, boosting moves only you ahead
+  and braking lets only you drop back, within limits, and you glide back into formation afterwards. Enemies, radio and
+  scripted events still follow the team. Everyone regroups for boss fights. It takes effect right away.
 
 <p align="center"><img src="docs/screenshots/all-range-radar.png" alt="Katina all-range mode with each player's own radar" width="900"></p>
 
@@ -107,7 +108,6 @@ enhancements and cheats.
 |---|---|
 | Player 1 | Controller 1 (or keyboard: X fire, C bomb, Z bank, WASD steer, Space pause; it works while any of the game's windows has focus) |
 | Players 2–4 | Controllers 2–4 |
-| Catch up (separate pace only) | D-pad Up |
 | Menu | F1 |
 | Full screen | F11 |
 

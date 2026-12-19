@@ -20,6 +20,8 @@
 #include <stdio.h>
 
 void Play_Setup(void);
+f32 Coop_TrackOffset(s32 n);
+bool Coop_SeparatePace(void);
 
 typedef struct {
     const char* name;
@@ -266,8 +268,8 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
         bot->loopHold--;
         bot->stickY = -80;
         buttons |= gBoostButton[port];
-    } else if (CoopTest_Rand(bot, 700) == 0) {
-        bot->loopHold = 20;
+    } else if (CoopTest_Rand(bot, (CoopTest_Env("STARSHIP_COOP_BOT_LOOPS") != NULL) ? 120 : 700) == 0) {
+        bot->loopHold = 20; // STARSHIP_COOP_BOT_LOOPS=1: somersault much more often
     }
     if (CoopTest_Rand(bot, 500) == 0) {
         buttons |= gBombButton[port];
@@ -367,8 +369,22 @@ void CoopTest_Monitor(void) {
         sLastPhase = gLevelPhase;
     }
 
+    // STARSHIP_COOP_TRACE=1: every 6 updates, the path and each player's spot on the track
+    if ((CoopTest_Env("STARSHIP_COOP_TRACE") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
+        ((sUpdates % 6) == 0)) {
+        char tr[256];
+        s32 tl = snprintf(tr, sizeof(tr), "tr path=%.0f vel=%.1f eng=%d", gPathProgress, gPathVelZ,
+                          Coop_SeparatePace());
+
+        for (i = 0; (i < gCamCount) && (tl < (s32) sizeof(tr) - 40); i++) {
+            tl += snprintf(tr + tl, sizeof(tr) - tl, " P%d:%d/%d/%.0f/%.0f", i + 1, gPlayer[i].state,
+                           gPlayer[i].somersault, Coop_TrackOffset(i), gPlayer[i].cam.eye.z);
+        }
+        CoopTest_File(tr);
+    }
+
     if (now - sLastLog >= 5.0) {
-        char line[512];
+        char line[768];
         s32 len;
         s32 actors = 0;
 
@@ -382,9 +398,10 @@ void CoopTest_Monitor(void) {
                        gPathProgress, gObjectLoadIndex, actors);
         if ((gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
             for (i = 0; (i < gCamCount) && (len < (s32) sizeof(line) - 80); i++) {
-                len += snprintf(line + len, sizeof(line) - len, " | P%d st=%d hid=%d sh=%d las=%d bmb=%d z=%.0f y=%.0f",
-                                i + 1, gPlayer[i].state, (i > 0) ? gCoopHidden[i] : 0, gPlayer[i].shields,
-                                gLaserStrength[i], gBombCount[i], gPlayer[i].pos.z, gPlayer[i].pos.y);
+                len += snprintf(line + len, sizeof(line) - len,
+                                " | P%d st=%d hid=%d sh=%d las=%d bmb=%d z=%.0f y=%.0f off=%.0f", i + 1,
+                                gPlayer[i].state, (i > 0) ? gCoopHidden[i] : 0, gPlayer[i].shields, gLaserStrength[i],
+                                gBombCount[i], gPlayer[i].pos.z, gPlayer[i].pos.y, Coop_TrackOffset(i));
             }
             len += snprintf(line + len, sizeof(line) - len, " | team %d %d %d hits %d", gTeamShields[1],
                             gTeamShields[2], gTeamShields[3], gHitCount);

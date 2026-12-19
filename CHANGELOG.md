@@ -17,12 +17,18 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Enemy health option** (Normal, 2x, 3x, 4x). Enemies and bosses take more hits. Health bars look the same, and
   boss phases, scripted events and mission goals work as before. **Normal is exactly the original game.** Obstacles,
   item containers and scenery (meteors, boulders, mines, barriers, oysters, supply crates) are not made tougher.
-- **Separate pace (experimental, off by default).** On rails, each player can get ahead or fall behind, within
-  limits. **D-pad Up** catches you up with the leader; Player 1 pressing it pulls the players in front back.
-  Everyone regroups for boss fights.
+- **Independent Flight Controls (experimental, off by default).** In the Co-op menu. On rails in an Arwing, boosting
+  moves only you ahead and braking lets only you fall behind, within limits, and you glide back into formation
+  afterwards. The level itself (enemies, scripted events, radio, bosses) still follows the team, so nobody misses an
+  encounter or sets one off early. Takes effect right away, no restart needed.
 
 ### Changed
 
+- **A somersault no longer stops everyone.** In the original game the whole level follows the ship doing a loop, so in
+  co-op one player's somersault held up every other player. Now only the player doing it drifts back a little; the
+  others keep flying, shooting and steering, and the looping player glides back into formation. The loop itself, and
+  dodging with it, work as before. Single player is unchanged; so are all-range mode, the Landmaster and the Blue
+  Marine.
 - **Falco, Slippy and Peppy fly with you again in every co-op mode.** In 0.9.0 the AI Falco sat out co-op missions, so
   his rescue, his lines and the Corneria route that needs him were missing. Now the AI team is there for 2, 3 and 4
   players, as in the original campaign. The cheats that remove teammates still work.
@@ -43,8 +49,8 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Radar marks:** with 3 or 4 players, the other players' radar marks could take over the AI teammates' marks. Each
   now has its own.
 - **Radar marks near the ground:** the versus-mode rule that hides ships flying low no longer hides co-op players.
-- **Separate pace:** Player 1's catch-up jump could skip part of the level, so no more enemies appeared for the rest of
-  it. Player 1 now regroups the others instead of jumping.
+- **Enemy health:** Falco, Slippy and Peppy took less damage in boss fights (Star Wolf and others) with Enemy health
+  above Normal. Friendly pilots are no longer affected.
 - **Things moving faster with more players:** some of the original game's drawing code also moves things along. With
   one view per player it ran 2 to 4 times per frame. Fixed:
   - Area 6's boss: arm explosions, damage sounds and radio lines.
@@ -60,6 +66,11 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 - Automated test mode: `STARSHIP_COOP_AUTOTEST`, `STARSHIP_COOP_BOT`, `STARSHIP_COOP_TEST_SECONDS` and
   `STARSHIP_COOP_SEED`. See `src/port/CoopTest.c`. It does nothing unless those environment variables are set.
+  `STARSHIP_COOP_BOT_LOOPS=1` makes the bots somersault often, and `STARSHIP_COOP_TRACE=1` logs each player's spot
+  along the track.
+- Flight tuning (in `starship.cfg.json`, not in the menu): `gCoopFlightMaxAhead` (700), `gCoopFlightMaxBehind`
+  (1100), `gCoopFlightRecoverRate` (0.04), `gCoopFlightRecoverMax` (12), `gCoopFlightLoopLag` (0.2) and
+  `gCoopFlightBoostGain` (1.0).
 
 ## v0.9.0 Public Beta
 

@@ -280,6 +280,7 @@ extern bool gCoopHidden[4];
 bool Coop_PlayerActive(s32 n);
 // @coop: the "separate pace" option: on-rails, each player flies at their own pace instead of all sharing one
 bool Coop_SeparatePace(void);
+bool Coop_IndependentFlight(void);
 // @coop: objects are culled behind the rearmost player's camera (Player 1's unless separate pace is on)
 f32 Coop_CullEyeZ(void);
 // @coop: false when this object was already drawn (and moved along) by another player's view this frame

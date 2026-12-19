@@ -800,10 +800,13 @@ void DrawCoopMenu() {
                            "just go down more slowly. Co-op only.",
                 .defaultIndex = 0,
             });
-        UIWidgets::CVarCheckbox("Separate pace (experimental)", "gCoopSeparatePace", {
-                .tooltip = "On rails, each player boosts, brakes and loops at their own pace instead of everyone "
-                           "sharing one, so you can pass each other or fall behind (within reach of Player 1, who "
-                           "carries the level along). Fallen behind? Press D-pad Up to catch up with the leader."
+        UIWidgets::CVarCheckbox("Independent Flight Controls (Experimental)", "gCoopIndependentFlight", {
+                .tooltip = "On-rails Arwing flight only. Off: everyone flies at one shared pace, and anyone's boost "
+                           "or brake sets it. On: boosting moves only you ahead and braking lets only you fall "
+                           "behind, within limits; you ease back into formation afterwards. The level, enemies and "
+                           "scripted events still follow the team. Somersaults only ever move the player doing them. "
+                           "Takes effect right away, no restart needed.",
+                .defaultValue = false
             });
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
