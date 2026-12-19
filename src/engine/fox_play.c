@@ -2288,7 +2288,9 @@ void Player_CollisionCheck(Player* player) {
 
     Player_CheckItemCollect(player);
 
-    if (gCamCount == 4) {
+    // Versus mode: ships that collide damage each other. @coop: not in co-op, where teammates just bump apart (see
+    // Coop_BumpPlayers); this used to switch on for 4-player co-op because versus mode is also 4 players.
+    if ((gCamCount == 4) && !gCoopMode) {
         for (opponent = &gPlayer[3], i = 3; i >= 0; i--, opponent--) {
             if ((i != gPlayerNum) && (opponent->state == PLAYERSTATE_ACTIVE)) {
                 spC8.x = 25.0f;
@@ -6478,7 +6480,8 @@ void Player_Update(Player* player) {
                 Math_SmoothStepToF(&player->cam.eye.z, player->trueZpos + gPathProgress + 500.0f, 0.05f, 20.0f, 0.0f);
             }
             if (player->csTimer == 0) {
-                if (gCamCount == 4) {
+                // @coop: versus mode is also 4 players; in co-op a crash ends the usual way (fade out, try again)
+                if ((gCamCount == 4) && !gCoopMode) {
                     player->state = PLAYERSTATE_VS_STANDBY;
                     player->csTimer = 200;
                 } else {

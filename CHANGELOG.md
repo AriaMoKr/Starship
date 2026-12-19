@@ -41,6 +41,9 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **4-player co-op used versus-mode rules in two places:** players took damage when they flew into each other (they now
+  just bump apart, as with 2 or 3 players), and Player 1 being shot down could leave the game stuck instead of
+  restarting the mission.
 - **Players 3 and 4 had no controls.** Only Player 1's controller slot got buttons automatically, so controllers 3
   and 4 were assigned but did nothing. Players 2 to 4 now get the standard gamepad layout when their slot has never
   been set up (custom layouts are kept).
