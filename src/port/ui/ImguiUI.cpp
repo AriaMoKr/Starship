@@ -895,6 +895,12 @@ void DrawPostFxMenu() {
         PfxSlider("Shadow strength", "gPfxShadowStrength", 0.0f, 1.0f, 0.6f, shadows, "How dark the shadows are");
         PfxSlider("Shadow length", "gPfxShadowLength", 20.0f, 1000.0f, 200.0f, shadows,
                   "How far shadows reach, in game units", "%.0f");
+        UIWidgets::CVarCheckbox("Shade sides facing away from the sun", "gPfxShadowBackfaces",
+                                { .tooltip = "Walls and slopes turned away from the sun go into shadow too, even "
+                                             "where the game's own lighting leaves them bright",
+                                  .disabled = !shadows,
+                                  .disabledTooltip = "Turn sun contact shadows on first",
+                                  .defaultValue = true });
         UIWidgets::CVarCheckbox("Show shading only", "gPfxAODebug",
                                 { .tooltip = "Shows just the AO and shadows in grey, to see what the sliders do. Turn "
                                              "it off to play",

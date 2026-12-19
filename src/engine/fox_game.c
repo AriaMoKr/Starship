@@ -414,6 +414,20 @@ static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f3
     return count + 1;
 }
 
+// Shots and blasts glow: while they're drawn they don't write depth, so AO and sun shadows neither shade them nor
+// let them cast shadows. They still hide behind things
+void Pfx_GlowBegin(void) {
+    if (CVarGetInteger("gPostFx", 0) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0))) {
+        gsSPPostFx(gMasterDisp++, 8);
+    }
+}
+
+void Pfx_GlowEnd(void) {
+    if (CVarGetInteger("gPostFx", 0) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0))) {
+        gsSPPostFx(gMasterDisp++, 9);
+    }
+}
+
 // Post effects on the 3D scene drawn so far, before the HUD. Tells the renderer this view's camera, the sun's
 // direction and where the lasers, bombs and explosions are
 static void Pfx_MarkScene(void) {

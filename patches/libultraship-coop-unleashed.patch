@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..c3d88b35 100644
+index 806a858e..f18edc5e 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..c3d88b35 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1203 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1211 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -591,6 +591,7 @@ index 806a858e..c3d88b35 100644
 +    float ao2[4];    // width, height, tan(fov/2), on
 +    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
 +    float sun[4];    // sun direction, number of lights
++    float shadow2[4]; // shade sides facing away from the sun
 +};
 +
 +// What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
@@ -654,6 +655,7 @@ index 806a858e..c3d88b35 100644
 +    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags; float4 uAo; float4 uAo2;
 +    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
 +    float4 uSun; // sun direction (towards it, view space), number of lights
++    float4 uShadow2; // shade sides facing away from the sun
 +};
 +cbuffer LB : register(b1) {
 +    float4 uLight[64]; // per light: position (view space), reach; colour
@@ -880,7 +882,12 @@ index 806a858e..c3d88b35 100644
 +
 +    float lit = 1.0;
 +    float3 L = uSun.xyz;
-+    if (uAo3.y > 0.5 && dot(N, L) > 0.02) {
++    float facing = dot(N, L);
++    if (uAo3.y > 0.5 && uShadow2.x > 0.5 && facing < 0.15) {
++        // A side facing away from the sun is in its own shadow (blended in, so edges don't pop)
++        lit = smoothstep(-0.1, 0.15, facing);
++    }
++    if (uAo3.y > 0.5 && facing > 0.02) {
 +        // Contact shadows: step from the surface towards the sun; anything in the way shades it
 +        const int SS = 16;
 +        float len = uAo3.z;
@@ -898,7 +905,7 @@ index 806a858e..c3d88b35 100644
 +            int2 q = int2((ndc.x * 0.5 + 0.5) * uAo2.x, (0.5 - ndc.y * 0.5) * uAo2.y);
 +            float gap = S.z - linZ(loadDepth(q));
 +            if (gap > S.z * 0.004 + 1.0 && gap < len * 0.6 + 40.0) {
-+                lit = (float)(s - 1) / SS * 0.5; // softer towards the end of the ray
++                lit = min(lit, (float)(s - 1) / SS * 0.5); // softer towards the end of the ray
 +                break;
 +            }
 +        }
@@ -1219,6 +1226,7 @@ index 806a858e..c3d88b35 100644
 +    cb.sun[1] = view.sun[1];
 +    cb.sun[2] = view.sun[2];
 +    cb.sun[3] = 0.0f;
++    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
 +    if (FAILED(mContext.As(&ctx))) {
@@ -1410,7 +1418,7 @@ index d95bcc0d..ff280d37 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..1a245564 100644
+index 607909ec..634e32bc 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -1426,7 +1434,16 @@ index 607909ec..1a245564 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -3494,6 +3500,24 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+@@ -1404,7 +1410,7 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     }
+ 
+     bool depth_test = (mRsp->geometry_mode & G_ZBUFFER) == G_ZBUFFER;
+-    bool depth_mask = (mRdp->other_mode_l & Z_UPD) == Z_UPD;
++    bool depth_mask = ((mRdp->other_mode_l & Z_UPD) == Z_UPD) && !mPfxGlow;
+     uint8_t depth_test_and_mask = (depth_test ? 1 : 0) | (depth_mask ? 2 : 0);
+     if (depth_test_and_mask != mRenderingState.depth_test_and_mask) {
+         Flush();
+@@ -3494,6 +3500,32 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
      return false;
  }
  
@@ -1436,6 +1453,14 @@ index 607909ec..1a245564 100644
 +    F3DGfx* cmd = *cmd0;
 +    // Stage, plus which player's view this is (in the second word) for the view's own camera and lights
 +    int stage = (C0(0, 8) & 15) | (int)((cmd->words.w1 & 3) << 4);
++    // Stages 8 and 9 bracket glowing shots (no depth writes in between) and draw nothing themselves
++    if ((stage & 15) == 8 || (stage & 15) == 9) {
++        gfx->mPfxGlow = ((stage & 15) == 8);
++        return false;
++    }
++    if ((stage & 15) == 2) {
++        gfx->mPfxGlow = false; // end of the frame
++    }
 +    // (mActiveFrameBuffer is only valid while mFbActive)
 +    int fb = (gfx->mFbActive && gfx->mActiveFrameBuffer != gfx->mFrameBuffers.end())
 +                 ? gfx->mActiveFrameBuffer->first
@@ -1451,7 +1476,7 @@ index 607909ec..1a245564 100644
  bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      F3DGfx* cmd = *cmd0;
-@@ -3967,6 +3991,7 @@ static constexpr UcodeHandler otrHandlers = {
+@@ -3967,6 +3999,7 @@ static constexpr UcodeHandler otrHandlers = {
      { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
      { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
      { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
@@ -1459,7 +1484,7 @@ index 607909ec..1a245564 100644
  };
  
  static constexpr UcodeHandler f3dex2Handlers = {
-@@ -4356,7 +4381,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4356,7 +4389,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -1482,7 +1507,7 @@ index 607909ec..1a245564 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4671,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4679,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -1523,7 +1548,7 @@ index 607909ec..1a245564 100644
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index e9e3f3b4..159b0191 100644
+index e9e3f3b4..71e9271c 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
 @@ -345,6 +345,8 @@ struct FBInfo {
@@ -1535,6 +1560,14 @@ index e9e3f3b4..159b0191 100644
  };
  
  struct MaskedTextureEntry {
+@@ -499,6 +501,7 @@ class Interpreter {
+     uintptr_t mSegmentPointers[MAX_SEGMENT_POINTERS]{};
+ 
+     bool mFbActive{};
++    bool mPfxGlow{}; // @coop: drawing shots: no depth writes, so post effects (AO, shadows) don't see them
+     bool mRendersToFb{}; // game_renders_to_framebuffer;
+     std::map<int, FBInfo>::iterator mActiveFrameBuffer;
+     std::map<int, FBInfo> mFrameBuffers;
 diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
 index d212d59a..0c7c0aa4 100644
 --- a/src/graphic/Fast3D/lus_gbi.h

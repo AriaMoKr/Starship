@@ -290,7 +290,11 @@ float4 PSMain(PSInput input, float4 screenSpace : SV_Position) : SV_TARGET {
 
     texel = WRAP(texel, -0.51, 1.51);
     texel = clamp(texel, 0.0, 1.0);
-    // TODO discard if alpha is 0?
+    // @coop: fully see-through pixels draw nothing, so skip them; otherwise they still write depth and the post
+    // effects (AO, shadows, lights) see sprites as solid squares. Invisible depth masks keep writing.
+    @if(o_alpha && !o_invisible)
+        if (texel.a < 1.0 / 255.0) discard;
+    @end
     @if(o_fog)
         @if(o_alpha)
             texel = float4(lerp(texel.rgb, input.fog.rgb, input.fog.a), texel.a);

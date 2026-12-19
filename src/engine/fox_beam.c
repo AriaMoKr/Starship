@@ -2377,9 +2377,13 @@ void PlayerShot_UpdateAll(void) {
     }
 }
 
+extern void Pfx_GlowBegin(void);
+extern void Pfx_GlowEnd(void);
+
 void PlayerShot_DrawAll(void) {
     s32 i;
 
+    Pfx_GlowBegin();
     for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
         gPlayerShots[i].index = i;
         if (gPlayerShots[i].obj.status != SHOT_FREE) {
@@ -2393,4 +2397,5 @@ void PlayerShot_DrawAll(void) {
             }
         }
     }
+    Pfx_GlowEnd();
 }

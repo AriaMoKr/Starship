@@ -1972,6 +1972,9 @@ void Object_DrawAll(s32 cullDirection) {
                        gAmbientB);
 }
 
+extern void Pfx_GlowBegin(void);
+extern void Pfx_GlowEnd(void);
+
 void Effect_DrawAll(s32 arg0) {
     s32 i;
     Boss* boss;
@@ -1981,6 +1984,13 @@ void Effect_DrawAll(s32 arg0) {
 
     for (i = 0, effect = &gEffects[0]; i < ARRAY_COUNT(gEffects); i++, effect++) {
         if (effect->obj.status >= OBJ_ACTIVE) {
+            // @coop: shots and explosions glow (see Pfx_GlowBegin)
+            bool glow = (effect->obj.id == OBJ_EFFECT_ENEMY_LASER_1) ||
+                        ((effect->obj.id >= OBJ_EFFECT_376) && (effect->obj.id <= OBJ_EFFECT_378)) ||
+                        ((effect->obj.id >= OBJ_EFFECT_380) && (effect->obj.id <= OBJ_EFFECT_386));
+            if (glow) {
+                Pfx_GlowBegin();
+            }
             FrameInterpolation_RecordOpenChild(effect, i);
 
             if (effect->info.unk_14 == 1) {
@@ -2005,6 +2015,9 @@ void Effect_DrawAll(s32 arg0) {
             }
 
             FrameInterpolation_RecordCloseChild();
+            if (glow) {
+                Pfx_GlowEnd();
+            }
         }
     }
 
