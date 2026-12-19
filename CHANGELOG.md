@@ -35,6 +35,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Every player's lasers have their own colour:** Player 1 green, Player 2 red, Player 3 cyan, Player 4 gold. With the hyper laser they turn purple, for everyone. Dynamic lights from lasers use the same colour, and one shared brightness and spread setting covers every player's lasers.
 - Post Effects: dynamic lights **fade in and out** instead of switching off the moment a shot or blast is gone (Fade time setting).
 - Post Effects: **booster lights** in each player's engine colour, brighter while boosting and dimmer while braking; **ring lights** that flicker gently, yellow for gold rings and white for silver; the **bomb blast light** goes from light orange to light blue to blue as it fades.
+- Post Effects: **Show AO only** shows just the ambient occlusion, without the sun shadows. Highlight protection now works with Colour grading off too, and booster lights are paler so every player's shows on any ground.
 - Post Effects no longer touch the reticles, lock-on markers and wingman markers, so they stay crisp and true to colour.
 - Post Effects: **Highlight protection** keeps clouds, bright sprites and explosions from blowing out to flat white: their brightest parts roll off smoothly instead of clipping.
   grading (exposure, contrast, saturation, vibrance, temperature, tint, gamma), vignette, film grain and test

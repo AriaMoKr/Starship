@@ -766,7 +766,7 @@ static const PfxFloat sPfxFloats[] = {
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
                                      "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
-                                     "gPfxAODebug",   "gPfxAOMode", "gPfxShadows", "gPfxLights" };
+                                     "gPfxAODebug",   "gPfxAOOnly",    "gPfxAOMode", "gPfxShadows", "gPfxLights" };
 // Light from shots and blasts: colour, brightness and spread (reach, in game units) for each kind. Keep in step with
 // kPfxLightKinds in libultraship's gfx_direct3d11.cpp
 struct PfxLightDef {
@@ -927,6 +927,11 @@ void DrawPostFxMenu() {
                                              "it off to play",
                                   .disabled = !(on || shadows),
                                   .disabledTooltip = "Turn AO or shadows on first" });
+        UIWidgets::CVarCheckbox("Show AO only", "gPfxAOOnly",
+                                { .tooltip = "Shows just the ambient occlusion in grey, without the sun shadows. Turn "
+                                             "it off to play",
+                                  .disabled = !on,
+                                  .disabledTooltip = "Turn ambient occlusion on first" });
 
         PfxHeading("Lights from shots and blasts");
         UIWidgets::CVarCheckbox("Dynamic lights", "gPfxLights",
@@ -987,9 +992,10 @@ void DrawPostFxMenu() {
         on = CVarGetInteger("gPfxGrade", 0) != 0;
         PfxSlider("Exposure", "gPfxExposure", -2.0f, 2.0f, 0.0f, on, "Overall brightness, in stops");
         PfxSlider("Contrast", "gPfxContrast", 0.5f, 1.5f, 1.0f, on, "1 = unchanged");
-        PfxSlider("Highlight protection", "gPfxHighlights", 0.0f, 1.0f, 0.0f, on,
+        PfxSlider("Highlight protection", "gPfxHighlights", 0.0f, 1.0f, 0.0f, true,
                   "Keeps bright things (clouds, sprites, explosions) from blowing out to flat white: their brightest "
-                  "parts roll off smoothly instead of clipping. Raise it if clouds lose their detail");
+                  "parts roll off smoothly instead of clipping. Raise it if clouds lose their detail. Works even with "
+                  "Colour grading off");
         PfxSlider("Saturation", "gPfxSaturation", 0.0f, 2.0f, 1.0f, on, "Colour strength. 0 = black and white");
         PfxSlider("Vibrance", "gPfxVibrance", -1.0f, 1.0f, 0.0f, on,
                   "Like saturation, but mostly boosts dull colours and leaves strong ones alone");

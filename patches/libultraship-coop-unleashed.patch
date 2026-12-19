@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..85f490c6 100644
+index 806a858e..cb484f5a 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..85f490c6 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1241 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1247 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -777,6 +777,10 @@ index 806a858e..85f490c6 100644
 +    if (uAo2.w > 0.0) {
 +        float2 a = aoTex.Sample(sLin, i.uv).rg;
 +        float occl = pow(saturate(a.r), uAo.y) * lerp(1.0, saturate(a.g), uAo3.w);
++        if (uAo2.w > 2.5) {
++            float aoOnly = pow(saturate(a.r), uAo.y);
++            return float4(toGam(aoOnly.xxx), 1.0); // "Show AO only"
++        }
 +        if (uAo2.w > 1.5) {
 +            return float4(toGam(occl.xxx), 1.0); // "Show shading only"
 +        }
@@ -1070,7 +1074,8 @@ index 806a858e..85f490c6 100644
 +    const bool vignette = scene && CVarGetInteger("gPfxVignette", 0);
 +    const bool grain = scene && CVarGetInteger("gPfxGrain", 0);
 +    const bool scan = (stage == 2) && CVarGetInteger("gPfxScanlines", 0);
-+    if (!(smooth || sharpen || bloom || ao || lights || grade || vignette || grain || scan)) {
++    const bool tone = scene && (CVarGetFloat("gPfxHighlights", 0.0f) > 0.0f); // works with grading on or off
++    if (!(smooth || sharpen || bloom || ao || lights || grade || vignette || grain || scan || tone)) {
 +        return;
 +    }
 +
@@ -1253,7 +1258,7 @@ index 806a858e..85f490c6 100644
 +    cb.sun[2] = view.sun[2];
 +    cb.sun[3] = 0.0f;
 +    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
-+    cb.tone[0] = grade ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
++    cb.tone[0] = tone ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
 +    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
 +    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);
 +
@@ -1312,7 +1317,8 @@ index 806a858e..85f490c6 100644
 +            cb.flags[2] = 0.0f;
 +            cb.flags[3] = 1.0f;
 +            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), W, H, W, H);
-+            cb.ao2[3] = CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f;
++            // 1 normal, 2 "Show shading only" (AO and sun shadows), 3 "Show AO only"
++            cb.ao2[3] = CVarGetInteger("gPfxAOOnly", 0) ? 3.0f : (CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f);
 +        }
 +        if (lights) {
 +            // Each light's colour, brightness and reach come from the menu, so they can be tuned while paused

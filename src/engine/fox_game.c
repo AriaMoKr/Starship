@@ -692,7 +692,9 @@ static void Pfx_MarkScene(void) {
         // exhaust (in single player: red on planets, blue in space)
         for (i = 0; i < ((gCoopMode && !gVersusMode) ? gCamCount : 1); i++) {
             static const f32 sBoost[4][3] = {
-                { 0.35f, 0.55f, 1.0f }, { 1.0f, 0.35f, 0.25f }, { 0.35f, 1.0f, 0.4f }, { 1.0f, 0.7f, 0.2f }
+                // Pale, so they show on any surface (lights mostly brighten a surface's own colour: a deep blue
+                // light barely shows on green or brown ground)
+                { 0.6f, 0.78f, 1.0f }, { 1.0f, 0.5f, 0.42f }, { 0.55f, 1.0f, 0.6f }, { 1.0f, 0.8f, 0.45f }
             };
             Player* p = &gPlayer[i];
             f32 glow = p->unk_194; // engine glow size: 1 cruising, up to 5 boosting, 0.3 braking
