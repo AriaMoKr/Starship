@@ -3568,6 +3568,25 @@ void HUD_CoopPlayer_Draw(s32 n) {
     static f32 sBombColorsArr[4][6];
     static f32 sBombAnimArr[4];
     static f32 sShieldScaleArr[4];
+    // Their own gold ring display (the ring slots' animation) and shield upgrade (green flash, then a refill)
+    static s32 sRingIworkArr[4][20];
+    static f32 sRingFworkArr[4][20];
+    static s32 sRingTimerArr[4][20];
+    static u8 sRingShownArr[4];
+    static s32 sUpgradeTimerArr[4];
+    static bool sUpgradedArr[4];
+    // The team score next to the rings, with its own digit roll
+    static f32 sScoreRollArr[4][3];
+    static s32 sScoreShownArr[4];
+    f32 p1ScoreRoll[3] = { D_hud_80161720[0], D_hud_80161720[1], D_hud_80161720[2] };
+    s32 p1ScoreShown = gDisplayedHitCount;
+    s32 p1RingIwork[20];
+    f32 p1RingFwork[20];
+    s32 p1RingTimer[20];
+    u8 p1Rings = gGoldRingCount[0];
+    u8 p1RingsShown = gGoldRingCount[1];
+    u8 rings = gCoopGoldRings[n];
+    f32 shieldTarget;
 #define sInit sInitArr[n]
 #define sP2BombState sBombStateArr[n]
 #define sP2HudBombCount sHudBombCountArr[n]
@@ -3587,15 +3606,39 @@ void HUD_CoopPlayer_Draw(s32 n) {
     s32 savedPlayerNum = gPlayerNum;
     Player* p2 = &gPlayer[n];
 
+    bool ringsReset = !sInit || (D_hud_80161730 == 0) || (rings < sRingShownArr[n]); // lost rings: start over
+
     if (!sInit || (D_hud_80161730 == 0)) {
         sInit = true;
         sP2BombState = BOMB_COUNTER_INIT;
         sP2HudBombCount = gBombCount[n];
         sP2BombAnim = 0.0f;
-        sP2ShieldScale = 1.0f;
+        sP2ShieldScale = (rings >= 3) ? 1.5f : 1.0f;
         for (s32 i = 0; i < 6; i++) {
             sP2BombColors[i] = 255.0f;
         }
+    }
+    if (ringsReset) {
+        // The ring slots as they stand (the same as Player 1's at the start of a level)
+        for (s32 i = 0; i < 20; i++) {
+            sRingIworkArr[n][i] = 0;
+            sRingFworkArr[n][i] = 0.0f;
+            sRingTimerArr[n][i] = 0;
+        }
+        if (rings != 0) {
+            s32 shown = rings % 3;
+
+            for (s32 i = 0; i < shown; i++) {
+                sRingIworkArr[n][i + 1] = 1;
+            }
+        }
+        sRingShownArr[n] = rings;
+        sUpgradeTimerArr[n] = 0;
+        sUpgradedArr[n] = (rings >= 3);
+    }
+    if (D_hud_80161730 == 0) {
+        sScoreShownArr[n] = gHitCount;
+        sScoreRollArr[n][0] = sScoreRollArr[n][1] = sScoreRollArr[n][2] = 0.0f;
     }
 
     // Swap in Player 2's state
@@ -3616,14 +3659,85 @@ void HUD_CoopPlayer_Draw(s32 n) {
         HUD_Radar();
     }
 
-    // Shield gauge
+    // Shield gauge: half as big again with 3 gold rings, after a green flash and a refill (as for Player 1)
+    if ((rings >= 3) && !sUpgradedArr[n]) {
+        sUpgradedArr[n] = true;
+        sUpgradeTimerArr[n] = 55;
+    } else if (rings < 3) {
+        sUpgradedArr[n] = false;
+        sUpgradeTimerArr[n] = 0;
+    }
+    if ((sUpgradeTimerArr[n] > 0) && (gPlayState != PLAY_PAUSE)) {
+        if (--sUpgradeTimerArr[n] == 0) {
+            p2->heal += 128;
+        }
+    }
+    shieldTarget = ((rings >= 3) && (sUpgradeTimerArr[n] == 0)) ? 1.5f : 1.0f;
+    Math_SmoothStepToF(&sP2ShieldScale, shieldTarget, 0.02f, 1000.0f, 0.001f);
     D_801617A8 = sP2ShieldScale;
     D_801617AC = p2->shields / ((256.0f * D_801617A8) - 1.0f);
     if (D_801617AC > 1.0f) {
         D_801617AC = 1.0f;
     }
     D_800D1EB4 = D_800D1EB8 = D_800D1EBC = 255;
+    if (((sUpgradeTimerArr[n] != 0) || ((shieldTarget - sP2ShieldScale) > 0.1f)) && ((gGameFrameCount & 2) != 0)) {
+        D_800D1EB4 = 0;
+        D_800D1EBC = 0;
+    }
     HUD_PlayerShieldGauge_Draw(20.0f, 18.0f);
+
+    // Gold rings: swap in this player's count and ring slots, draw, keep them
+    for (s32 i = 0; i < 20; i++) {
+        p1RingIwork[i] = sGoldRingsIwork[i];
+        p1RingFwork[i] = sGoldRingsFwork[i];
+        p1RingTimer[i] = D_80161900[i];
+        sGoldRingsIwork[i] = sRingIworkArr[n][i];
+        sGoldRingsFwork[i] = sRingFworkArr[n][i];
+        D_80161900[i] = sRingTimerArr[n][i];
+    }
+    gGoldRingCount[0] = rings;
+    gGoldRingCount[1] = sRingShownArr[n];
+    HUD_GoldRings_Draw();
+    sRingShownArr[n] = gGoldRingCount[1];
+    for (s32 i = 0; i < 20; i++) {
+        sRingIworkArr[n][i] = sGoldRingsIwork[i];
+        sRingFworkArr[n][i] = sGoldRingsFwork[i];
+        sRingTimerArr[n][i] = D_80161900[i];
+        sGoldRingsIwork[i] = p1RingIwork[i];
+        sGoldRingsFwork[i] = p1RingFwork[i];
+        D_80161900[i] = p1RingTimer[i];
+    }
+    gGoldRingCount[0] = p1Rings;
+    gGoldRingCount[1] = p1RingsShown;
+
+    // The team score, in the same colours as Player 1's (Player 1's HUD times the medal flash)
+    D_hud_80161720[0] = sScoreRollArr[n][0];
+    D_hud_80161720[1] = sScoreRollArr[n][1];
+    D_hud_80161720[2] = sScoreRollArr[n][2];
+    gDisplayedHitCount = sScoreShownArr[n];
+    RCP_SetupDL(&gMasterDisp, SETUPDL_76_OPTIONAL);
+    if ((gMedalFlashTimer % 2) != 0) {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, 255);
+    } else if (gMedalStatus) {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 200, 100, 50, 255);
+    } else {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 90, 160, 200, 255);
+    }
+    {
+        // The score display also tells the game when to drop a bonus item (all-range mode); only Player 1's may
+        u16 dropItem = gDropHitCountItem;
+
+        HUD_Score_Draw(24.0f, 30.0f);
+        gDropHitCountItem = dropItem;
+    }
+    sScoreRollArr[n][0] = D_hud_80161720[0];
+    sScoreRollArr[n][1] = D_hud_80161720[1];
+    sScoreRollArr[n][2] = D_hud_80161720[2];
+    sScoreShownArr[n] = gDisplayedHitCount;
+    D_hud_80161720[0] = p1ScoreRoll[0];
+    D_hud_80161720[1] = p1ScoreRoll[1];
+    D_hud_80161720[2] = p1ScoreRoll[2];
+    gDisplayedHitCount = p1ScoreShown;
 
     RCP_SetupDL_36();
     if ((gLevelMode != LEVELMODE_TURRET) && (D_hud_80161708 != 0)) {

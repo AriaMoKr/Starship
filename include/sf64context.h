@@ -288,6 +288,10 @@ bool Coop_FirstDraw(const void* obj);
 // @coop: the share of a hit's damage an enemy or boss actually loses (the "enemy health" option)
 s32 Coop_EnemyDmg(s32 damage);
 s32 Coop_EnemyDmgEvent(s32 damage, s32 eventType);
+// @coop: each player's own gold rings (Player 1's are gGoldRingCount[0], as in the original)
+extern u8 gCoopGoldRings[4];
+u8* Coop_GoldRingCount(s32 playerNum);
+s32 Play_GetMaxShieldsFor(s32 playerNum);
 extern bool gCoopForce43;
 extern float gCoopViewAspect;
 extern bool gCoopRetryToMap;

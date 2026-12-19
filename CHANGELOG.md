@@ -29,6 +29,9 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
   others keep flying, shooting and steering, and the looping player glides back into formation. The loop itself, and
   dodging with it, work as before. Single player is unchanged; so are all-range mode, the Landmaster and the Blue
   Marine.
+- **Gold rings belong to whoever flies through them.** Each player has their own count: 3 rings make that player's
+  shield gauge bigger, and 6 give the team an extra life. Every player's view shows their own rings and the team
+  score next to them. As in the original, being shot down loses the rings picked up in that level.
 - **Falco, Slippy and Peppy fly with you again in every co-op mode.** In 0.9.0 the AI Falco sat out co-op missions, so
   his rescue, his lines and the Corneria route that needs him were missing. Now the AI team is there for 2, 3 and 4
   players, as in the original campaign. The cheats that remove teammates still work.
@@ -41,6 +44,8 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Retry's world map was mostly black.** Only the planet you'd just left was drawn; now the whole Lylat system
+  is shown.
 - **4-player co-op used versus-mode rules in two places:** players took damage when they flew into each other (they now
   just bump apart, as with 2 or 3 players), and Player 1 being shot down could leave the game stuck instead of
   restarting the mission.

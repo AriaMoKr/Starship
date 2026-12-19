@@ -196,7 +196,7 @@ void AllRange_GreatFoxRepair(Player* player) {
                 gCsCamEyeY = -346.0f;
                 gCsCamEyeZ = 305.0f;
 
-                player->shields = Play_GetMaxShields();
+                player->shields = Play_GetMaxShieldsFor(player->num); // @coop
                 player->arwing.rightWingState = WINGSTATE_INTACT;
                 player->arwing.leftWingState = WINGSTATE_INTACT;
 

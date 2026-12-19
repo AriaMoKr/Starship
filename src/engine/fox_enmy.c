@@ -2349,13 +2349,17 @@ void ItemSupplyRing_Update(Item* this) {
                     gPlayer[this->playerNum].heal += 32;
                     Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_SHIELD_RING, this->playerNum);
                 } else if (this->obj.id == OBJ_ITEM_GOLD_RING) {
-                    gGoldRingCount[0]++;
-                    if (gGoldRingCount[0] == 3) {
+                    // @coop: the ring goes to whoever picked it up
+                    u8* rings = Coop_GoldRingCount(this->playerNum);
+
+                    (*rings)++;
+                    if (*rings == 3) {
                         Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_SHIELD_UPGRADE, this->playerNum);
-                    } else if (gGoldRingCount[0] == 6) {
+                    } else if (*rings == 6) {
                         Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_ONE_UP, this->playerNum);
                         if (gCurrentLevel != LEVEL_TRAINING) {
-                            gLifeCount[this->playerNum]++;
+                            // @coop: the team shares Player 1's lives
+                            gLifeCount[gCoopMode ? 0 : this->playerNum]++;
                         }
                         gPlayer[this->playerNum].heal += 32;
                         BonusText_Display(gPlayer[this->playerNum].pos.x, gPlayer[this->playerNum].pos.y,

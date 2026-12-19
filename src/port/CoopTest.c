@@ -170,8 +170,9 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
     }
 
     if (gGameState != GSTATE_PLAY) {
-        // Menus, map, game over: keep pressing A to move on
-        if ((port == 0) && ((sBotFrame % 40) == 0)) {
+        // Menus, map, game over: keep pressing A to move on (STARSHIP_COOP_BOT_MAP_IDLE=1: leave the map alone)
+        if ((port == 0) && ((sBotFrame % 40) == 0) &&
+            !((gGameState == GSTATE_MAP) && (CoopTest_Env("STARSHIP_COOP_BOT_MAP_IDLE") != NULL))) {
             buttons |= A_BUTTON;
         }
         pad->button = buttons;
@@ -202,7 +203,7 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
             // STARSHIP_COOP_BOT_RETRY=1: the second pause picks Retry (back to the world map)
             if ((sPauseCount == 2) && (CoopTest_Env("STARSHIP_COOP_BOT_RETRY") != NULL) && (gPlayState == PLAY_PAUSE)) {
                 if (sPauseStep == 30) {
-                    buttons |= U_JPAD;
+                    buttons |= D_JPAD; // Retry is the lower option
                 } else if (sPauseStep == 50) {
                     buttons |= A_BUTTON;
                     LUSLOG_INFO("[cooptest] retry%s", "");

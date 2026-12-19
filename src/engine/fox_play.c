@@ -78,6 +78,59 @@ s32 Play_GetMaxShields(void) {
     return 255;
 }
 
+// @coop: each player has their own gold rings. Player 1 keeps the original counter (so the game's own rules for it,
+// like carrying rings over and losing them on a restart, work as before); players 2-4 have their own.
+u8 gCoopGoldRings[4];
+static u8 sCoopGoldRingsStart[4]; // players 2-4's rings when the level started (a restart or a death goes back to it)
+static s32 sCoopGoldRingsLevel = -1;
+
+u8* Coop_GoldRingCount(s32 playerNum) {
+    if (!gCoopMode || (playerNum <= 0) || (playerNum >= 4)) {
+        return &gGoldRingCount[0];
+    }
+    return &gCoopGoldRings[playerNum];
+}
+
+// The shield gauge of a player: 3 gold rings make it half as big again
+s32 Play_GetMaxShieldsFor(s32 playerNum) {
+    if (*Coop_GoldRingCount(playerNum) >= 3) {
+        return 383;
+    }
+    return 255;
+}
+
+// At the start of a level: carry players 2-4's rings over from the last level the way Player 1's are (a completed set
+// of three doesn't carry over), or go back to the level's starting count on a restart of the same level
+static void Coop_GoldRingsLevelStart(void) {
+    s32 key = (gCurrentLevel << 4) | gLevelPhase;
+    s32 i;
+
+    for (i = 1; i < 4; i++) {
+        if (key != sCoopGoldRingsLevel) {
+            while (gCoopGoldRings[i] > 3) {
+                gCoopGoldRings[i] -= 3;
+            }
+            if (gCoopGoldRings[i] == 3) {
+                gCoopGoldRings[i] = 0;
+            }
+            sCoopGoldRingsStart[i] = gCoopGoldRings[i];
+        } else {
+            gCoopGoldRings[i] = sCoopGoldRingsStart[i];
+        }
+    }
+    sCoopGoldRingsLevel = key;
+}
+
+// A new game: nobody has any rings
+static void Coop_GoldRingsClear(void) {
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        gCoopGoldRings[i] = sCoopGoldRingsStart[i] = 0;
+    }
+    sCoopGoldRingsLevel = -1;
+}
+
 void Play_UpdateDynaFloor(void) {
     Vec3f spC4;
     Vec3f spB8;
@@ -2970,6 +3023,9 @@ void Play_Init(void) {
     gCoopHidden[1] = gCoopHidden[2] = gCoopHidden[3] = true;
     Coop_TrackReset();
     if (gCoopMode) {
+        Coop_GoldRingsLevelStart();
+    }
+    if (gCoopMode) {
         // 2, 3 or 4 players
         gCamCount = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
     }
@@ -5278,6 +5334,7 @@ void Player_Setup(Player* playerx) {
         gLaserStrength[gPlayerNum] = LASERS_SINGLE;
         Coop_ResetPlayer2Loadout(); // @coop: a fresh start for Player 2 as well
         gGoldRingCount[0] = gSavedGoldRingCount[0] = gTotalHits = 0;
+        Coop_GoldRingsClear(); // @coop
         gLifeCount[gPlayerNum] = 2;
         gBombCount[gPlayerNum] = 3;
         gGreatFoxIntact = true;
@@ -5998,8 +6055,8 @@ void Player_UpdateShields(Player* player) {
             player->heal = 0;
         }
         player->shields += 2;
-        if (player->shields >= Play_GetMaxShields()) {
-            player->shields = Play_GetMaxShields();
+        if (player->shields >= Play_GetMaxShieldsFor(player->num)) { // @coop: each player's own gauge
+            player->shields = Play_GetMaxShieldsFor(player->num);
             player->heal = 0;
             Audio_KillSfxById(NA_SE_TEAM_SHIELD_UP);
         }
@@ -7452,7 +7509,7 @@ static void Coop_SpawnPlayer(s32 n) {
     *pn = *p1;
     pn->num = n;
     pn->state = PLAYERSTATE_ACTIVE;
-    pn->shields = 255;
+    pn->shields = Play_GetMaxShieldsFor(n); // @coop: their own gold rings set the gauge
     if (n == 1) {
         pn->pos.x += side;
     } else if (n == 2) {
@@ -7531,6 +7588,7 @@ static void Coop_UpdatePlayer(s32 n) {
         func_effect_8007D0E0(pn->pos.x, pn->pos.y, pn->trueZpos, 6.0f);
         sCoopLaser[n] = LASERS_SINGLE;
         sCoopBombs[n] = 3;
+        gCoopGoldRings[n] = sCoopGoldRingsStart[n]; // the rings picked up this level are lost, as for Player 1
         Coop_HidePlayer(n, 180);
     } else if (!Coop_IsFlying(pn)) {
         // Players 2-4 never run a cutscene of their own
