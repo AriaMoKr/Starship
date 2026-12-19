@@ -3,7 +3,7 @@ Star Fox 64 - Two-Player Campaign Co-op
 Two pilots. One epic campaign.
 
 Modded by RionRage. Built on Starship, the Star Fox 64 PC port by
-HarbourMasters. Project page: https://github.com/zuagamer-hash/starfox64-starship-coop
+HarbourMasters. Project page: https://github.com/RionRage/starfox64-starship-coop
 
 Player 2 takes Falco's place in the campaign. Each player has their own
 lasers, bombs, HUD and lock-on, and either one can boost, brake or somersault

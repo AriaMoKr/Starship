@@ -3,7 +3,7 @@
 <p align="center"><i>Two pilots. One epic campaign.</i></p>
 
 <p align="center">
-  <a href="https://github.com/zuagamer-hash/starfox64-starship-coop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/zuagamer-hash/starfox64-starship-coop?include_prereleases&label=download&color=4c8bf5"></a>
+  <a href="https://github.com/RionRage/starfox64-starship-coop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RionRage/starfox64-starship-coop?include_prereleases&label=download&color=4c8bf5"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Steam%20Deck%20%7C%20Linux-555">
   <img alt="Status" src="https://img.shields.io/badge/status-public%20beta-orange">
 </p>
@@ -18,14 +18,14 @@ modded by **RionRage**.
 
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
 
-**Project page:** [zuagamer-hash.github.io/starfox64-starship-coop](https://zuagamer-hash.github.io/starfox64-starship-coop/)
+**Project page:** [rionrage.github.io/starfox64-starship-coop](https://rionrage.github.io/starfox64-starship-coop/)
 
 ## Download and play
 
 | | Download | How to install |
 |---|---|---|
-| **Windows 10 / 11** | [**Starship-Coop-Unleashed-Setup.exe**](https://github.com/zuagamer-hash/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-Setup.exe) | Run it, pick your ROM, click **Install**. It can add the game to Steam for you. No admin rights needed. |
-| **Steam Deck / Linux** | [**Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz**](https://github.com/zuagamer-hash/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz) | In Desktop Mode, extract it and double-click `install.sh`. It adds the game to Steam (with Proton) so you can play from Game Mode. |
+| **Windows 10 / 11** | [**Starship-Coop-Unleashed-Setup.exe**](https://github.com/RionRage/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-Setup.exe) | Run it, pick your ROM, click **Install**. It can add the game to Steam for you. No admin rights needed. |
+| **Steam Deck / Linux** | [**Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz**](https://github.com/RionRage/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz) | In Desktop Mode, extract it and double-click `install.sh`. It adds the game to Steam (with Proton) so you can play from Game Mode. |
 
 1. **Install** with the download for your system.
 2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
