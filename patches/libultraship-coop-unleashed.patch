@@ -15,7 +15,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..4cf34319 100644
+index 806a858e..08c042d3 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -13,6 +13,8 @@
@@ -120,7 +120,7 @@ index 806a858e..4cf34319 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1376,383 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1376,389 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -444,8 +444,12 @@ index 806a858e..4cf34319 100644
 +        return;
 +    }
 +    if (w != win.width || h != win.height || !win.rtv) {
++        // Nothing may still hold the old back buffer, or the resize fails and the window stops updating
 +        win.rtv.Reset();
-+        if (FAILED(win.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) {
++        mContext->Flush();
++        HRESULT hr = win.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0);
++        if (FAILED(hr)) {
++            SPDLOG_ERROR("Co-op: player window {} couldn't resize to {}x{} ({:#x})", index + 2, w, h, (unsigned)hr);
 +            return;
 +        }
 +        ComPtr<ID3D11Texture2D> backBuffer;
@@ -498,6 +502,8 @@ index 806a858e..4cf34319 100644
 +        ID3D11ShaderResourceView* none = nullptr;
 +        ctx->PSSetShaderResources(0, 1, &none);
 +    }
++    // Let go of the window's back buffer (the state object would otherwise keep it bound, which blocks resizing)
++    ctx->OMSetRenderTargets(0, nullptr, nullptr);
 +    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
 +    win.swapChain->Present(0, 0);
 +}

@@ -41,6 +41,8 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Extra player windows froze after being resized.** A Players 2/3/4 window kept showing its last picture once you
+  dragged its edge or maximized it. It now keeps drawing at any size.
 - **Radio portrait:** the red flash when a pilot is hit now lines up with the portrait in every layout.
 - **Missile alarm:** the warning sound and timer ran once per player view (twice as fast and loud with 2 players, four
   times with 4). They now run once.
