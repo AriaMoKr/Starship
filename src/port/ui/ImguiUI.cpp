@@ -760,7 +760,8 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxVignetteStrength", 0.35f }, { "gPfxVignetteSize", 0.5f },  { "gPfxVignetteSoftness", 0.5f },
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
-    { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 200.0f },
+    { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
+    { "gPfxShadowThickness", 250.0f },
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
                                      "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
@@ -893,8 +894,14 @@ void DrawPostFxMenu() {
                                              "rocks. Only what's on screen can cast them. Planets only" });
         const bool shadows = CVarGetInteger("gPfxShadows", 0) != 0;
         PfxSlider("Shadow strength", "gPfxShadowStrength", 0.0f, 1.0f, 0.6f, shadows, "How dark the shadows are");
-        PfxSlider("Shadow length", "gPfxShadowLength", 20.0f, 1000.0f, 200.0f, shadows,
-                  "How far shadows reach, in game units", "%.0f");
+        PfxSlider("Shadow length", "gPfxShadowLength", 50.0f, 2500.0f, 600.0f, shadows,
+                  "How far shadows reach, in game units. Buildings need long shadows", "%.0f");
+        PfxSlider("Shadow thickness", "gPfxShadowThickness", 20.0f, 1000.0f, 250.0f, shadows,
+                  "How solid things are assumed to be behind what's on screen. Higher: buildings cast fuller "
+                  "shadows. Lower: thin walls and fences don't cast giant ones",
+                  "%.0f");
+        PfxSlider("Shadow softness", "gPfxShadowSoftness", 0.0f, 1.0f, 0.5f, shadows,
+                  "How blurred the shadow edges are: low is crisp, high is soft");
         UIWidgets::CVarCheckbox("Shade sides facing away from the sun", "gPfxShadowBackfaces",
                                 { .tooltip = "Walls and slopes turned away from the sun go into shadow too, even "
                                              "where the game's own lighting leaves them bright",

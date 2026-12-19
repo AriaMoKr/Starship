@@ -303,6 +303,16 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
     pad->button = buttons;
     pad->stick_x = (s8) CLAMP(bot->stickX, -80, 80);
     pad->stick_y = (s8) CLAMP(bot->stickY, -80, 80);
+    // STARSHIP_COOP_BOT_CLIMB=1: keep pulling up (to test how things look from high above the ground)
+    {
+        static s32 sClimb = -1;
+        if (sClimb < 0) {
+            sClimb = (getenv("STARSHIP_COOP_BOT_CLIMB") != NULL) ? 1 : 0;
+        }
+        if (sClimb) {
+            pad->stick_y = -50;
+        }
+    }
     pad->err_no = 0;
     return true;
 }

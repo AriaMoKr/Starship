@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..f18edc5e 100644
+index 806a858e..89ba2294 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..f18edc5e 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1211 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1222 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -655,7 +655,7 @@ index 806a858e..f18edc5e 100644
 +    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags; float4 uAo; float4 uAo2;
 +    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
 +    float4 uSun; // sun direction (towards it, view space), number of lights
-+    float4 uShadow2; // shade sides facing away from the sun
++    float4 uShadow2; // shade sides facing away from the sun, shadow blur step (pixels), occluder thickness
 +};
 +cbuffer LB : register(b1) {
 +    float4 uLight[64]; // per light: position (view space), reach; colour
@@ -884,15 +884,16 @@ index 806a858e..f18edc5e 100644
 +    float3 L = uSun.xyz;
 +    float facing = dot(N, L);
 +    if (uAo3.y > 0.5 && uShadow2.x > 0.5 && facing < 0.15) {
-+        // A side facing away from the sun is in its own shadow (blended in, so edges don't pop)
-+        lit = smoothstep(-0.1, 0.15, facing);
++        // A side facing away from the sun is in its own shadow (blended in over a wide range so the low-poly faces
++        // don't step from lit to dark)
++        lit = lerp(0.35, 1.0, smoothstep(-0.45, 0.3, facing));
 +    }
 +    if (uAo3.y > 0.5 && facing > 0.02) {
 +        // Contact shadows: step from the surface towards the sun; anything in the way shades it
 +        const int SS = 16;
 +        float len = uAo3.z;
 +        float aspect = uAo2.x / uAo2.y;
-+        float3 start = P + N * (P.z * 0.002 + 1.0);
++        float3 start = P + N * (P.z * 0.006 + 2.0);
 +        [loop] for (int s = 1; s <= SS; s++) {
 +            float3 S = start + L * (len * (s - 1.0 + jit) / SS);
 +            if (S.z <= uAo.z) {
@@ -904,12 +905,14 @@ index 806a858e..f18edc5e 100644
 +            }
 +            int2 q = int2((ndc.x * 0.5 + 0.5) * uAo2.x, (0.5 - ndc.y * 0.5) * uAo2.y);
 +            float gap = S.z - linZ(loadDepth(q));
-+            if (gap > S.z * 0.004 + 1.0 && gap < len * 0.6 + 40.0) {
++            // (the margin grows with distance: far away the depth is too coarse to tell the ground from a bump)
++            // Only something up to "thickness" in front of the ray counts, so thin walls don't act like huge blocks
++            if (gap > S.z * 0.012 + 4.0 && gap < uShadow2.z + S.z * 0.02) {
 +                lit = min(lit, (float)(s - 1) / SS * 0.5); // softer towards the end of the ray
 +                break;
 +            }
 +        }
-+        lit = lerp(lit, 1.0, far);
++        lit = lerp(lit, 1.0, saturate((P.z - uAo.w * 0.25) / (uAo.w * 0.3)));
 +    }
 +    return float4(ao, lit, 1.0, 1.0);
 +}
@@ -943,14 +946,20 @@ index 806a858e..f18edc5e 100644
 +    int2 p = int2(i.pos.xy);
 +    int2 dir = int2(uFlags.zw);
 +    float z0 = linZ(loadDepth(p));
++    // AO (r) is blurred a little; shadows (g) by the softness setting, and across depth edges more loosely
 +    float2 sum = 0.0;
-+    float wsum = 0.0;
-+    [unroll] for (int k = -3; k <= 3; k++) {
++    float2 wsum = 0.0;
++    [unroll] for (int k = -4; k <= 4; k++) {
 +        int2 q = clamp(p + dir * k * 2, int2(0, 0), int2(uAo2.xy) - 1);
 +        float z = linZ(loadDepth(q));
-+        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (4.0 - abs(k));
-+        sum += aoIn.Load(int3(q, 0)).rg * w;
-+        wsum += w;
++        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (5.0 - abs(k));
++        sum.x += aoIn.Load(int3(q, 0)).r * w;
++        wsum.x += w;
++        int2 qs = clamp(p + int2(dir * k * uShadow2.y), int2(0, 0), int2(uAo2.xy) - 1);
++        float zs = linZ(loadDepth(qs));
++        float ws = exp(-abs(zs - z0) / (0.08 * z0 + 4.0)) * (5.0 - abs(k));
++        sum.y += aoIn.Load(int3(qs, 0)).g * ws;
++        wsum.y += ws;
 +    }
 +    float2 ao = sum / max(wsum, 0.0001);
 +    return float4(ao, 1.0, 1.0);
@@ -1220,13 +1229,15 @@ index 806a858e..f18edc5e 100644
 +    cb.ao2[3] = 0.0f;
 +    cb.ao3[0] = CVarGetInteger("gPfxAO", 0) ? (CVarGetInteger("gPfxAOMode", 0) ? 2.0f : 1.0f) : 0.0f;
 +    cb.ao3[1] = (CVarGetInteger("gPfxShadows", 0) && view.sunOn) ? 1.0f : 0.0f;
-+    cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 200.0f);
++    cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 600.0f);
 +    cb.ao3[3] = cb.ao3[1] ? CVarGetFloat("gPfxShadowStrength", 0.6f) : 0.0f;
 +    cb.sun[0] = view.sun[0];
 +    cb.sun[1] = view.sun[1];
 +    cb.sun[2] = view.sun[2];
 +    cb.sun[3] = 0.0f;
 +    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
++    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
++    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
 +    if (FAILED(mContext.As(&ctx))) {
