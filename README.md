@@ -1,5 +1,5 @@
 <h1 align="center">Starship: Co-op Unleashed</h1>
-<p align="center"><b>Star Fox 64 — 2 to 4 Player Campaign Co-op</b></p>
+<p align="center"><b>Star Fox 64 split-screen co-op for PC and Steam Deck: 2 to 4 players through the whole campaign</b></p>
 <p align="center"><i>Up to four pilots. One epic campaign.</i></p>
 
 <p align="center">
@@ -10,13 +10,15 @@
 
 <p align="center"><img src="docs/screenshots/side-by-side.png" alt="Player 1 (blue exhaust) and Player 2 (red exhaust) flying through Corneria side by side" width="900"></p>
 
-**Starship: Co-op Unleashed** turns the whole Star Fox 64 campaign into a split-screen adventure for two, three or four
-players. Your friends fly the entire game with you, alongside Falco, Slippy and Peppy: every planet, every boss and
-every branching route. It's
+**Starship: Co-op Unleashed** lets you play **Star Fox 64 co-op on PC**: local split screen for two, three or four
+players through the whole campaign, free, on Windows, Steam Deck and Linux. Your friends fly the entire game with you,
+alongside Falco, Slippy and Peppy: every planet, every boss and every branching route. It's
 built on [Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by HarbourMasters, and
 modded by **RionRage**.
 
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
+
+**Project page:** [zuagamer-hash.github.io/starfox64-starship-coop](https://zuagamer-hash.github.io/starfox64-starship-coop/)
 
 ## Download and play
 
@@ -114,6 +116,31 @@ enhancements and cheats.
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## FAQ
+
+**Can you play Star Fox 64 co-op?**
+The original game has no co-op campaign; it only has a versus mode. Co-op Unleashed adds one: up to three friends fly
+the whole campaign with you on a split screen, as full members of the squadron.
+
+**Is there a Star Fox 64 split-screen mode on PC?**
+Yes, this is one. It runs natively on Windows 10/11 (not in an emulator), with several screen layouts: side by side,
+over and under, a 2x2 grid, or separate windows for more monitors.
+
+**Does it work on Steam Deck?**
+Yes. The Linux download installs it and adds it to Steam with Proton, so you can play from Game Mode with more
+controllers.
+
+**Is it free? Do I need the game?**
+It's free and open source. You need your own Star Fox 64 ROM (US version); none is included.
+
+**Does it work with Steam Input and Xbox controllers?**
+Yes. Controller N is Player N, including Steam Input pads.
+
+**How is this different from Starship?**
+[Starship](https://github.com/HarbourMasters/Starship) is HarbourMasters' native PC port of Star Fox 64 for one player.
+Co-op Unleashed is built on it and adds the co-op campaign, split screen, per-player HUDs, radars and upgrades, and
+automatic updates. Everything Starship offers (high frame rates, widescreen, mods) still works.
 
 ## Building from source
 
