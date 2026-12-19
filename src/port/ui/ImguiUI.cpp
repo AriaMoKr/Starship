@@ -761,7 +761,8 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
     { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
-    { "gPfxShadowThickness", 250.0f },
+    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f },
+    { "gPfxHighlights", 0.0f },
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
                                      "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
@@ -777,8 +778,8 @@ struct PfxLightDef {
     const char* group;          // heading shown before this one (or null)
 };
 static const PfxLightDef sPfxLightDefs[] = {
-    { "Laser", "Lasers", "Your lasers and charge shots", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f,
-      "Shots" },
+    { "Laser", "Player lasers", "Every player's lasers and charge shots. Each lights things in that player's shot "
+      "colour (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots" },
     { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr },
     { "Bomb", "Bomb (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f, 50.0f, 10000.0f, "Bombs" },
     { "Blast", "Bomb blast", "A bomb going off: grows with the blast, then fades with it", 1.0f, 0.75f, 0.45f,
@@ -924,6 +925,8 @@ void DrawPostFxMenu() {
                                 { .tooltip = "Lasers, bombs and explosions light up the ground, walls and ships "
                                              "around them. Pause the game to tune them" });
         on = CVarGetInteger("gPfxLights", 0) != 0;
+        PfxSlider("Fade time", "gPfxLightFade", 0.0f, 1.5f, 0.3f, on,
+                  "Seconds a light takes to fade out after its shot or blast is gone", "%.2f s");
         for (auto& l : sPfxLightDefs) {
             char n[48];
             float col[3];
@@ -943,7 +946,10 @@ void DrawPostFxMenu() {
                 PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
                 col[i] = CVarGetFloat(n, def[i]);
             }
-            if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
+            const bool perPlayer = (strcmp(l.key, "Laser") == 0); // colour comes from each player's shots
+            if (perPlayer) {
+                ImGui::TextDisabled("Colour: each player's shot colour");
+            } else if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
                 for (int i = 0; i < 3; i++) {
                     PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
                     CVarSetFloat(n, col[i]);
@@ -974,6 +980,9 @@ void DrawPostFxMenu() {
         on = CVarGetInteger("gPfxGrade", 0) != 0;
         PfxSlider("Exposure", "gPfxExposure", -2.0f, 2.0f, 0.0f, on, "Overall brightness, in stops");
         PfxSlider("Contrast", "gPfxContrast", 0.5f, 1.5f, 1.0f, on, "1 = unchanged");
+        PfxSlider("Highlight protection", "gPfxHighlights", 0.0f, 1.0f, 0.0f, on,
+                  "Keeps bright things (clouds, sprites, explosions) from blowing out to flat white: their brightest "
+                  "parts roll off smoothly instead of clipping. Raise it if clouds lose their detail");
         PfxSlider("Saturation", "gPfxSaturation", 0.0f, 2.0f, 1.0f, on, "Colour strength. 0 = black and white");
         PfxSlider("Vibrance", "gPfxVibrance", -1.0f, 1.0f, 0.0f, on,
                   "Like saturation, but mostly boosts dull colours and leaves strong ones alone");

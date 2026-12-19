@@ -1094,13 +1094,17 @@ void Aquas_801ABA40(PlayerShot* shot) {
     Vec3f sp60;
     Vec3f sp54;
 
+    // @coop: the torpedo belongs to whoever fired it (was always Player 1)
+    Player* shooter = (gCoopMode && (shot->sourceId > 0) && (shot->sourceId < gCamCount)) ? &gPlayer[shot->sourceId]
+                                                                                           : &gPlayer[0];
+
     D_i3_801C41B8[21] = shot->obj.pos.x;
     D_i3_801C41B8[22] = shot->obj.pos.y;
     D_i3_801C41B8[23] = shot->obj.pos.z;
 
-    if ((fabsf(shot->obj.pos.z - (gPlayer[0].cam.eye.z - gPathProgress)) > 10000.0f) ||
-        (fabsf(shot->obj.pos.y - gPlayer[0].cam.eye.y) > 1500.0f) ||
-        ((fabsf(shot->obj.pos.x - gPlayer[0].cam.eye.x) > 4000.0f) && (shot->unk_5C != 0))) {
+    if ((fabsf(shot->obj.pos.z - (shooter->cam.eye.z - gPathProgress)) > 10000.0f) ||
+        (fabsf(shot->obj.pos.y - shooter->cam.eye.y) > 1500.0f) ||
+        ((fabsf(shot->obj.pos.x - shooter->cam.eye.x) > 4000.0f) && (shot->unk_5C != 0))) {
         shot->timer = 0;
     }
 
@@ -1137,8 +1141,8 @@ void Aquas_801ABA40(PlayerShot* shot) {
         switch (shot->unk_5C) {
             case 0:
                 shot->timer = 50;
-                shot->obj.rot.y = gPlayer[0].rot.y;
-                shot->obj.rot.x = gPlayer[0].rot.x;
+                shot->obj.rot.y = shooter->rot.y;
+                shot->obj.rot.x = shooter->rot.x;
                 shot->unk_5C++;
                 break;
 

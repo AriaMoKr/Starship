@@ -6107,6 +6107,9 @@ void Player_Down(Player* player) {
     gShowHud = false;
 }
 
+static bool Coop_AquasSwapIn(Player* player);
+static void Coop_AquasSwapOut(Player* player);
+
 void Player_UpdateOnRails(Player* player) {
     switch (player->form) {
         case FORM_ARWING:
@@ -6152,7 +6155,9 @@ void Player_UpdateOnRails(Player* player) {
             Tank_UpdateOnRails(player);
             break;
 
-        case FORM_BLUE_MARINE:
+        case FORM_BLUE_MARINE: {
+            bool swapped = Coop_AquasSwapIn(player);
+
             Aquas_BlueMarineBoost(player);
             Aquas_BlueMarineBrake(player);
             Play_dummy_800B41E0(player);
@@ -6165,7 +6170,11 @@ void Player_UpdateOnRails(Player* player) {
             if ((player->shields <= 0) && (player->radioDamageTimer != 0)) {
                 Player_Down(player);
             }
+            if (swapped) {
+                Coop_AquasSwapOut(player);
+            }
             break;
+        }
     }
 }
 
@@ -6280,6 +6289,45 @@ void Player_LowHealthMsg(Player* player) {
                 }
             }
         }
+    }
+}
+
+// @coop: Aquas keeps some of the submarine's state (smoothed steering, camera offsets, lock-on, boost and brake
+// speeds) in one shared table, so every player steered with the same values. Players 2-4 get their own copies,
+// swapped in while their sub and camera update (Player 1 keeps using the table itself)
+extern f32 D_i3_801C41B8[30];
+static const s32 sAqPerPlayer[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 27, 28 };
+static f32 sAqCoopState[4][ARRAY_COUNT(sAqPerPlayer)];
+static f32 sAqHeld[ARRAY_COUNT(sAqPerPlayer)];
+static bool sAqCoopReady[4];
+
+static bool Coop_AquasSwapIn(Player* player) {
+    s32 k;
+    s32 n = player->num;
+
+    if (!gCoopMode || (gCurrentLevel != LEVEL_AQUAS) || (n <= 0) || (n >= 4)) {
+        return false;
+    }
+    if (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO) {
+        sAqCoopReady[1] = sAqCoopReady[2] = sAqCoopReady[3] = false; // start of the level: fresh copies
+    }
+    for (k = 0; k < ARRAY_COUNT(sAqPerPlayer); k++) {
+        sAqHeld[k] = D_i3_801C41B8[sAqPerPlayer[k]];
+        if (!sAqCoopReady[n]) {
+            sAqCoopState[n][k] = sAqHeld[k];
+        }
+        D_i3_801C41B8[sAqPerPlayer[k]] = sAqCoopState[n][k];
+    }
+    sAqCoopReady[n] = true;
+    return true;
+}
+
+static void Coop_AquasSwapOut(Player* player) {
+    s32 k;
+
+    for (k = 0; k < ARRAY_COUNT(sAqPerPlayer); k++) {
+        sAqCoopState[player->num][k] = D_i3_801C41B8[sAqPerPlayer[k]];
+        D_i3_801C41B8[sAqPerPlayer[k]] = sAqHeld[k];
     }
 }
 
@@ -7114,7 +7162,12 @@ void Camera_Update(Player* player) {
                     } else if (player->form == FORM_LANDMASTER) {
                         Player_UpdateTankCamOnRails(player);
                     } else if (player->form == FORM_BLUE_MARINE) {
+                        bool swapped = Coop_AquasSwapIn(player);
+
                         Aquas_UpdateCamera(player);
+                        if (swapped) {
+                            Coop_AquasSwapOut(player);
+                        }
                     }
                     break;
 

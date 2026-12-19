@@ -1008,7 +1008,9 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                     if (shot->obj.id == PLAYERSHOT_LOCK_SEARCH) {
                         Object_Kill(&shot->obj, shot->sfxSource);
                     } else {
-                        if ((boss->obj.id == OBJ_BOSS_KA_SAUCERER) && (shot->sourceId != TEAM_ID_FOX)) {
+                        // @coop: any player can damage the mothership (was Player 1 only; wingmen still can't)
+                        if ((boss->obj.id == OBJ_BOSS_KA_SAUCERER) && (shot->sourceId != TEAM_ID_FOX) &&
+                            !Coop_IsPlayer(shot->sourceId)) {
                             break;
                         }
                         boss->dmgType = DMG_BEAM;
@@ -1099,7 +1101,51 @@ void PlayerShot_DrawHitmark(PlayerShot* shot) {
     }
 }
 
+// @coop: each player's laser colour (Player 1 keeps the stock green); the hyper laser is purple for everyone.
+// Returns false for the stock look (no tint). The light a laser gives off uses the same colour
+bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b) {
+    static const u8 sColors[4][3] = {
+        { 90, 255, 110 },  // Player 1: green (stock)
+        { 255, 70, 60 },   // Player 2: red
+        { 60, 210, 255 },  // Player 3: cyan (like their radar colour)
+        { 255, 195, 50 },  // Player 4: gold (like their engine)
+    };
+    if ((player < 0) || (player >= 4)) {
+        return false;
+    }
+    if (gLaserStrength[player] == LASERS_HYPER) {
+        *r = 190;
+        *g = 90;
+        *b = 255;
+        return true;
+    }
+    *r = sColors[player][0];
+    *g = sColors[player][1];
+    *b = sColors[player][2];
+    return gCoopMode && (player != 0);
+}
+
+static void PlayerShot_DrawLaserStock(PlayerShot* shot);
+
 void PlayerShot_DrawLaser(PlayerShot* shot) {
+    u8 r, g, b;
+    bool tint = false;
+
+    // Shots fired by a player (not by wingmen or enemies) are drawn in that player's colour
+    if ((shot->sourceId >= 0) && (shot->sourceId < 4) && (gCoopMode || (shot->sourceId == 0))) {
+        tint = Coop_ShotColor(shot->sourceId, &r, &g, &b);
+    }
+    if (tint) {
+        gDPSetGrayscaleColor(gMasterDisp++, r, g, b, 255);
+        gSPGrayscale(gMasterDisp++, true);
+    }
+    PlayerShot_DrawLaserStock(shot);
+    if (tint) {
+        gSPGrayscale(gMasterDisp++, false);
+    }
+}
+
+static void PlayerShot_DrawLaserStock(PlayerShot* shot) {
     f32 width;
     f32 length;
     u8 var_a1;

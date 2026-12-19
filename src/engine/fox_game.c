@@ -370,7 +370,9 @@ extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, c
 // Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
 typedef enum { PFX_LIGHT_LASER, PFX_LIGHT_BOMB, PFX_LIGHT_BLAST, PFX_LIGHT_ENEMY, PFX_LIGHT_EXPLOSION } PfxLightKind;
 #define PFX_MAX_LIGHTS 32
-#define PFX_LIGHT_FLOATS 6 // view-space x, y, z, kind, size (scales reach), fade (scales brightness)
+#define PFX_LIGHT_FLOATS 9 // view-space x, y, z, kind, size (scales reach), fade (scales brightness), r, g, b (r < 0:
+                           // the kind's colour from the menu)
+extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
 
 typedef struct {
     Vec3f eye, right, up, fwd;
@@ -394,26 +396,123 @@ static void Pfx_Normalize(Vec3f* v) {
     }
 }
 
-static s32 Pfx_AddLight(f32* lights, s32 count, PfxCamera* cam, f32 x, f32 y, f32 z, s32 kind, f32 size, f32 fade) {
-    Vec3f lv;
-    f32* o;
+// A light this frame: where (world), what kind, its size and brightness, its colour (r < 0: the kind's colour
+// from the menu), and which shot or effect it belongs to (key)
+typedef struct {
+    s32 key;
+    f32 x, y, z;
+    s32 kind;
+    f32 size, fade;
+    f32 r, g, b;
+    f32 life; // fades in when it appears, out after its shot or blast is gone
+    bool seen;
+} PfxSource;
 
-    if (count >= PFX_MAX_LIGHTS) {
-        return count;
+// Lights remembered from earlier frames, per player's view, so they can fade out
+static PfxSource sPfxFades[4][PFX_MAX_LIGHTS];
+static s32 sPfxFadeCount[4];
+
+static void Pfx_Push(PfxSource* cur, s32* n, s32 key, f32 x, f32 y, f32 z, s32 kind, f32 size, f32 fade, f32 r, f32 g,
+                     f32 b) {
+    PfxSource* l;
+
+    if (*n >= PFX_MAX_LIGHTS) {
+        return;
     }
-    lv = Pfx_ToView(cam, x, y, z);
-    // Lights a little behind the camera still light what's in front
-    if ((lv.z < -300.0f) || (lv.z > gProjectFar)) {
-        return count;
+    l = &cur[(*n)++];
+    l->key = key;
+    l->x = x;
+    l->y = y;
+    l->z = z;
+    l->kind = kind;
+    l->size = size;
+    l->fade = fade;
+    l->r = r;
+    l->g = g;
+    l->b = b;
+    l->life = 0.0f;
+    l->seen = true;
+}
+
+// Merges this frame's lights into the remembered ones (fading new ones in and gone ones out), then writes them in
+// view space for the renderer. Returns how many
+static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32* lights) {
+    PfxSource* list = sPfxFades[slot & 3];
+    s32* count = &sPfxFadeCount[slot & 3];
+    // Seconds to fade out (Post Effects menu); fading in takes a third of that. The scene is built 30 times a second
+    f32 fadeTime = CVarGetFloat("gPfxLightFade", 0.3f);
+    f32 outStep = (fadeTime > 0.01f) ? 1.0f / (fadeTime * 30.0f) : 1.0f;
+    f32 inStep = MIN(1.0f, outStep * 3.0f);
+    s32 i;
+    s32 j;
+    s32 out = 0;
+
+    for (i = 0; i < *count; i++) {
+        list[i].seen = false;
     }
-    o = &lights[count * PFX_LIGHT_FLOATS];
-    o[0] = lv.x;
-    o[1] = lv.y;
-    o[2] = lv.z;
-    o[3] = kind;
-    o[4] = size;
-    o[5] = fade;
-    return count + 1;
+    for (j = 0; j < n; j++) {
+        PfxSource* found = NULL;
+        for (i = 0; i < *count; i++) {
+            if (list[i].key == cur[j].key) {
+                found = &list[i];
+                break;
+            }
+        }
+        if (found == NULL) {
+            if (*count < PFX_MAX_LIGHTS) {
+                found = &list[(*count)++];
+            } else {
+                // Full: replace the faintest
+                found = &list[0];
+                for (i = 1; i < *count; i++) {
+                    if (list[i].life < found->life) {
+                        found = &list[i];
+                    }
+                }
+            }
+            *found = cur[j];
+            found->life = 0.0f;
+        } else {
+            f32 life = found->life;
+            *found = cur[j];
+            found->life = life;
+        }
+        found->life = MIN(1.0f, found->life + inStep);
+        found->seen = true;
+    }
+    // Gone ones fade out where they were last seen
+    for (i = 0; i < *count;) {
+        if (!list[i].seen) {
+            list[i].life -= outStep;
+            if (list[i].life <= 0.0f) {
+                list[i] = list[--(*count)];
+                continue;
+            }
+        }
+        i++;
+    }
+    for (i = 0; i < *count; i++) {
+        PfxSource* l = &list[i];
+        Vec3f lv = Pfx_ToView(cam, l->x, l->y, l->z);
+        f32* o;
+
+        // Lights a little behind the camera still light what's in front
+        if ((lv.z < -300.0f) || (lv.z > gProjectFar)) {
+            continue;
+        }
+        o = &lights[out * PFX_LIGHT_FLOATS];
+        o[0] = lv.x;
+        o[1] = lv.y;
+        o[2] = lv.z;
+        o[3] = l->kind;
+        o[4] = l->size;
+        o[5] = l->fade * l->life;
+        o[6] = l->r;
+        o[7] = l->g;
+        o[8] = l->b;
+        out++;
+    }
+    return out;
 }
 
 // Shots and blasts glow: while they're drawn they don't write depth, so AO and sun shadows neither shade them nor
@@ -481,11 +580,15 @@ static void Pfx_MarkScene(void) {
     sun[2] = sunView.z;
 
     if (CVarGetInteger("gPfxLights", 0)) {
+        PfxSource cur[PFX_MAX_LIGHTS];
+        s32 n = 0;
+
         for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
             PlayerShot* shot = &gPlayerShots[i];
             f32 x = shot->obj.pos.x;
             f32 y = shot->obj.pos.y;
             f32 z = shot->obj.pos.z + gPathProgress;
+            u8 r, g, b;
 
             if (shot->obj.status == 0) {
                 continue;
@@ -496,20 +599,25 @@ static void Pfx_MarkScene(void) {
                 case PLAYERSHOT_TANK:
                 case PLAYERSHOT_ON_FOOT:
                 case PLAYERSHOT_GFOX_LASER:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.0f, 1.0f);
-                    break;
                 case PLAYERSHOT_LOCK_ON:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_LASER, 1.6f, 1.0f);
+                    // A player's laser lights things in that player's shot colour
+                    if ((shot->sourceId >= 0) && (shot->sourceId < 4)) {
+                        Coop_ShotColor(shot->sourceId, &r, &g, &b);
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_LASER,
+                                 (shot->obj.id == PLAYERSHOT_LOCK_ON) ? 1.6f : 1.0f, 1.0f, r / 255.0f, g / 255.0f,
+                                 b / 255.0f);
+                    } else {
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_LASER, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    }
                     break;
                 case PLAYERSHOT_BOMB:
                     if (shot->unk_5C == 0) {
-                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f);
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     } else {
                         // The blast grows to its full size (reach), then fades out with it (brightness)
                         f32 full = (shot->unk_48 > 1.0f) ? shot->unk_48 : 30.0f;
-                        count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_BLAST,
-                                             CLAMP(shot->scale / full, 0.25f, 1.0f),
-                                             CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f));
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BLAST, CLAMP(shot->scale / full, 0.25f, 1.0f),
+                                 CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f), -1.0f, 0.0f, 0.0f);
                     }
                     break;
                 default:
@@ -531,20 +639,23 @@ static void Pfx_MarkScene(void) {
                 case OBJ_EFFECT_377:
                 case OBJ_EFFECT_378:
                 case OBJ_EFFECT_380:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f);
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     break;
                 case OBJ_EFFECT_383:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f, 1.0f);
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 2.5f, 1.0f, -1.0f, 0.0f, 0.0f);
                     break;
                 case OBJ_EFFECT_384:
                 case OBJ_EFFECT_385:
                 case OBJ_EFFECT_386:
-                    count = Pfx_AddLight(lights, count, &cam, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f);
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     break;
                 default:
                     break;
             }
         }
+        count = Pfx_UpdateFades(sPfxSlot, cur, n, &cam, lights);
+    } else {
+        sPfxFadeCount[sPfxSlot & 3] = 0;
     }
 
     gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY, (gLevelType == LEVELTYPE_PLANET) ? sun : NULL,

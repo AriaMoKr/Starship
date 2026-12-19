@@ -32,6 +32,9 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Post Effects menu** (DirectX 11). Bloom (strength, falloff, threshold), smoothing (FXAA), sharpening, colour
 - Post Effects: new **Ambient occlusion** (strength, radius, and a "Show AO only" view) for soft contact shadows where surfaces meet. Choose **SSAO** or **HBAO** (horizon-based, more accurate in corners).
 - Post Effects: **Sun contact shadows** on planets (strength, length), and **Dynamic lights**: lasers, bombs, bomb blasts, enemy shots and explosions light up the ground, walls and ships around them. Each kind has its own colour, brightness and spread, live even while paused. Bombs have their own group with much bigger ranges; the blast light grows with the blast and fades with it. Sprites (trees, poles) no longer shade as solid squares, shots and explosions stay glowing (no AO or shadows on or from them), and sides facing away from the sun can be shaded too. Sun shadows are softer (Shadow softness), longer by default so buildings cast them, and have a Shadow thickness setting for thin walls versus solid buildings. Colour grading, vignette and grain now also apply on the title screen, map and menus (bloom and sharpening stay off there so text stays clean).
+- **Every player's lasers have their own colour:** Player 1 green, Player 2 red, Player 3 cyan, Player 4 gold. With the hyper laser they turn purple, for everyone. Dynamic lights from lasers use the same colour, and one shared brightness and spread setting covers every player's lasers.
+- Post Effects: dynamic lights **fade in and out** instead of switching off the moment a shot or blast is gone (Fade time setting).
+- Post Effects: **Highlight protection** keeps clouds, bright sprites and explosions from blowing out to flat white: their brightest parts roll off smoothly instead of clipping.
   grading (exposure, contrast, saturation, vibrance, temperature, tint, gamma), vignette, film grain and test
   scanlines with an RGB mask. Every effect has its own sliders, all are off by default, and "Recommended look"
   turns on a gentle set. They're drawn on the 3D scene before the HUD, so the HUD never glows; scanlines cover
@@ -51,6 +54,8 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Aquas in co-op:** each player steers only their own submarine (the subs shared some steering and camera state, so one player's stick moved everyone). Torpedoes also follow the player who fired them.
+- **Katina in co-op:** every player can damage the mothership's hatches and core, not just Player 1. The Enemy health setting (2x, 3x, 4x) applies to them as to other bosses.
 - **Retry's world map was mostly black.** Only the planet you'd just left was drawn; now the whole Lylat system
   is shown.
 - **4-player co-op used versus-mode rules in two places:** players took damage when they flew into each other (they now

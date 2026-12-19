@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..a9349226 100644
+index 806a858e..09888929 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -156,7 +156,7 @@ index 806a858e..a9349226 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1222 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1377,1240 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -592,6 +592,7 @@ index 806a858e..a9349226 100644
 +    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
 +    float sun[4];    // sun direction, number of lights
 +    float shadow2[4]; // shade sides facing away from the sun
++    float tone[4];    // highlight protection
 +};
 +
 +// What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
@@ -604,7 +605,8 @@ index 806a858e..a9349226 100644
 +    float sun[3] = { 0.0f, 1.0f, 0.0f };
 +    bool sunOn = false;
 +    int count = 0;
-+    float lights[kPfxMaxLights][6] = {}; // view-space position, kind, size (reach), fade (brightness)
++    float lights[kPfxMaxLights][9] = {}; // view-space position, kind, size (reach), fade (brightness), colour
++                                         // (r < 0: the kind's colour from the menu)
 +};
 +PfxView sPfxViews[4];
 +
@@ -656,6 +658,7 @@ index 806a858e..a9349226 100644
 +    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
 +    float4 uSun; // sun direction (towards it, view space), number of lights
 +    float4 uShadow2; // shade sides facing away from the sun, shadow blur step (pixels), occluder thickness
++    float4 uTone;    // highlight protection (0 = off)
 +};
 +cbuffer LB : register(b1) {
 +    float4 uLight[64]; // per light: position (view space), reach; colour
@@ -799,6 +802,19 @@ index 806a858e..a9349226 100644
 +        g = lerp(l.xxx, g, uGrade.z);
 +        float sat = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
 +        g = lerp(l.xxx, g, 1.0 + uGrade2.z * (1.0 - saturate(sat)));
++    }
++    if (uTone.x > 0.0) {
++        // Highlight protection: above the knee, brightness rolls off smoothly towards white instead of clipping, so
++        // clouds and bright sprites keep their detail (hue is kept by scaling all three channels together)
++        float peak = max(g.r, max(g.g, g.b));
++        float knee = 1.0 - 0.6 * uTone.x;
++        if (peak > knee) {
++            float range = 1.0 - knee;
++            float rolled = knee + range * (1.0 - exp(-(peak - knee) / range));
++            g *= rolled / peak;
++        }
++    }
++    if (uFlags.y > 0.0) {
 +        g = pow(saturate(g), 1.0 / uGrade.w);
 +    }
 +    if (uVig.x > 0.0) {
@@ -1005,7 +1021,7 @@ index 806a858e..a9349226 100644
 +    }
 +    v.count = std::clamp(count, 0, kPfxMaxLights);
 +    if (lights != nullptr) {
-+        memcpy(v.lights, lights, sizeof(float) * 6 * v.count);
++        memcpy(v.lights, lights, sizeof(float) * 9 * v.count);
 +    }
 +}
 +
@@ -1236,6 +1252,7 @@ index 806a858e..a9349226 100644
 +    cb.sun[2] = view.sun[2];
 +    cb.sun[3] = 0.0f;
 +    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
++    cb.tone[0] = grade ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
 +    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
 +    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);
 +
@@ -1319,9 +1336,10 @@ index 806a858e..a9349226 100644
 +                o[1] = l[1];
 +                o[2] = l[2];
 +                o[3] = reach;
-+                o[4] = get("R", lk.r) * bright;
-+                o[5] = get("G", lk.g) * bright;
-+                o[6] = get("B", lk.b) * bright;
++                const bool own = (l[6] >= 0.0f); // a player's shot: its own colour
++                o[4] = (own ? l[6] : get("R", lk.r)) * bright;
++                o[5] = (own ? l[7] : get("G", lk.g)) * bright;
++                o[6] = (own ? l[8] : get("B", lk.b)) * bright;
 +                n++;
 +            }
 +            if (n > 0) {
