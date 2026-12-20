@@ -24,6 +24,8 @@ void Coop_ResetPlayer2Loadout(void);
 #include "assets/ast_area_6.h"
 #include "assets/ast_zoness.h"
 #include "port/hooks/Events.h"
+#include "vr_menu.h"
+#include "port/vr/vr.h"
 
 extern float gCurrentScreenWidth;
 extern float gCurrentScreenHeight;
@@ -5234,7 +5236,12 @@ void Player_ArwingBoost(Player* player) {
             player->somersault = true;
             if (gLevelMode == LEVELMODE_ON_RAILS) {
                 player->savedAlternateView = player->alternateView;
-                player->alternateView = false;
+                // The stock game kicks to the external camera for the loop because its flat cockpit cam
+                // can't follow one. VR Cockpit mode stays seated: the VR loop cam pitches the view with
+                // the ship (the cockpit camera itself only tracks rot.x, not aerobaticPitch).
+                if (!(vr_is_active() && (vr_get_view_mode() == VR_VIEW_COCKPIT))) {
+                    player->alternateView = false;
+                }
             }
             player->unk_014 = player->unk_018 = 0.0f;
             if (player->aerobaticPitch > 340.0f) {
@@ -6054,6 +6061,26 @@ void Player_Update(Player* player) {
                 player->unk_014 = 0.1f;
             }
 
+            // VR: Cockpit is its own view mode, so keep the game's in-cockpit camera (alternateView) locked
+            // to it - selecting VR_VIEW_COCKPIT turns it on, any other mode turns it off - instead of the
+            // manual C-Up toggle above. Same eligibility as that toggle (Arwing, or versus Landmaster).
+            // All-range battles keep the in-ship camera too: the stock C-Up view has no on-rails gate, so
+            // neither does this - the interior art doesn't exist off-rails, but staying inside the ship
+            // beats being thrown to the chase camera mid-battle (the immersion break testers reported).
+            if (vr_is_active() && !player->somersault &&
+                ((player->form == FORM_ARWING) || (gVersusMode && (player->form == FORM_LANDMASTER)))) {
+                s32 wantCockpit = (vr_get_view_mode() == VR_VIEW_COCKPIT);
+
+                if (player->alternateView != wantCockpit) {
+                    player->alternateView = wantCockpit;
+                    AUDIO_PLAY_SFX(wantCockpit ? NA_SE_VIEW_MOVE_IN : NA_SE_VIEW_MOVE_OUT, gDefaultSfxSource, 4);
+                    if (!wantCockpit && (gLevelMode == LEVELMODE_ON_RAILS)) {
+                        player->camRoll = 0.0f;
+                    }
+                    player->unk_014 = 0.1f;
+                }
+            }
+
             switch (gLevelMode) {
                 case LEVELMODE_ON_RAILS:
                     gLoadLevelObjects = true;
@@ -6257,6 +6284,16 @@ void Player_Update(Player* player) {
                             gNextGameState = GSTATE_MAP;
                             gLastGameState = GSTATE_PLAY;
                             gDrawMode = DRAW_NONE;
+                            break;
+                        // VR: "TO TITLE" in the VR options menu (VrGame_ExitLevel). Same sequence the
+                        // training level uses to hand control back to the main menu, minus its level check.
+                        case 9:
+                            gGameState = GSTATE_MENU;
+                            gNextGameStateTimer = 2;
+                            gOptionMenuStatus = OPTION_WAIT;
+                            gDrawMode = DRAW_NONE;
+                            gLastGameState = GSTATE_PLAY;
+                            gStarCount = 0;
                             break;
                         default:
                             gDrawMode = DRAW_NONE;
@@ -7496,9 +7533,13 @@ void Play_Main(void) {
                 Play_Update();
             }
 
+            // Skip the level-start intro fly-in with START. Vanilla only allows this once the planet has
+            // been cleared (normalClear); gSkipLevelIntro (default on) drops that requirement so you can
+            // skip it on a fresh save too - handy in VR where sitting through every intro gets old fast.
             if ((gControllerPress[gMainController].button & START_BUTTON) &&
                 (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO) &&
-                gSaveFile.save.data.planet[sSaveSlotFromLevel[gCurrentLevel]].normalClear) {
+                (CVarGetInteger("gSkipLevelIntro", 1) ||
+                 gSaveFile.save.data.planet[sSaveSlotFromLevel[gCurrentLevel]].normalClear)) {
                 Audio_ClearVoice();
                 Audio_SetEnvSfxReverb(0);
                 Play_ClearObjectData();
@@ -7528,6 +7569,9 @@ void Play_Main(void) {
             break;
 
         case PLAY_PAUSE:
+            // VR options overlay: opens on Z while paused, and when open it consumes pad 0 below so the
+            // reticle toggle / unpause don't also fire. No-op outside VR or when the overlay is closed.
+            VrMenu_Update();
             if (!gVersusMode) {
                 if ((gControllerPress[gMainController].button & R_TRIG) && (gPlayer[0].form != FORM_BLUE_MARINE) &&
                     (gPlayer[0].state != PLAYERSTATE_STANDBY)) {
@@ -7557,4 +7601,51 @@ void Play_Main(void) {
             gPauseEnabled = true;
             break;
     }
+}
+
+// VR: is the player-1 camera under cinematic/cutscene control right now (not free flight)? The VR engine
+// loop routes these to the flat head-locked panel instead of stereo, so scripted camera sweeps (level
+// intros, level-complete fly-bys, warp-zone entries, boss set-pieces, the ship going down) don't drag
+// the view around in the headset. ACTIVE / U_TURN / NEXT are the player-driven flight states -> stereo.
+s32 VrGame_IsCinematic(void) {
+    if (gPlayer == NULL) {
+        return 1;
+    }
+    switch (gPlayer[0].state) {
+        case PLAYERSTATE_ACTIVE:
+        case PLAYERSTATE_U_TURN:
+        case PLAYERSTATE_NEXT:
+            return 0;
+        default:
+            return 1;
+    }
+}
+
+// Step to the next VR view mode (right stick click - motion controller or gamepad). Cockpit is
+// selectable everywhere: all-range battles use the game's own in-ship camera (no interior art
+// off-rails, but you stay inside the ship instead of snapping to the chase camera).
+void VrGame_CycleViewMode(void) {
+    vr_set_view_mode((vr_get_view_mode() + 1) % 5);
+}
+
+// Leave the level from the pause menu: toTitle 0 = back to the Lylat map (where the level select
+// lives), 1 = back to the main menu. Rides the game's OWN end-of-level path rather than forcing a
+// game state - PLAYERSTATE_NEXT fades the screen to black and then runs the full teardown (object
+// data, audio voice, ring counts) before dispatching on gFadeoutType, so the map/menu is entered
+// exactly as it is at the end of a mission. Unpauses so that state machine can actually run.
+void VrGame_ExitLevel(s32 toTitle) {
+    Player* player = &gPlayer[0];
+
+    if ((gGameState != GSTATE_PLAY) || (player->state == PLAYERSTATE_NEXT)) {
+        return; // already leaving, or not in a level
+    }
+    player->state = PLAYERSTATE_NEXT;
+    player->csTimer = 0;
+    player->csState = 0;
+    Audio_FadeOutAll(10);
+    gFillScreenRed = gFillScreenGreen = gFillScreenBlue = 0;
+    gFillScreenAlphaTarget = 255;
+    gFillScreenAlphaStep = 16; // PLAYERSTATE_NEXT sets the target but not the step
+    gFadeoutType = toTitle ? 9 : 4; // 9 = the VR menu's "to the main menu" (see Play_Update)
+    gPlayState = PLAY_UPDATE;
 }

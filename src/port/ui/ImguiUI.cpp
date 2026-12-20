@@ -15,6 +15,8 @@
 #include "coop_version.h"
 #include "port/notification/notification.h"
 #include "utils/StringHelper.h"
+#include "properties.h" // VR_PORT_VERSION_STR - the release version shown at the top of the VR menu
+#include "port/vr/vr.h" // vr_recenter - the Recenter View button below
 
 #ifdef __SWITCH__
 #include <port/switch/SwitchImpl.h>
@@ -590,6 +592,10 @@ static const char* radioCommBox[] = {
     "Original", "Expand"
 };
 
+static const char* vrFogModes[] = {
+    "Off", "World Distance", "Stock N64"
+};
+
 void DrawEnhancementsMenu() {
     if (UIWidgets::BeginMenu("Enhancements")) {
 
@@ -604,7 +610,12 @@ void DrawEnhancementsMenu() {
             });
             UIWidgets::CVarCheckbox("Use red radio backgrounds for enemies.", "gEnemyRedRadio");
             UIWidgets::CVarSliderInt("Cockpit Glass Opacity: %d", "gCockpitOpacity", 0, 255, 120);
-            
+            UIWidgets::CVarCheckbox("Skippable level intro", "gSkipLevelIntro", {
+                .tooltip = "Press START (the controller menu button in VR) during a level's opening fly-in to "
+                           "skip it, even on a fresh save. Off = vanilla, where you can only skip an intro after "
+                           "clearing that planet.",
+                .defaultValue = true
+            });
 
             ImGui::EndMenu();
         }
@@ -710,7 +721,286 @@ void DrawEnhancementsMenu() {
             ImGui::EndMenu();
         }
 
-        if (UIWidgets::BeginMenu("Accessibility")) { 
+        // VR options. The VR layer reads these CVars every frame, so changes apply live. Only useful
+        // while running in VR (headset connected, or forced with --vr).
+        if (UIWidgets::BeginMenu("VR")) {
+            ImGui::TextDisabled("Star Fox 64 VR " VR_PORT_VERSION_STR);
+            static const char* vrViewModes[] = { "Third Person", "First Person", "Cockpit", "Diorama", "Theater" };
+            UIWidgets::CVarCombobox("View Mode", "gVRViewMode", vrViewModes, {
+                .tooltip = "How the game is shown in VR. Third Person = the classic chase cam in stereo 3D; "
+                           "First Person = ride at the pilot's seat with the Arwing ahead of you; Cockpit = "
+                           "the game's own in-cockpit camera with the dashboard and glass; Diorama = the "
+                           "level shrunk to a tabletop you lean around; Theater = flat screen floating in "
+                           "front of you (most comfortable).",
+                .defaultIndex = 0,
+            });
+            UIWidgets::CVarSliderFloat("World Scale (units/m)", "gVRWorldScale", 5.0f, 2000.0f, 25.0f, {
+                .tooltip = "How big the world feels in Third Person. Smaller value = larger world. "
+                           "First Person and Diorama have their own scale knobs.",
+                .format = "%.0f",
+                .step = 5.0f,
+            });
+            UIWidgets::CVarSliderFloat("Third Person Distance (m)", "gVRThirdPersonDist", -15.0f, 50.0f, 0.0f, {
+                .tooltip = "Move the Third Person camera further behind the Arwing with positive values, or "
+                           "closer with negative. 0 = the game's stock chase distance.",
+                .format = "%.1f",
+                .step = 0.5f,
+            });
+            UIWidgets::CVarSliderFloat("Eye Height (m)", "gVREyeHeight", -1.0f, 1.0f, 0.16f, {
+                .tooltip = "Raise or lower the eye in Third Person. First Person has its own eye height.",
+                .format = "%.2f",
+                .step = 0.02f,
+            });
+            UIWidgets::CVarSliderFloat("First Person Forward (m)", "gVRFirstPersonFwd", -30.0f, 30.0f, 14.0f, {
+                .tooltip = "How far the eye is pushed toward the Arwing in First Person. Needs to be large "
+                           "enough to move you up into the ship, or the view looks like Third Person. Raise "
+                           "until you're at the nose; if it moves the wrong way, use a negative value.",
+                .format = "%.1f",
+                .step = 0.5f,
+            });
+            UIWidgets::CVarSliderFloat("First Person World Scale (units/m)", "gVRFirstPersonScale", 5.0f, 500.0f,
+                                       25.0f, {
+                .tooltip = "How big the world feels in First Person. Separate from the main World Scale so it "
+                           "won't change Third Person. Lower = larger world.",
+                .format = "%.0f",
+                .step = 5.0f,
+            });
+            UIWidgets::CVarSliderFloat("First Person Eye Height (m)", "gVRFirstPersonEyeHeight", -1.0f, 1.0f,
+                                       0.0f, {
+                .tooltip = "Raise or lower the eye in First Person.",
+                .format = "%.2f",
+                .step = 0.02f,
+            });
+            UIWidgets::CVarCheckbox("First Person Flip Cam", "gVRFlipCam", {
+                .tooltip = "In First Person, roll the whole view with the ship - so barrel rolls spin you and "
+                           "flying upside down puts you upside down. Turn off to keep the horizon level "
+                           "(more comfortable). Cockpit always rolls with the ship; Third Person stays level.",
+                .defaultValue = true,
+            });
+            if (ImGui::Button("Recenter View")) {
+                // Re-zero the view yaw/position where the player is looking and re-park the panel.
+                // Same action as holding the left stick click or the RECENTER row in the VR menu.
+                vr_recenter();
+            }
+            UIWidgets::CVarCheckbox("Motion Controllers", "gVRMotionControls", {
+                .tooltip = "Read the VR motion controllers as flight input. Turn OFF to play purely on a "
+                           "gamepad: controllers resting in their dock can't press phantom buttons, drift "
+                           "the menu pointer, or swallow the pad's fire button.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarCheckbox("Cockpit Roll", "gVRCockpitRoll", {
+                .tooltip = "In Cockpit view, roll the view with the ship's bank (the stock cockpit camera). "
+                           "Turn OFF to keep the horizon level while banking - much easier steering, and "
+                           "warp-zone gates become flyable. Loops/somersaults still pitch through either way.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarCheckbox("Right Stick Turning", "gVRRightStickTurn", {
+                .tooltip = "Steer left/right with the right stick's X axis too (motion controllers). Boost and "
+                           "brake stay on its Y axis. While this is on, the flick-right-to-answer gesture is "
+                           "disabled so a hard turn can't answer a call - use Y to answer instead.",
+                .defaultValue = false,
+            });
+            UIWidgets::CVarSliderFloat("Diorama Distance (m)", "gVRDioramaDist", 0.1f, 3.0f, 0.25f, {
+                .tooltip = "How far in front of you the tabletop sits (Diorama mode).",
+                .format = "%.2f",
+                .step = 0.01f,
+            });
+            UIWidgets::CVarSliderFloat("Diorama World Scale (units/m)", "gVRDioramaWorldScale", 20.0f, 2000.0f,
+                                       800.0f, {
+                .tooltip = "Size of the tabletop world (Diorama mode). Higher = smaller tabletop.",
+                .format = "%.0f",
+                .step = 5.0f,
+            });
+            UIWidgets::CVarSliderFloat("Diorama Height (m)", "gVRDioramaHeight", -1.5f, 1.0f, -0.16f, {
+                .tooltip = "Raise or lower the tabletop to a comfortable height (Diorama mode).",
+                .format = "%.2f",
+                .step = 0.01f,
+            });
+            UIWidgets::CVarCheckbox("Cockpit Floor", "gVRCockpitFloor", {
+                .tooltip = "Draw a solid floor under the pilot in Cockpit mode so you can't see the world "
+                           "through the bottom of the cockpit when you look down. On-rails cockpit only.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarSliderFloat("Cockpit Floor Height", "gVRCockpitFloorY", -50.0f, 20.0f, -6.0f, {
+                .tooltip = "Raise or lower the Cockpit floor. Raise it until it sits just below your feet and "
+                           "you can no longer see the world under the cockpit; lower it if it pokes into view.",
+                .format = "%.0f",
+                .step = 1.0f,
+            });
+            UIWidgets::CVarSliderFloat("Cockpit Floor Size", "gVRCockpitFloorSize", 10.0f, 200.0f, 42.0f, {
+                .tooltip = "How far the Cockpit floor extends. Keep it small so it stays inside the cockpit; "
+                           "raise it only if you can see the world past its edges.",
+                .format = "%.0f",
+                .step = 2.0f,
+            });
+            UIWidgets::CVarSliderFloat("Stereo Depth", "gVRStereo", 0.0f, 1.5f, 0.5f, {
+                .tooltip = "Stereo separation strength. Lower is gentler / less eye strain.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarSliderFloat("HUD Size", "gVRHudScale", 0.2f, 1.2f, 0.35f, {
+                .tooltip = "How much of your view the in-game HUD (radar, gauges, radio) fills. Smaller = "
+                           "more central.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarSliderFloat("HUD Distance (m)", "gVRHudDist", 0.5f, 8.0f, 2.9f, {
+                .format = "%.1f",
+                .step = 0.1f,
+            });
+            UIWidgets::CVarCheckbox("Loop Cam (First Person)", "gVRLoopCam", {
+                .tooltip = "Carry the view through loops and somersaults so you go over the top with the "
+                           "ship. Off = the camera stays level and the world sweeps past instead.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarSliderFloat("Cockpit Forward (m)", "gVRCockpitFwd", -5.0f, 20.0f, 0.0f, {
+                .tooltip = "Cockpit view: push your seat forward into the cockpit (the stock cockpit camera "
+                           "sits quite far back in VR).",
+                .format = "%.2f",
+                .step = 0.25f,
+            });
+            UIWidgets::CVarSliderFloat("Cockpit Height (m)", "gVRCockpitHeight", -2.0f, 5.0f, -0.15f, {
+                .tooltip = "Cockpit view: raise your seat in small steps so the moving cockpit frame stops "
+                           "blocking the view.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarCheckbox("Cockpit Glass", "gVRCockpitGlass", {
+                .tooltip = "Show the canopy glass in Cockpit view. Turn off for a completely clear view.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarCheckbox("Cockpit Comm Screen", "gVRCockpitComm", {
+                .tooltip = "In Cockpit view, show the radio caller's portrait on a small dash panel while a "
+                           "call is playing - the conversation happens in the cockpit instead of only on the "
+                           "HUD. Use the sliders below to place it on your dash.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarSliderFloat("Comm Screen Height", "gVRCockpitCommY", -12.0f, 12.0f, -2.0f, {
+                .tooltip = "Raise or lower the comm panel on the dash (Cockpit view).",
+                .format = "%.1f",
+                .step = 0.25f,
+            });
+            UIWidgets::CVarSliderFloat("Comm Screen Forward", "gVRCockpitCommZ", -20.0f, 20.0f, 9.0f, {
+                .tooltip = "Move the comm panel toward or away from you. If it isn't visible, sweep this "
+                           "through its range while a call is playing; negative flips to the other side.",
+                .format = "%.1f",
+                .step = 0.5f,
+            });
+            UIWidgets::CVarSliderFloat("Comm Screen Size", "gVRCockpitCommSize", 0.5f, 12.0f, 2.6f, {
+                .tooltip = "Size of the comm panel.",
+                .format = "%.1f",
+                .step = 0.1f,
+            });
+            UIWidgets::CVarCheckbox("Cutscenes in VR", "gVRCutscenes", {
+                .tooltip = "Play cutscenes in full stereo instead of on the flat theater screen. The scripted "
+                           "camera sweeps can be intense - off is the comfortable default.",
+                .defaultValue = false,
+            });
+            UIWidgets::CVarCheckbox("Hide HUD", "gVRHideHud", {
+                .tooltip = "Hide the 2D overlay (radar, gauges, rings, lives, boss health) for a clean "
+                           "view. Radio messages and the aiming reticle stay.",
+                .defaultValue = false,
+            });
+            UIWidgets::CVarCheckbox("HUD Locked to World", "gVRHudWorldLock", {
+                .tooltip = "Pin the HUD plane to the room direction it was facing when enabled, so you can "
+                           "turn your head and look around it. Off = the HUD rides your face.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarSliderFloat("Menu Distance (m)", "gVRMenuDist", 1.0f, 8.0f, 3.2f, {
+                .format = "%.1f",
+                .step = 0.1f,
+            });
+            UIWidgets::CVarSliderFloat("Menu Size", "gVRMenuSize", 2.0f, 12.0f, 4.2f, {
+                .format = "%.1f",
+                .step = 0.2f,
+            });
+            UIWidgets::CVarSliderFloat("Settings Menu Opacity", "gVRImGuiOpacity", 0.3f, 1.0f, 1.0f, {
+                .tooltip = "How solid this settings menu is on the VR panel. 1.0 = opaque (recommended for "
+                           "readability).",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarSliderFloat("Menu Pointer Speed", "gVRPointerSpeed", 0.5f, 3.0f, 1.0f, {
+                .tooltip = "How fast the stick-driven pointer glides across this menu.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarCheckbox("World-Anchored Sky Dome", "gVRSkyDome", {
+                .tooltip = "Replace the flat sky with a world-anchored 3D dome (blue sky + clouds on planets, "
+                           "stars in space) that stays put as you turn your head. Turn off for the flat game sky.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarCheckbox("Level Backdrops", "gVRLevelBackdrop", {
+                .tooltip = "Layer the level's own 2D backdrop panorama over the sky dome (Sector Z's nebula, "
+                           "Area 6's planet Venom, ...). Turn off for the clean dome sky if a level's panorama "
+                           "reads too dark. Stages whose backdrop is the level itself always keep it.",
+                .defaultValue = true,
+            });
+            UIWidgets::CVarSliderFloat("Sky Brightness", "gVRSkyBright", 0.2f, 2.0f, 1.0f, {
+                .tooltip = "Brightness of the dome sky gradient. Raise if it looks too dark/foggy, lower if too "
+                           "washed out.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            UIWidgets::CVarSliderFloat("Cloud Opacity", "gVRCloudAlpha", 0.0f, 3.0f, 1.0f, {
+                .tooltip = "How solid the dome clouds are (planet levels). 0 = no clouds, higher = thicker.",
+                .format = "%.2f",
+                .step = 0.1f,
+            });
+            UIWidgets::CVarSliderFloat("Cloud Coverage", "gVRCloudCover", 0.0f, 1.0f, 1.0f, {
+                .tooltip = "How much of the sky the dome clouds fill (planet levels). Lower = sparser, clearer sky.",
+                .format = "%.2f",
+                .step = 0.05f,
+            });
+            ImGui::SeparatorText("VR Rendering");
+            UIWidgets::CVarCombobox("Fog (flying modes)", "gVRFogMode", vrFogModes, {
+                .tooltip = "Distance fog in Third / First / Cockpit view. World Distance rebuilds the fog from "
+                           "real distance so it reads correctly under the VR projection (and hides object "
+                           "pop-in again). Stock N64 keeps the game's raw fog, which the per-eye projection "
+                           "saturates - comparison only. Theater and Diorama always use the stock fog.",
+                .defaultIndex = 1,
+            });
+            UIWidgets::CVarSliderFloat("Fog Start (m)", "gVRFogNear", 0.0f, 2000.0f, 150.0f, {
+                .tooltip = "World Distance fog: how far out the fog begins, in meters at life size.",
+                .format = "%.0f",
+                .step = 25.0f,
+            });
+            UIWidgets::CVarSliderFloat("Fog Full (m)", "gVRFogFar", 50.0f, 5000.0f, 500.0f, {
+                .tooltip = "World Distance fog: where the fog becomes solid. The game spawns/despawns objects "
+                           "around 500 m, so values near that hide pop-in like the original fog did.",
+                .format = "%.0f",
+                .step = 25.0f,
+            });
+            UIWidgets::CVarCheckbox("Disable Backface Culling", "gVRDisableCulling", {
+                .tooltip = "Draw both sides of every surface. Can fill culled back-face holes in VR, but on "
+                           "this N64 engine it also lets back-faces overdraw front-faces so some geometry goes "
+                           "missing - leave OFF unless you know you want it.",
+                .defaultValue = false,
+            });
+            UIWidgets::CVarSliderFloat("Draw Distance (x)", "gVRDrawDistance", 1.0f, 8.0f, 1.0f, {
+                .tooltip = "Pushes the far clip out so distant terrain and large objects aren't cut off. "
+                           "Higher = see further; very high values can cause z-fighting far away.",
+                .format = "%.1f",
+                .step = 0.5f,
+            });
+            if (UIWidgets::CVarSliderFloat("Internal Resolution (x)", "gInternalResolution", 0.5f, 4.0f, 1.0f, {
+                    .tooltip = "Supersampling: render at this multiple of native resolution then downscale for "
+                               "a much sharper, cleaner image in the headset. 1.5-2x is a big upgrade; higher "
+                               "costs performance.",
+                    .format = "%.2f",
+                    .step = 0.1f,
+                })) {
+                Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(
+                    CVarGetFloat("gInternalResolution", 1.0f));
+            }
+            UIWidgets::CVarCheckbox("Mixed Reality (passthrough)", "gVRPassthrough", {
+                .tooltip = "Show your real room behind the game using headset passthrough (Quest). Locks the "
+                           "view to Diorama - the shrunk level sits on your table.",
+            });
+            ImGui::EndMenu();
+        }
+
+        if (UIWidgets::BeginMenu("Accessibility")) {
             UIWidgets::CVarCheckbox("Disable Gorgon (Area 6 boss) screen flashes", "gDisableGorgonFlash", {
                 .tooltip = "Gorgon flashes the screen repeatedly when firing its beam or when teleporting, which causes eye pain for some players and may be harmful to those with photosensitivity.",
                 .defaultValue = false

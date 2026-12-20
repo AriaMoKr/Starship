@@ -415,7 +415,7 @@ index bfe5f960..5a4cec47 100644
      std::vector<FramebufferDX11> mFrameBuffers;
  
 diff --git a/src/graphic/Fast3D/backends/gfx_opengl.cpp b/src/graphic/Fast3D/backends/gfx_opengl.cpp
-index 097e2e86..9447747c 100644
+index 79f3d569..fc51974a 100644
 --- a/src/graphic/Fast3D/backends/gfx_opengl.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_opengl.cpp
 @@ -69,6 +69,11 @@ void GfxRenderingAPIOGL::SetPerDrawUniforms() {
@@ -446,7 +446,7 @@ index 097e2e86..9447747c 100644
      mCurrentTile = tile;
  }
  
-@@ -825,8 +832,16 @@ void* GfxRenderingAPIOGL::GetFramebufferTextureId(int fb_id) {
+@@ -851,8 +858,16 @@ void* GfxRenderingAPIOGL::GetFramebufferTextureId(int fb_id) {
  
  void GfxRenderingAPIOGL::SelectTextureFb(int fb_id) {
      // glDisable(GL_DEPTH_TEST);
@@ -501,12 +501,12 @@ index d95bcc0d..495b110e 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..4f14ab8e 100644
+index 720d1412..547a771d 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
-@@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
- 
- float Interpreter::AdjXForAspectRatio(float x) const {
+@@ -1206,6 +1206,12 @@ float Interpreter::AdjXForAspectRatio(float x) const {
+         return x;
+     }
      if (mFbActive) {
 +        if ((mActiveFrameBuffer != mFrameBuffers.end()) && mActiveFrameBuffer->second.wide_aspect &&
 +            (mActiveFrameBuffer->second.applied_height != 0)) {
@@ -517,7 +517,7 @@ index 607909ec..4f14ab8e 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -3456,6 +3462,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+@@ -3617,6 +3623,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
      F3DGfx* cmd = *cmd0;
      Interpreter* gfx = mInstance.lock().get();
      gfx->Flush();
@@ -525,7 +525,7 @@ index 607909ec..4f14ab8e 100644
  
      if (cmd->words.w1) {
          gfx->SetFrameBuffer((int32_t)cmd->words.w1, 1.0f);
-@@ -3472,6 +3479,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+@@ -3633,6 +3640,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
  bool gfx_reset_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      gfx->Flush();
@@ -533,7 +533,7 @@ index 607909ec..4f14ab8e 100644
      gfx->mFbActive = false;
      gfx->mActiveFrameBuffer = gfx->mFrameBuffers.end();
      gfx->mRapi->StartDrawToFramebuffer(gfx->mRendersToFb ? gfx->mGameFb : 0,
-@@ -4265,6 +4273,21 @@ void Interpreter::StartFrame() {
+@@ -4428,6 +4436,21 @@ void Interpreter::StartFrame() {
          }
      }
  
@@ -555,7 +555,7 @@ index 607909ec..4f14ab8e 100644
      mPrvDimensions = mCurDimensions;
      mPrevNativeDimensions = mNativeDimensions;
      if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
-@@ -4356,7 +4379,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4519,7 +4542,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -568,7 +568,7 @@ index 607909ec..4f14ab8e 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4392,10 +4420,28 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+@@ -4659,10 +4687,28 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
  }
  
  void Interpreter::SetFrameBuffer(int fb, float noiseScale) {
@@ -597,7 +597,7 @@ index 607909ec..4f14ab8e 100644
  void Interpreter::CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr) {
      // Do not copy again if we have already copied before
      if (copyOnce && hasCopiedPtr != nullptr && *hasCopiedPtr) {
-@@ -4631,6 +4677,27 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4915,6 +4961,27 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -626,10 +626,10 @@ index 607909ec..4f14ab8e 100644
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index e9e3f3b4..0cf40647 100644
+index 2ab8b12c..d0fc120e 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
-@@ -345,6 +345,10 @@ struct FBInfo {
+@@ -351,6 +351,10 @@ struct FBInfo {
      uint32_t applied_width, applied_height; // Up-scaled for the viewport
      uint32_t native_width, native_height;   // Max "native" size of the screen, used for up-scaling
      bool resize;                            // Scale to match the viewport
@@ -640,7 +640,7 @@ index e9e3f3b4..0cf40647 100644
  };
  
  struct MaskedTextureEntry {
-@@ -373,6 +377,7 @@ class Interpreter {
+@@ -405,6 +409,7 @@ class Interpreter {
      int CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                            uint8_t resize);
      void SetFrameBuffer(int fb, float noiseScale);

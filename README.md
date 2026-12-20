@@ -17,6 +17,12 @@ modded by **RionRage**.
 
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
 
+> **This branch: VR, work in progress.** It merges RaYRoD's OpenXR VR layer (from the last public source of
+> RaYRoD-TV/StarFox64-VR) into Co-op Unleashed. The goal is Player 1 in a VR headset and Player 2 on the monitor;
+> split-screen co-op and VR don't work together yet. `--vr` and `--novr` force a mode; with neither, the game switches
+> to VR when a headset is ready. RaYRoD's README, with the motion controls and view modes, is in
+> [docs/VR_README.md](docs/VR_README.md).
+
 ## Download and play
 
 | | Download | How to install |
@@ -93,8 +99,9 @@ enhancements and cheats.
 ## Building from source
 
 Build it the same way as Starship: see [docs/BUILDING.md](docs/BUILDING.md). The Co-op Unleashed changes to
-libultraship are kept in `patches/libultraship-coop-unleashed.patch`. CMake applies it automatically to the
-`libultraship` submodule when you configure.
+libultraship are kept in `patches/libultraship-coop-unleashed.patch`, and RaYRoD's VR changes to it in
+`patches/libultraship-vr.patch`. CMake applies both automatically to the `libultraship` submodule when you configure,
+the VR patch first. On Windows it also installs the OpenXR loader through vcpkg.
 
 To make the release downloads, build the Release configuration, then run:
 
@@ -115,6 +122,9 @@ repository keeps Starship's full commit history.
 
 **Starship** by [HarbourMasters](https://www.harbourmasters.org/). Lead developers:
 [SonicDcer](https://www.github.com/sonicdcer) and [Lywx](https://www.github.com/kiritodv).
+
+**Star Fox 64 VR** by [RaYRoD](https://github.com/RaYRoD-TV): the OpenXR VR layer and its libultraship changes, from
+the last public source of RaYRoD-TV/StarFox64-VR. RaYRoD's README is kept at [docs/VR_README.md](docs/VR_README.md).
 
 Starship's special thanks:
 

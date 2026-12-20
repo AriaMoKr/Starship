@@ -38,6 +38,8 @@
 #include "resource/importers/audio/SoundFontFactory.h"
 
 #include "port/interpolation/FrameInterpolation.h"
+#include "port/vr/vr.h"
+#include "properties.h" // VR_PORT_VERSION_STR - the release version shown on the window title
 #include <Fast3D/Fast3dWindow.h>
 #include <DisplayListFactory.h>
 #include <TextureFactory.h>
@@ -50,6 +52,10 @@
 
 #include <Fast3D/interpreter.h>
 #include <filesystem>
+#if defined(ENABLE_VR) && defined(_WIN32)
+#include <SDL2/SDL.h>
+#include <imgui_impl_sdl2.h> // ImGui_ImplSDL2_SetGamepadMode - force the menu pad nav to (re)open the device
+#endif
 
 #ifdef __SWITCH__
 #include <port/switch/SwitchImpl.h>
@@ -102,11 +108,16 @@ GameEngine::GameEngine() {
                 archiveFiles.push_back(main_path);
             }
 
+#if !defined(__ANDROID__)
+            // Skipped on standalone: the question auto-answers yes there (nobody can reach a 2D
+            // dialog in a headset), and a second extraction of the same ROM is a minute of the
+            // player's first launch spent redoing work.
             if (ShowYesNoBox("Extraction Complete", "ROM Extracted. Extract another?\n\n Starship supports JP and EU ROMs for voice replacement.\n Voice replacement ROM assets can also be installed in:\n Settings->Language->Install JP/EU Audio") == IDYES) {
                 if(!GenAssetFile()){
                     ShowMessage("Error", "An error occured, no O2R file was generated.");
                 }
             }
+#endif
         } else {
             exit(1);
         }
@@ -140,6 +151,24 @@ GameEngine::GameEngine() {
     this->context->InitConfiguration();    // without this line InitConsoleVariables fails at Config::Reload()
     this->context->InitConsoleVariables(); // without this line the controldeck constructor failes in
                                            // ShipDeviceIndexMappingManager::UpdateControllerNamesFromConfig()
+
+#if defined(ENABLE_VR) && defined(_WIN32)
+    // VR: SDL_main decided whether to enable VR (--vr / --novr / headset auto-detect) and called
+    // vr_request_enable(). OpenXR binds to the WGL context, so force the OpenGL backend before the
+    // window is created (context->Init below reads Window.Backend.Id to choose the renderer).
+    if (vr_is_requested()) {
+        this->context->GetConfig()->SetInt("Window.Backend.Id", (int32_t)Ship::WindowBackend::FAST3D_SDL_OPENGL);
+        this->context->GetConfig()->SetString("Window.Backend.Name", "OpenGL");
+        SPDLOG_INFO("[VR] requested - forced OpenGL backend (OpenXR binds to WGL)");
+        // Gamepad menu navigation - the mouse cursor isn't usable in the headset, so the menu must be
+        // drivable with the controller. (LUS blocks game input itself while the menu is open with this on.)
+        CVarSetInteger("gControlNav", 1);
+        // VR steals OS focus to the compositor, so the desktop SDL window runs in the background. Without
+        // this, SDL stops updating gamepad state for the unfocused window and the ImGui menu nav goes dead.
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        CVarSave();
+    }
+#endif
 
     auto defaultMappings = std::make_shared<Ship::ControllerDefaultMappings>(
         // KeyboardKeyToButtonMappings - use built-in LUS defaults
@@ -480,6 +509,328 @@ void GameEngine::AudioExit() {
     audio.thread.join();
 }
 
+#if defined(ENABLE_VR) && defined(_WIN32)
+extern "C" GameState gGameState;    // src/engine/fox_game.c; GSTATE_PLAY == 7 (sf64thread.h)
+extern "C" s32 VrGame_IsCinematic(void); // src/engine/fox_play.c; 1 during scripted/cutscene camera
+extern "C" s32 VrMenu_IsOpen(void);      // src/engine/vr_menu.c; 1 while the native VR options overlay is up
+extern "C" Gfx* build_sky_dome_vr(void); // src/engine/vr_skydome.c; rebuilds the 3D sky dome DL for this frame
+extern "C" Gfx* gVrSkyDomeGfx;           // the built dome DL (null until built); passed to RunVrEye
+
+// Feed ImGui's menu gamepad navigation directly from the SDL controllers, INDEPENDENT of OS window
+// focus. In VR the headset compositor holds focus, so the desktop SDL window is "background" and ImGui's
+// SDL2 backend auto-read (SDL_GameControllerGetButton) returns 0 for every button -> menu renders but
+// gets no nav input. SDL_GameControllerUpdate() force-refreshes the pad state regardless of focus, then we
+// push the exact ImGuiKey_Gamepad* nav events ImGui needs. Co-exists with the auto-read (same keys agree).
+static void VrFeedImGuiGamepadNav() {
+    SDL_GameControllerUpdate(); // refresh pad state even when the SDL window is not the focused window
+    // Open + read ALL game controllers and MERGE their input, so whichever device is actually being
+    // held drives the menu (a phantom/virtual first pad can't starve nav).
+    SDL_GameController* pads[8];
+    int padCount = 0;
+    for (int i = 0, n = SDL_NumJoysticks(); i < n && padCount < 8; i++) {
+        if (SDL_IsGameController(i)) {
+            SDL_GameController* gc = SDL_GameControllerOpen(i); // ref-counted; same handles ControlDeck holds
+            if (gc) {
+                pads[padCount++] = gc;
+            }
+        }
+    }
+    if (padCount == 0) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    auto btn = [&](ImGuiKey key, SDL_GameControllerButton b) {
+        bool down = false;
+        for (int p = 0; p < padCount; p++) {
+            down |= SDL_GameControllerGetButton(pads[p], b) != 0;
+        }
+        io.AddKeyEvent(key, down);
+    };
+    auto axis = [&](ImGuiKey key, SDL_GameControllerAxis a, int lo, int hi) {
+        float best = 0.0f;
+        for (int p = 0; p < padCount; p++) {
+            float v = (float)(SDL_GameControllerGetAxis(pads[p], a) - lo) / (float)(hi - lo);
+            v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+            if (v > best) {
+                best = v;
+            }
+        }
+        io.AddKeyAnalogEvent(key, best > 0.1f, best);
+    };
+    const int dz = 8000; // stick dead zone (SDL's suggested value)
+    // The four nav directions come from the d-pad OR the left stick pushed past half. ImGui's menu-layer
+    // navigation is driven by the DPad keys, so a stick-only pad (or a player who never thinks to use the
+    // d-pad in a menu) has to reach them too - feeding both into one key is what makes "navigate the
+    // settings menu with the left stick" work. Both sources OR into the same key, so a diagonal or a
+    // simultaneous d-pad press is still one move per repeat.
+    auto navDir = [&](ImGuiKey key, SDL_GameControllerButton b, SDL_GameControllerAxis a, int sign) {
+        bool down = false;
+        for (int p = 0; p < padCount; p++) {
+            down |= SDL_GameControllerGetButton(pads[p], b) != 0;
+            down |= (SDL_GameControllerGetAxis(pads[p], a) * sign) > 16000;
+        }
+        io.AddKeyEvent(key, down);
+    };
+    navDir(ImGuiKey_GamepadDpadLeft, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_AXIS_LEFTX, -1);
+    navDir(ImGuiKey_GamepadDpadRight, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_AXIS_LEFTX, +1);
+    navDir(ImGuiKey_GamepadDpadUp, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_AXIS_LEFTY, -1);
+    navDir(ImGuiKey_GamepadDpadDown, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_AXIS_LEFTY, +1);
+    btn(ImGuiKey_GamepadFaceDown, SDL_CONTROLLER_BUTTON_A); // activate / select
+    btn(ImGuiKey_GamepadFaceRight, SDL_CONTROLLER_BUTTON_B); // cancel / back
+    btn(ImGuiKey_GamepadFaceLeft, SDL_CONTROLLER_BUTTON_X);
+    btn(ImGuiKey_GamepadFaceUp, SDL_CONTROLLER_BUTTON_Y);
+    btn(ImGuiKey_GamepadL1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    btn(ImGuiKey_GamepadR1, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    axis(ImGuiKey_GamepadLStickLeft, SDL_CONTROLLER_AXIS_LEFTX, -dz, -32768);
+    axis(ImGuiKey_GamepadLStickRight, SDL_CONTROLLER_AXIS_LEFTX, +dz, +32767);
+    axis(ImGuiKey_GamepadLStickUp, SDL_CONTROLLER_AXIS_LEFTY, -dz, -32768);
+    axis(ImGuiKey_GamepadLStickDown, SDL_CONTROLLER_AXIS_LEFTY, +dz, +32767);
+}
+
+// Regular gamepads get the same two stick-click shortcuts as the motion controllers, so a player
+// flying on an Xbox-style pad (motion controllers idle) can still switch view modes and open the
+// settings menu: left stick click -> ImGuiKey_GamepadBack (libultraship's menubar toggle), right
+// stick click -> next view mode. Read focus-independent (SDL_GameControllerUpdate) like the nav feed
+// above, and edge-driven so a held click acts once and can't fight the per-frame VR-controller feed.
+extern "C" void VrGame_CycleViewMode(void); // src/engine/fox_play.c - skips Cockpit off-rails
+// Stick-click switches CHATTER: one physical press can bounce through several down-edges in a few
+// frames, and every edge is a full toggle - the menu strobes open/closed ("very sensitive, not a
+// one shot"). Debounce: accept a rising edge, then ignore further rising edges for ~1/3 s. Falling
+// edges always pass so the fed key state stays consistent (a swallowed bounce's release dedupes).
+#define VR_STICK_CLICK_DEBOUNCE_TICKS 20
+static void VrSdlPadStickClicks(bool menuOpen) {
+    static bool sPrevL = false, sPrevR = false;
+    static int sLDebounce = 0, sRDebounce = 0;
+    SDL_GameControllerUpdate();
+    bool l = false, r = false;
+    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
+        if (SDL_IsGameController(i)) {
+            if (SDL_GameController* gc = SDL_GameControllerOpen(i)) {
+                l |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSTICK) != 0;
+                r |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSTICK) != 0;
+            }
+        }
+    }
+    if (sLDebounce > 0) {
+        sLDebounce--;
+    }
+    if (sRDebounce > 0) {
+        sRDebounce--;
+    }
+    if (l != sPrevL) {
+        if (l && sLDebounce == 0) {
+            ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadBack, true);
+            sLDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
+        } else if (!l) {
+            ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadBack, false);
+        }
+    }
+    if (r && !sPrevR && !menuOpen && sRDebounce == 0) {
+        VrGame_CycleViewMode();
+        sRDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
+    }
+    sPrevL = l;
+    sPrevR = r;
+}
+
+// Motion controllers drive the ImGui menu too: map their state onto ImGui's gamepad nav keys. The
+// left-stick CLICK feeds ImGuiKey_GamepadBack - libultraship's menubar toggle - so the settings menu
+// can be opened and closed from inside the headset; with the menu open, the left stick navigates and
+// A / right trigger activates, B / left trigger backs out.
+static void VrFeedImGuiFromVrControllers(bool menuOpen) {
+    // MOTION CTRLS off: docked controllers must not toggle or drive the menu (their stick drift and
+    // resting triggers read as phantom input); the SDL pad + mouse paths below cover everything.
+    if (!vr_controllers_active() || !CVarGetInteger("gVRMotionControls", 1)) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    unsigned vb = vr_controller_buttons();
+    // Menubar toggle (see Gui::StartFrame) - fires ON PRESS so the menu feels instant, edge-fed with
+    // the chatter debounce (a bouncing stick-click switch can't strobe the menu). Recentering is the
+    // headset's own recenter button (handled via REFERENCE_SPACE_CHANGE_PENDING) or the RECENTER row.
+    {
+        static bool sPrevBack = false;
+        static int sBackDebounce = 0;
+        const bool back = (vb & VR_BTN_LSTICK) != 0;
+        if (sBackDebounce > 0) {
+            sBackDebounce--;
+        }
+        if (back != sPrevBack) {
+            if (back && sBackDebounce == 0) {
+                io.AddKeyEvent(ImGuiKey_GamepadBack, true);
+                sBackDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
+            } else if (!back) {
+                io.AddKeyEvent(ImGuiKey_GamepadBack, false);
+            }
+            sPrevBack = back;
+        }
+    }
+    if (!menuOpen) {
+        return;
+    }
+    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, (vb & VR_BTN_A) != 0);   // activate (right trigger = pointer click)
+    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, (vb & VR_BTN_B) != 0);  // cancel / back
+    float ls[2];
+    vr_controller_stick(0, ls);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, ls[0] < -0.1f, ls[0] < 0.0f ? -ls[0] : 0.0f);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, ls[0] > 0.1f, ls[0] > 0.0f ? ls[0] : 0.0f);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, ls[1] > 0.1f, ls[1] > 0.0f ? ls[1] : 0.0f);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, ls[1] < -0.1f, ls[1] < 0.0f ? -ls[1] : 0.0f);
+    // ... and as the DPad nav keys, which is what ImGui's menu-layer navigation actually reads.
+    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, ls[0] < -0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, ls[0] > 0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, ls[1] > 0.5f);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, ls[1] < -0.5f);
+}
+
+// Compute the mouse position ImGui should use, INDEPENDENT of OS window focus/hover, so the software
+// cursor (io.MouseDrawCursor) always renders on the VR menu panel. ImGui's SDL2 backend only updates
+// io.MousePos while the window is focused or hovered; in VR the headset compositor usually holds focus,
+// so the moment the OS cursor drifts off the unfocused game window the backend pushes a mouse-leave
+// (MousePos = -FLT_MAX) and ImGui stops drawing the cursor. Read the global mouse and clamp it into the
+// window rect so the cursor pins to the panel edge instead of vanishing. With multi-viewports enabled
+// ImGui expects ABSOLUTE desktop coordinates; without, window-local.
+static bool VrComputeImGuiMousePos(float* outX, float* outY) {
+    SDL_Window* win = SDL_GL_GetCurrentWindow();
+    if (win == nullptr) {
+        return false;
+    }
+    int gx = 0, gy = 0, wx = 0, wy = 0, ww = 0, wh = 0;
+    SDL_GetGlobalMouseState(&gx, &gy);
+    SDL_GetWindowPosition(win, &wx, &wy);
+    SDL_GetWindowSize(win, &ww, &wh);
+    int cx = gx, cy = gy; // clamp into the window rect, in global coords
+    if (cx < wx) {
+        cx = wx;
+    } else if (ww > 0 && cx > wx + ww - 1) {
+        cx = wx + ww - 1;
+    }
+    if (cy < wy) {
+        cy = wy;
+    } else if (wh > 0 && cy > wy + wh - 1) {
+        cy = wy + wh - 1;
+    }
+    const bool multiViewport = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
+    *outX = (float)(multiViewport ? cx : cx - wx);
+    *outY = (float)(multiViewport ? cy : cy - wy);
+    return true;
+}
+
+// VR controller as a MOUSE POINTER for the ImGui menu: the RIGHT thumbstick glides a virtual cursor and the
+// RIGHT TRIGGER left-clicks. This is what makes the menu usable in the headset (there is no OS mouse there).
+// Regular gamepads drive the SAME cursor with their right stick + right trigger, so the menu works
+// identically when flying on a pad with the motion controllers asleep in their dock.
+// Returns the cursor in the coords ImGui expects (window-local, or absolute desktop with multi-viewports).
+static bool VrControllerImGuiMousePos(float* outX, float* outY) {
+    static float cx = -1.0f, cy = -1.0f; // persistent virtual cursor, window-local pixels
+    SDL_Window* win = SDL_GL_GetCurrentWindow();
+    if (win == nullptr) {
+        return false;
+    }
+    int wx = 0, wy = 0, ww = 0, wh = 0;
+    SDL_GetWindowPosition(win, &wx, &wy);
+    SDL_GetWindowSize(win, &ww, &wh);
+    if (ww <= 0 || wh <= 0) {
+        return false;
+    }
+    if (cx < 0.0f) { // start centred
+        cx = ww * 0.5f;
+        cy = wh * 0.5f;
+    }
+    float rs[2] = { 0.0f, 0.0f };
+    bool haveSource = false;
+    const bool vrCtl = vr_controllers_active() && CVarGetInteger("gVRMotionControls", 1) != 0;
+    if (vrCtl) {
+        vr_controller_stick(1, rs); // right stick drives the pointer
+        haveSource = true;
+    }
+    bool padClick = false;
+    SDL_GameControllerUpdate(); // focus-independent, like the nav feed
+    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+        SDL_GameController* gc = SDL_GameControllerOpen(i);
+        if (gc == nullptr) {
+            continue;
+        }
+        haveSource = true;
+        float px = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
+        float py = -(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f); // SDL +y = down
+        if (fabsf(px) > fabsf(rs[0])) {
+            rs[0] = px;
+        }
+        if (fabsf(py) > fabsf(rs[1])) {
+            rs[1] = py;
+        }
+        padClick |= SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
+    }
+    if (!haveSource) {
+        return false; // no pointer device - let the desktop mouse drive
+    }
+    // The desktop mouse SHARES the virtual cursor: whenever it moves it takes the cursor with it
+    // (latest mover wins), so a connected-but-idle pad never locks the real mouse out of the menu.
+    // Its click only counts while it sits inside the game window, so clicking around the desktop
+    // can't press menu widgets. Never warp the OS cursor to the virtual one - that imprisoned the
+    // real mouse in the game window whenever any pad was connected. Hover/click routing doesn't
+    // need it: VR runs single-viewport and io.MousePos is forced after NewFrame, which is all
+    // ImGui uses for hit-testing there.
+    bool mouseDown = false;
+    {
+        static bool sMouseSeen = false;
+        static int sPrevGX = 0, sPrevGY = 0;
+        int gx = 0, gy = 0;
+        const Uint32 mb = SDL_GetGlobalMouseState(&gx, &gy);
+        if (sMouseSeen && (gx != sPrevGX || gy != sPrevGY)) {
+            cx = (float)(gx - wx); // window-local; clamped with the stick result below
+            cy = (float)(gy - wy);
+        }
+        sPrevGX = gx;
+        sPrevGY = gy;
+        sMouseSeen = true;
+        mouseDown = (mb & SDL_BUTTON_LMASK) != 0 && gx >= wx && gx < wx + ww && gy >= wy && gy < wy + wh;
+    }
+    // Quadratic response: full tilt crosses the window in ~3/4 s (twice the old linear glide, which
+    // read as sluggish), while half tilt keeps the old fine-aim speed. gVRPointerSpeed scales it live
+    // (Enhancements > VR "Menu Pointer Speed").
+    const float speed = (float)ww * 0.022f * CVarGetFloat("gVRPointerSpeed", 1.0f);
+    if (rs[0] > 0.15f || rs[0] < -0.15f) {
+        cx += rs[0] * fabsf(rs[0]) * speed;
+    }
+    if (rs[1] > 0.15f || rs[1] < -0.15f) {
+        cy -= rs[1] * fabsf(rs[1]) * speed; // stick +y is up -> screen y decreases
+    }
+    if (cx < 0.0f) {
+        cx = 0.0f;
+    } else if (cx > ww - 1) {
+        cx = (float)(ww - 1);
+    }
+    if (cy < 0.0f) {
+        cy = 0.0f;
+    } else if (cy > wh - 1) {
+        cy = (float)(wh - 1);
+    }
+    // Edge-driven click so the queue carries one clean down/up per trigger pull instead of a
+    // same-state event every frame.
+    {
+        static bool sPrevClick = false;
+        bool click = (vrCtl && (vr_controller_buttons() & VR_BTN_RTRIGGER) != 0) || padClick || mouseDown;
+        if (click != sPrevClick) {
+            ImGui::GetIO().AddMouseButtonEvent(0, click);
+            sPrevClick = click;
+        }
+    }
+    const bool multiViewport = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
+    *outX = multiViewport ? (cx + wx) : cx;
+    *outY = multiViewport ? (cy + wy) : cy;
+    return true;
+}
+#endif
+
 void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -494,9 +845,217 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
 
     interpreter->mInterpolationIndex = 0;
 
-    for (const auto& m : mtx_replacements) {
-        wnd->DrawAndRunGraphicsCommands(Commands, m);
-        interpreter->mInterpolationIndex++;
+#if defined(ENABLE_VR) && defined(_WIN32)
+    const bool vrActive = vr_is_requested() && vr_is_active();
+    if (vr_is_requested() && !vrActive) {
+        // Booting: advance the OpenXR session and close any frame it begins (safe no-op otherwise) so
+        // the active loop starts clean next frame; then fall through to the flat render so the desktop
+        // shows the game while VR spins up.
+        vr_begin_frame();
+        vr_submit();
+    }
+    // Name + release version on the window title, so a desktop screenshot or stream identifies the
+    // build at a glance (the exe's file properties and both in-game menus carry the same version).
+    // Per-frame path (not init) because libultraship names the window during backend setup - this
+    // takes over once, after that. GL backend only; the SDL window isn't reachable on the others.
+    {
+        static bool sTitleSet = false;
+        if (!sTitleSet) {
+            if (SDL_Window* win = SDL_GL_GetCurrentWindow()) {
+                SDL_SetWindowTitle(win, "Star Fox 64 VR " VR_PORT_VERSION_STR);
+                sTitleSet = true;
+            }
+        }
+    }
+    if (vrActive) {
+        // One GUI cycle per game tick keeps input + the controller device handler alive. When the ImGui
+        // menu is open, render it once into a stable offscreen FBO and present it on the head-locked
+        // panel so it's usable in the headset; otherwise render the stereo / panel frame(s).
+        auto gui = wnd->GetGui();
+        // Keep every ImGui popup in the MAIN viewport. With multi-viewports on, a dropdown that
+        // spills past the desktop window (Developer > Level Select is taller than the window)
+        // becomes its own OS window, drawn straight to the desktop - it never reaches the menu
+        // FBO below, so in the headset the menu "opens" invisibly and the window-clamped cursor
+        // can never reach it. With the flag off ImGui clamps tall popups into the window and
+        // scrolls them, so they land on the head-locked panel like the rest of the menu.
+        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+        const bool menuOpen = gui->GetMenuOrMenubarVisible();
+        float vrMouseX = 0.0f, vrMouseY = 0.0f;
+        bool vrMouseValid = false;
+        static bool sVrMenuNavArmed = false;
+        // Getting gamepad navigation INTO the menu bar. ImGui parks nav on nothing when a menu bar
+        // appears: reaching it needs a tap of ImGuiKey_GamepadFaceLeft ("Tap: Toggle Menu" - X on an
+        // Xbox pad), which no player would ever guess, so the stick reads as dead no matter how the
+        // axes are fed. On open we therefore focus the window that owns the bar and synthesize that
+        // one Menu tap, spread over three frames because focus has to land (post-NewFrame) before the
+        // toggle is processed (pre-NewFrame): 3 = focus, 2 = key down, 1 = key up.
+        static int sNavKick = 0;
+        // Every frame (menu open or not) so the left-stick click can TOGGLE the menu from the headset.
+        VrFeedImGuiFromVrControllers(menuOpen);
+        VrSdlPadStickClicks(menuOpen); // same shortcuts for regular gamepads (edge-driven)
+        if (menuOpen) {
+            ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+            // Snappier stick navigation on the panel: ImGui's stock key repeat (0.275 s before the
+            // first repeat, then 20 Hz) reads as sluggish scrolling in a headset menu this tall.
+            ImGui::GetIO().KeyRepeatDelay = 0.15f;
+            ImGui::GetIO().KeyRepeatRate = 0.04f;
+            // The OS cursor isn't visible inside the headset, so have ImGui draw its own software cursor
+            // into the menu texture -> it shows on the panel and tracks the mouse.
+            ImGui::GetIO().MouseDrawCursor = true;
+            // ... and hide the OS arrow while it hovers the game window: libultraship sets
+            // ImGuiConfigFlags_NoMouseCursorChange, so ImGui's backend never hides it itself, and the
+            // desktop shows TWO arrows (the OS one plus the software one) with clicks landing at the
+            // software cursor - "two mouse cursors and I have to use both". One cursor, always.
+            SDL_ShowCursor(SDL_DISABLE);
+            // Focus-independent pad + mouse feeds: refresh + push nav events before StartDraw's
+            // ImGui::NewFrame consumes them.
+            VrFeedImGuiGamepadNav();
+            // Prefer a controller as the pointer - motion controllers or a regular gamepad, right
+            // stick = cursor, right trigger = click; fall back to the desktop mouse when neither is
+            // present (VrControllerImGuiMousePos returns false with no device).
+            vrMouseValid = VrControllerImGuiMousePos(&vrMouseX, &vrMouseY);
+            if (!vrMouseValid) {
+                vrMouseValid = VrComputeImGuiMousePos(&vrMouseX, &vrMouseY);
+            }
+            if (vrMouseValid) {
+                ImGui::GetIO().AddMousePosEvent(vrMouseX, vrMouseY);
+            }
+            if (!sVrMenuNavArmed) {
+                // On menu open, force ImGui's SDL2 backend to (re)scan + open ALL controllers and MERGE
+                // their input, so the real pad in hand always drives nav even when a phantom/virtual
+                // device sits at index 0.
+                ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+                sVrMenuNavArmed = true;
+                sNavKick = 3;
+            }
+            if (sNavKick == 2) {
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadFaceLeft, true); // the "Menu" tap
+            } else if (sNavKick == 1) {
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadFaceLeft, false);
+            }
+        } else if (sVrMenuNavArmed) {
+            ImGui::GetIO().MouseDrawCursor = false;
+            SDL_ShowCursor(SDL_ENABLE); // menu closed - give the desktop its arrow back
+            ImGui::GetIO().KeyRepeatDelay = 0.275f; // ImGui defaults, for the desktop menu
+            ImGui::GetIO().KeyRepeatRate = 0.05f;
+            sVrMenuNavArmed = false;
+            sNavKick = 0;
+        }
+        gui->StartDraw();
+        // Post-NewFrame override: ImGui::NewFrame (inside StartDraw) resolves the event queue with
+        // last-write-wins, and the SDL2 backend's own events (unclamped global pos when focused, or the
+        // window-leave -FLT_MAX) are queued AFTER our pre-StartDraw feed. Writing io.MousePos directly
+        // here makes our clamped position authoritative for hit-testing and the software cursor.
+        if (menuOpen && vrMouseValid) {
+            ImGui::GetIO().MousePos = ImVec2(vrMouseX, vrMouseY);
+        }
+        // Inside the frame now (StartDraw ran NewFrame), which is where SetWindowFocus is legal.
+        // "Main - Deck" is the window libultraship draws the menu bar into, so focusing it gives nav
+        // somewhere to live before the synthesized Menu tap moves it onto the bar itself.
+        if (menuOpen && sNavKick == 3) {
+            ImGui::SetWindowFocus("Main - Deck");
+        }
+        if (menuOpen && sNavKick > 0) {
+            sNavKick--;
+        }
+        interpreter->StartFrame();
+        // Stereo per-eye render for the in-world view modes (Third/First Person, Diorama) while the game
+        // is actually being FLOWN; Theater, every non-gameplay screen (title, menus, map, game over), the
+        // ENDING sequence, and cutscenes render the flat frame once onto the head-locked panel. Cutscenes
+        // (VrGame_IsCinematic: level intros, level-complete fly-bys, warp entries, boss set-pieces, the
+        // ship going down) use scripted camera sweeps that read as sickness in stereo, so they go to the
+        // comfortable virtual screen.
+        const bool inPlay = (gGameState == GSTATE_PLAY);
+        // Only cutscenes force the flat panel now (scripted camera sweeps read as sickness in stereo) -
+        // unless gVRCutscenes opts into watching them in full stereo. The native VR options overlay renders
+        // WITH the live stereo view behind it - the paused scene re-renders each frame off the current
+        // CVars, so every option (view mode, scale, stereo, sky, fog, ...) is visible in real time as you
+        // change it. The overlay panel is semi-transparent so the world shows through.
+        const bool vrCutscenes = CVarGetInteger("gVRCutscenes", 0) != 0;
+        const bool cinematic = inPlay ? (VrGame_IsCinematic() != 0 && !vrCutscenes) : true;
+        const bool stereo = inPlay && !cinematic && (vr_get_view_mode() != VR_VIEW_THEATER);
+        static const std::unordered_map<Mtx*, MtxF> kEmptyMtx;
+        const size_t steps = mtx_replacements.empty() ? 1 : mtx_replacements.size();
+        // The sky dome is drawn game-side now (fox_display.c Vr_DrawSkyDome, as real world geometry through
+        // the game camera), so the interpreter's separate dome pass is unused - pass nullptr.
+        Gfx* const skyDome = nullptr;
+        if (menuOpen) {
+            uint32_t winW = 0, winH = 0;
+            int32_t winX = 0, winY = 0;
+            interpreter->GetDimensions(&winW, &winH, &winX, &winY);
+            // Render the menu ONCE into its stable offscreen FBO.
+            vr_menu_render_begin((int)winW, (int)winH); // bind + clear the private FBO
+            gui->EndDraw();                             // render ImGui INTO that FBO
+            vr_menu_apply_opacity();                    // gVRImGuiOpacity -> see-through panel (no-op if opaque)
+            // CRITICAL: pace the SAME number of OpenXR frames as gameplay. One vr_begin_frame per tick
+            // would run game logic at the headset's refresh instead of its native rate, speeding the
+            // game up and garbling the audio. The menu panel (already rendered) is re-presented each
+            // paced frame; the live stereo world renders behind it so the game doesn't black out.
+            for (size_t s = 0; s < steps; s++) {
+                const auto& mtx = mtx_replacements.empty() ? kEmptyMtx : mtx_replacements[s];
+                vr_begin_frame();
+                if (stereo) {
+                    const int eyes = vr_eye_count();
+                    for (int e = 0; e < eyes; e++) {
+                        interpreter->RunVrEye(Commands, mtx, vr_eye_viewproj(e), vr_sky_viewproj(e),
+                                              vr_hud_viewproj(e), vr_full2d_viewproj(e), skyDome,
+                                              vr_eye_width(e), vr_eye_height(e));
+                        vr_submit_eye_texture(e, interpreter->GetVrFbTextureId(), vr_eye_width(e),
+                                              vr_eye_height(e));
+                    }
+                }
+                vr_menu_render_present((int)winW, (int)winH); // present the menu texture on the panel
+                vr_submit();
+                interpreter->mInterpolationIndex++;
+            }
+            vr_menu_mirror_desktop((int)winW, (int)winH); // mirror to the flatscreen ONCE (no per-step flicker)
+        } else {
+            // Render ONE OpenXR frame per frame-interpolation step. Each step re-locates the head pose
+            // (vr_begin_frame -> xrWaitFrame), paced by the headset, so the HMD runs at its native
+            // refresh with smooth head tracking while game logic stays at its native rate.
+            for (size_t s = 0; s < steps; s++) {
+                const auto& mtx = mtx_replacements.empty() ? kEmptyMtx : mtx_replacements[s];
+                vr_begin_frame();
+                if (stereo) {
+                    const int eyes = vr_eye_count();
+                    for (int e = 0; e < eyes; e++) {
+                        interpreter->RunVrEye(Commands, mtx, vr_eye_viewproj(e), vr_sky_viewproj(e),
+                                              vr_hud_viewproj(e), vr_full2d_viewproj(e), skyDome,
+                                              vr_eye_width(e), vr_eye_height(e));
+                        vr_submit_eye_texture(e, interpreter->GetVrFbTextureId(), vr_eye_width(e),
+                                              vr_eye_height(e));
+                    }
+                } else {
+                    vr_set_panel_mode(true);
+                    interpreter->RunVrPanel(Commands, mtx, vr_overlay_width(), vr_overlay_height());
+                    vr_submit_panel_texture(interpreter->GetVrFbTextureId(), vr_overlay_width(),
+                                            vr_overlay_height());
+                }
+                vr_submit();
+                interpreter->mInterpolationIndex++;
+            }
+            gui->EndDraw();
+            // Menu closed: mirror the rendered VR frame onto the flat window as the LAST fb0 write before
+            // the swap, so the desktop shows the game instead of flickering between stale back-buffers
+            // (the game renders into the OpenXR swapchains, never the live fb0). AFTER gui->EndDraw() so
+            // the GUI composite can't overwrite it; BEFORE EndFrame()'s SwapBuffers.
+            {
+                uint32_t mW = 0, mH = 0;
+                int32_t mX = 0, mY = 0;
+                interpreter->GetDimensions(&mW, &mH, &mX, &mY);
+                const int sw = stereo ? vr_eye_width(0) : vr_overlay_width();
+                const int sh = stereo ? vr_eye_height(0) : vr_overlay_height();
+                vr_mirror_game_desktop(interpreter->GetVrFbTextureId(), sw, sh, (int)mW, (int)mH);
+            }
+        }
+        interpreter->EndFrame(); // present/swap the desktop window
+    } else
+#endif
+    {
+        for (const auto& m : mtx_replacements) {
+            wnd->DrawAndRunGraphicsCommands(Commands, m);
+            interpreter->mInterpolationIndex++;
+        }
     }
 
     bool curAltAssets = CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0);
@@ -552,6 +1111,14 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     if (wnd != nullptr) {
         wnd->SetTargetFps(fps);
         wnd->SetMaximumFrameLatency(CVarGetInteger("gRenderParallelization", 1) ? 2 : 1);
+        // Apply the internal-resolution multiplier (VR supersampling) when it changes. Driven from either the
+        // ImGui slider or the native VR menu - both just set the CVar, so this one spot makes it take effect.
+        static float sPrevRes = -1.0f;
+        float res = CVarGetFloat("gInternalResolution", 1.0f);
+        if (res != sPrevRes) {
+            sPrevRes = res;
+            wnd->SetResolutionMultiplier(res);
+        }
     }
 
     // When the gfx debugger is active, only run with the final mtx
@@ -567,7 +1134,15 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
 }
 
 uint32_t GameEngine::GetInterpolationFPS() {
-    if (CVarGetInteger("gMatchRefreshRate", 0)) {
+#if defined(ENABLE_VR) && defined(_WIN32)
+    // VR: target the headset's refresh so the per-eye render loop paces to the HMD (via xrWaitFrame)
+    // while game logic stays at its native rate. Using the monitor refresh here would desync game speed.
+    if (vr_is_active()) {
+        int hz = vr_display_refresh_hz();
+        return (uint32_t)(hz >= 30 ? hz : 72);
+    }
+#endif
+    if (CVarGetInteger("gMatchRefreshRate", 1)) { // default ON: run at the monitor's full refresh rate
         return Ship::Context::GetInstance()->GetWindow()->GetCurrentRefreshRate();
 
     } else if (CVarGetInteger("gVsyncEnabled", 1) ||
@@ -589,7 +1164,9 @@ extern "C" uint32_t GameEngine_GetInterpolationFrameCount() {
 }
 
 void GameEngine::ShowMessage(const char* title, const char* message, SDL_MessageBoxFlags type) {
-#if defined(__SWITCH__)
+// Android is with Switch here: a blocking dialog floats in the 2D shell, where a player wearing
+// the headset can never reach it, so the message is logged and the game carries on.
+#if defined(__SWITCH__) || defined(__ANDROID__)
     SPDLOG_ERROR(message);
 #else
     SDL_ShowSimpleMessageBox(type, title, message, nullptr);
@@ -601,7 +1178,9 @@ int GameEngine::ShowYesNoBox(const char* title, const char* box) {
     int ret;
 #ifdef _WIN32
     ret = MessageBoxA(nullptr, box, title, MB_YESNO | MB_ICONQUESTION);
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(__ANDROID__)
+    // Same reason as above. The only questions asked here are the extraction prompts, and the
+    // answer that lets a standalone build finish setting itself up is yes.
     SPDLOG_ERROR(box);
     return IDYES;
 #else
@@ -768,8 +1347,67 @@ extern "C" void Coop_AssignGamepads(bool coop) {
 }
 
 extern "C" float GameEngine_GetAspectRatio() {
+#if defined(ENABLE_VR) && defined(_WIN32)
+    // In VR the frame is rendered to a fixed-aspect eye/panel target, NOT the desktop window. 2D
+    // widescreen sizing (HUD edge anchoring, background extension) must match that target's aspect,
+    // or the game - which builds its display list while the interpreter still holds the window size -
+    // sizes the 2D to the window and leaves gaps on the panel/eye.
+    if (vr_is_active()) {
+        if (vr_get_view_mode() != VR_VIEW_THEATER && vr_eye_width(0) > 0 && vr_eye_height(0) > 0) {
+            return (float)vr_eye_width(0) / (float)vr_eye_height(0);
+        }
+        return (float)vr_overlay_width() / (float)vr_overlay_height();
+    }
+#endif
     auto interpreter = GameEngine_GetInterpreter();
     return CoopAspect(interpreter->mCurDimensions.aspect_ratio);
+}
+
+// Final teardown on quit. vr_shutdown() releases OpenXR (a live session/instance keeps runtime threads
+// alive past window close, which can leave the process - and its console - running). No-op when VR is
+// off (all handles NULL-guarded).
+extern "C" void GameEngine_TerminateVr(void) {
+    vr_shutdown();
+}
+
+// Whether gamepad-shaped game input is currently blocked (the ImGui menu is open with controller
+// navigation on, or something registered an input block). The VR motion-controller merge feeds the
+// N64 pad directly - below libultraship's ControlDeck, which only blocks its own devices - so the
+// merge checks this itself to match: menu open -> the sticks drive the menu, not the ship.
+extern "C" bool GameEngine_GameInputBlocked(void) {
+    auto ctx = Ship::Context::GetInstance();
+    if (ctx == nullptr || ctx->GetControlDeck() == nullptr) {
+        return false;
+    }
+    return ctx->GetControlDeck()->GamepadGameInputBlocked();
+}
+
+// The native VR menu's gamepad open/close controls, read straight from SDL (focus-independent, like
+// the other VR pad feeds): players reach for the RIGHT TRIGGER - it opens that menu on the motion
+// controllers - and the east face button (Xbox B / PS Circle) to back out, but neither maps to a
+// clean N64 bit on the merged pad (RT = C-Left boost, east = C-Down brake by default). vr_menu.c
+// edge-detects on these held states.
+extern "C" void GameEngine_SdlPadMenuButtons(int32_t* rtHeld, int32_t* eastHeld) {
+    *rtHeld = 0;
+    *eastHeld = 0;
+#if defined(ENABLE_VR) && defined(_WIN32)
+    SDL_GameControllerUpdate();
+    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+        SDL_GameController* gc = SDL_GameControllerOpen(i);
+        if (gc == nullptr) {
+            continue;
+        }
+        if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) {
+            *rtHeld = 1;
+        }
+        if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B) != 0) {
+            *eastHeld = 1;
+        }
+    }
+#endif
 }
 
 extern "C" uint32_t GameEngine_GetGameVersion() {
