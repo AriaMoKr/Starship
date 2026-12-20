@@ -1323,7 +1323,6 @@ extern void Pfx_GroundDrawn(f32 y);
 // way: many models dip a little below the ground (canyon walls, buildings, trees), and ground depth would cut them off.
 // The dynamic lights are told where the ground is instead (it's flat, at the height it's drawn at below)
 static void Background_GroundDepth(void) {
-    Pfx_GroundDrawn(-3.0f + gCameraShakeY);
 }
 
 void Background_DrawGround(void) {
@@ -1404,6 +1403,8 @@ void Background_DrawGround(void) {
 
     Matrix_Push(&gGfxMatrix);
     Matrix_Translate(gGfxMatrix, gPlayer[gPlayerNum].xPath, -3.0f + gCameraShakeY, sp1D4, MTXF_APPLY);
+    // @coop: tell the dynamic lights where the (flat) ground is, also while a boss explosion changes how it's drawn
+    Pfx_GroundDrawn(-3.0f + gCameraShakeY);
 
     if (gFovYMode == 2) {
         Matrix_Scale(gGfxMatrix, 1.2f, 1.2f, 1.0f, MTXF_APPLY);

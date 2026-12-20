@@ -1157,6 +1157,12 @@ void DrawCoopMenu() {
                 .defaultValue = false
             });
         UIWidgets::Spacer(0);
+        UIWidgets::CVarCheckbox("God mode", "gCoopGodMode", {
+                .tooltip = "No player takes damage: shields never drop, so nobody goes down. Takes effect right "
+                           "away. (Same as Cheats > Invincible.)",
+                .defaultValue = false
+            });
+        UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
                 .tooltip = "Asks GitHub whether a newer version is out and offers to install it.",
                 .defaultValue = true

@@ -352,6 +352,17 @@ void CoopTest_Monitor(void) {
     sUpdates++;
     now = CoopTest_Now();
 
+    // STARSHIP_COOP_BOOM=<sec>: a boss's big death explosion goes off ahead of Player 1 (to check its light)
+    {
+        static bool sBoomDone = false;
+        const char* boom = CoopTest_Env("STARSHIP_COOP_BOOM");
+        if (!sBoomDone && (boom != NULL) && (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_UPDATE) &&
+            (gPlayer != NULL) && (gPlayer[0].state == PLAYERSTATE_ACTIVE) && (now - sStart >= atof(boom))) {
+            sBoomDone = true;
+            Effect_Effect383_Spawn(gPlayer[0].pos.x, gPlayer[0].pos.y, gPlayer[0].trueZpos - 1500.0f, 80.0f);
+            LUSLOG_INFO("[cooptest] %s", "boss explosion spawned ahead of Player 1");
+        }
+    }
     // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
     if (gGameState == GSTATE_PLAY) {
         if (gLifeCount[0] < 3) {

@@ -1025,12 +1025,17 @@ void Player_DamageWings(Player* player, s32 side, s32 damage) {
     }
 }
 
+// @coop: Cheats > Invincible, or Co-op > God mode: no player takes damage
+static bool Coop_NoDamage(void) {
+    return CVarGetInteger("gInvincible", 0) || CVarGetInteger("gCoopGodMode", 0);
+}
+
 void Player_ApplyDamage(Player* player, s32 direction, s32 damage) {
     Vec3f sp44;
     Vec3f sp38;
     f32 sp34 = 20.0f;
 
-    if (CVarGetInteger("gInvincible", 0)) {
+    if (Coop_NoDamage()) {
         damage = 0;
     }
 
@@ -6048,7 +6053,7 @@ void Player_UpdateShields(Player* player) {
         if (player->damage <= 0) {
             player->damage = 0;
         }
-        if (!CVarGetInteger("gInvincible", 0)) {
+        if (!Coop_NoDamage()) {
             player->shields -= 2;
         }
         if (player->shields <= 0) {
@@ -7538,7 +7543,7 @@ void Play_UpdateLevel(void) {
             }
 
             if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) && ((gGameFrameCount & cycleMask) == 0)) {
-                if (!CVarGetInteger("gInvincible", 0)) {
+                if (!Coop_NoDamage()) {
                     gPlayer[0].shields--;
                 }
                 if (gPlayer[0].shields <= 0) {
