@@ -9,7 +9,7 @@
 extern s32 gSceneId;
 extern s32 gSceneSetup;
 extern s32 gClearPlayerInfo;
-extern s32 D_ctx_8017782C;
+extern bool D_ctx_8017782C; // @coop: was s32, but it's defined as bool: 4-byte reads and writes reached into gEnemyShotSpeed
 extern GameState gGameState;
 extern s32 gNextGameStateTimer;
 extern s32 gVsItemSpawnTimer;
