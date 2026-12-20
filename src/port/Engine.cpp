@@ -1,6 +1,8 @@
 #include "Engine.h"
 #include <algorithm>
+#include <array>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <SDL2/SDL.h>
 #include "ui/ImguiUI.h"
@@ -672,9 +674,15 @@ static float CoopAspect(float aspect) {
 // gamepads are split by controller number (Steam Input's controller 1, 2...): every device numbered like the first
 // controller drives Player 1, every device numbered like the second drives Player 2. Matching by number, not by single
 // device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam silences, and Steam's
-// virtual pad), and both copies must go to the same player.
+// virtual pad), and both copies must go to the same player. With co-op off, the gamepads stay the way the player set
+// them up in the controller settings.
 extern "C" void Coop_AssignGamepads(bool coop) {
     static std::string sLastLog;
+    // Whether ports 1 and 2 ignored each gamepad before co-op took it over
+    static std::unordered_map<int32_t, std::array<bool, 2>> sBeforeCoop;
+    if (!coop && sBeforeCoop.empty()) {
+        return;
+    }
     auto deck = Ship::Context::GetInstance()->GetControlDeck();
     if (deck == nullptr) {
         return;
@@ -684,13 +692,30 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         return;
     }
 
+    if (!coop) {
+        // Co-op was just switched off: put back what it changed
+        for (auto& [id, ignored] : sBeforeCoop) {
+            for (uint8_t port = 0; port < ignored.size(); port++) {
+                if (ignored[port]) {
+                    manager->IgnoreInstanceIdForPort(port, id);
+                } else {
+                    manager->UnignoreInstanceIdForPort(port, id);
+                }
+            }
+        }
+        sBeforeCoop.clear();
+        sLastLog.clear();
+        SPDLOG_INFO("Co-op gamepads: off, back to the setup from before co-op");
+        return;
+    }
+
     struct Pad {
         int32_t id;
         int playerIndex;
     };
     std::vector<Pad> pads;
     std::vector<int> numbers; // distinct controller numbers, lowest first
-    std::string log = coop ? "Co-op gamepads:" : "Gamepads (co-op off):";
+    std::string log = "Co-op gamepads:";
     for (auto& [id, name] : manager->GetConnectedSDLGamepadNames()) {
         SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
         int playerIndex = (pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1;
@@ -705,20 +730,22 @@ extern "C" void Coop_AssignGamepads(bool coop) {
 
     // Which pads belong to Player 2
     std::vector<int32_t> p2;
-    if (coop) {
-        if (numbers.size() >= 2) {
-            for (auto& pad : pads) {
-                if (pad.playerIndex == numbers[1]) {
-                    p2.push_back(pad.id);
-                }
+    if (numbers.size() >= 2) {
+        for (auto& pad : pads) {
+            if (pad.playerIndex == numbers[1]) {
+                p2.push_back(pad.id);
             }
-        } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
-            // No usable controller numbers: split the two pads by connection order
-            p2.push_back(pads[1].id);
         }
+    } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
+        // No usable controller numbers: split the two pads by connection order
+        p2.push_back(pads[1].id);
     }
 
     for (auto& pad : pads) {
+        if (!sBeforeCoop.contains(pad.id)) {
+            sBeforeCoop[pad.id] = { manager->PortIsIgnoringInstanceId(0, pad.id),
+                                    manager->PortIsIgnoringInstanceId(1, pad.id) };
+        }
         bool isP2 = std::find(p2.begin(), p2.end(), pad.id) != p2.end();
         if (isP2) {
             manager->IgnoreInstanceIdForPort(0, pad.id);
