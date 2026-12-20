@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..9a7c52a0 100644
+index 806a858e..33950fd8 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -390,7 +390,7 @@ index 806a858e..9a7c52a0 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1556,1296 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1556,1310 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -826,7 +826,7 @@ index 806a858e..9a7c52a0 100644
 +    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
 +    float sun[4];    // sun direction, number of lights
 +    float shadow2[4]; // shade sides facing away from the sun, shadow blur step, thickness, AO scale (1 full, 2 half)
-+    float tone[4];    // highlight protection
++    float tone[4];    // highlight protection, light contrast
 +    float ground[4];  // the ground's plane in view space: its up direction and height (0 0 0: no ground)
 +};
 +
@@ -895,7 +895,7 @@ index 806a858e..9a7c52a0 100644
 +    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
 +    float4 uSun; // sun direction (towards it, view space), number of lights
 +    float4 uShadow2; // shade sides facing away from the sun, shadow blur step (pixels), occluder thickness
-+    float4 uTone;    // highlight protection (0 = off)
++    float4 uTone;    // highlight protection (0 = off), light contrast (0 even, 1 normal, more: darks lit less)
 +    float4 uGround;  // the ground's plane (view space): up direction, height. The ground has no depth
 +};
 +cbuffer LB : register(b1) {
@@ -1039,11 +1039,22 @@ index 806a858e..9a7c52a0 100644
 +        float3 l = lightTex.Sample(sLin, i.uv).rgb;
 +        // Light brightens the surface's own colour: dark texels stay dark and bright ones get brighter, so the
 +        // texture keeps its detail. It eases off towards at most 3x as bright (soft, not a hard cut), and only a
-+        // trace is added on its own, for black surfaces
++        // trace is added on its own, for black surfaces.
++        // Light contrast (uTone.y): 1 is that. Towards 0 the light is laid on evenly instead, dark texels as much
++        // as bright ones (flatter, washes the texture out); above 1 dark texels get less and less of it, so the
++        // light picks out the bright parts of the texture
 +        float3 L = l * 1.5;
 +        float lTop = max(L.r, max(L.g, L.b));
 +        float3 gain = L / (1.0 + lTop * 0.5);
-+        float3 lit = lin * (1.0 + gain) + l * 0.012;
++        float3 boost = lin * gain;
++        float contrast = uTone.y;
++        if (contrast < 1.0) {
++            boost = lerp(gain * 0.35, boost, contrast);
++        } else if (contrast > 1.0) {
++            float texLum = dot(lin, float3(0.299, 0.587, 0.114));
++            boost *= pow(saturate(texLum * 2.0), contrast - 1.0);
++        }
++        float3 lit = lin + boost + l * 0.012;
 +        // Too bright to show: scale the colour down as a whole rather than clipping each channel, so the light
 +        // keeps its colour instead of going white
 +        float top = max(lit.r, max(lit.g, lit.b));
@@ -1163,7 +1174,9 @@ index 806a858e..9a7c52a0 100644
 +    }
 +    float far = saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)); // fog hides it far away
 +    ao = lerp(saturate(ao), 1.0, far);
-+
++)"
++// (split in two: MSVC limits each string literal piece to 16 KB)
++R"(
 +    return float4(ao, 1.0, 1.0, 1.0); // (g: sun shadows, removed)
 +}
 +// The light from every laser, bomb and explosion reaching point P (view space) facing N
@@ -1530,6 +1543,7 @@ index 806a858e..9a7c52a0 100644
 +    cb.sun[3] = 0.0f;
 +    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
 +    cb.tone[0] = tone ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
++    cb.tone[1] = std::clamp(CVarGetFloat("gPfxLightContrast", 1.0f), 0.0f, 3.0f);
 +    memcpy(cb.ground, view.ground, sizeof(cb.ground));
 +    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
 +    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);

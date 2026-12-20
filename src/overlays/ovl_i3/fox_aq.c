@@ -825,6 +825,7 @@ void Aquas_UpdateCamera(Player* player) {
         stickX = stickY = 0.0f;
     }
 
+    Coop_CamShiftBegin(player); // @coop: Independent Flight (each player's own spot along the track)
     Math_SmoothStepToF(&player->unk_030, stickX, 0.05f, 1.0f, 0.05f);
 
     if (player->pos.y < (gGroundHeight + 50.0f)) {
@@ -857,6 +858,7 @@ void Aquas_UpdateCamera(Player* player) {
 
     gCsCamEyeZ = 240.0f;
     gCsCamAtZ = player->trueZpos + (gPathProgress - 1.0f);
+    gCsCamAtZ -= Coop_TrackOffset(player->num); // @coop: worked out in formation, shifted at the end
 
     Math_SmoothStepToF(&player->cam.eye.x, gCsCamEyeX, player->unk_014, 1000.0f, 0);
     Math_SmoothStepToF(&player->cam.eye.y, gCsCamEyeY, player->unk_014, 1000.0f, 0);
@@ -871,6 +873,7 @@ void Aquas_UpdateCamera(Player* player) {
     zRot = -player->rot.z;
 
     Math_SmoothStepToF(&player->camRoll, zRot * 0.3f, 0.1f, 1.5f, 0.0f);
+    Coop_CamShiftEnd(player); // @coop
 }
 
 void Aquas_BlueMarineMove(Player* player) {
@@ -3572,7 +3575,10 @@ bool Aquas_AqBacoon_OverrideLimbDraw(s32 limbIndex, Gfx** dList, Vec3f* pos, Vec
 
     if (sAqBacoonlimbTimers[limbIndex] >= 1000) {
         *dList = NULL;
-    } else if ((sAqBacoonlimbTimers[limbIndex] != 0) && (gPlayState != PLAY_PAUSE)) {
+    } else if ((sAqBacoonlimbTimers[limbIndex] != 0) && (gPlayState != PLAY_PAUSE) &&
+               Coop_FirstDraw(&sAqBacoonlimbTimers[limbIndex])) {
+        // @coop: counted down once per frame, not once per player view. Counting it down in every view made the
+        // damage flash (red on odd counts) show only in Player 1's view, and end sooner
         sAqBacoonlimbTimers[limbIndex]--;
     }
 

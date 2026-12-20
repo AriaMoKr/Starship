@@ -37,6 +37,10 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Reflections in the water are lit** by the shots and blasts lighting the real hills and ships above them.
 - **Save states**: F5 saves the exact moment, F7 loads it (also in the Co-op menu). Kept until you quit the game.
 - **God mode** (Co-op menu, off by default): no player takes damage.
+- **Independent Flight Controls in every on-rails level**: the Landmaster (Titania, Macbeth) and the Blue Marine (Aquas) now get it too, not only the Arwing.
+- **Light contrast slider** (Post Effects > Lights): how much the lights favour the bright parts of a texture. 1 is the look so far; lower lays the light on evenly, higher keeps dark parts darker.
+- Fixed: enemy lasers and other enemy fire only ever hit Player 1. Every player can be hit now (and deflect shots with a barrel roll).
+- Fixed: the Aquas boss's red damage flash only showed in Player 1's view.
 - **Epic boss explosion light**: a white-hot flash and a shockwave sweeping over the ground, three fireballs circling the blast, cooling to deep red embers that glow on after the fireball is gone. Its colours come from the explosion's own texture, and every part lasts exactly as long as the spheres do.
 - Fixed: a boss's big death explosion now lights the ground too (the explosion changes how the ground is drawn, which hid it from the lights).
 - Fixed: skipping a level intro with Start could replay the intro (a variable declared with the wrong size in the original code, exposed by the save state memory layout).

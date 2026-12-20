@@ -761,7 +761,7 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
     { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
-    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLightMaster", 1.0f }, { "gPfxLBossFade", 4.0f },
+    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLightMaster", 1.0f }, { "gPfxLightContrast", 1.0f }, { "gPfxLBossFade", 4.0f },
     { "gPfxHighlights", 0.0f },
     // Selective bloom: each kind of surface's share of the bloom (keep in step with gfx_postfx_handler_custom)
     { "gPfxBloomSky", 0.3f },      { "gPfxBloomGround", 0.6f },     { "gPfxBloomHull", 0.35f },
@@ -978,6 +978,11 @@ void DrawPostFxMenu() {
         PfxSlider("Light brightness (all)", "gPfxLightMaster", 0.0f, 3.0f, 1.0f, on,
                   "Scales the brightness of every light below at once: 1 keeps them as set, 0.5 halves them all, 2 "
                   "doubles them", "%.2fx");
+        PfxSlider("Light contrast", "gPfxLightContrast", 0.0f, 3.0f, 1.0f, on,
+                  "How much the lights favour the bright parts of a texture. 1: light brightens each texel's own "
+                  "colour, so dark parts stay darker. Lower: the light is laid on evenly, dark parts as much as "
+                  "bright ones (flatter; 0 can wash textures out). Higher: dark parts get even less light, so it "
+                  "picks out the texture's bright detail", "%.2f");
         for (auto& l : sPfxLightDefs) {
             char n[48];
             float col[3];
@@ -1151,8 +1156,9 @@ void DrawCoopMenu() {
                 .defaultIndex = 0,
             });
         UIWidgets::CVarCheckbox("Independent Flight Controls (Experimental)", "gCoopIndependentFlight", {
-                .tooltip = "On-rails Arwing flight only. Off: everyone flies at one shared pace, and anyone's boost "
-                           "or brake sets it. On: boosting moves only you ahead and braking lets only you fall "
+                .tooltip = "On-rails levels: the Arwing, the Landmaster and the Blue Marine. Off: everyone flies at "
+                           "one shared pace, and anyone's boost or brake sets it (in the Landmaster and Blue Marine, "
+                           "Player 1's). On: boosting moves only you ahead and braking lets only you fall "
                            "behind, within limits; you ease back into formation afterwards. The level, enemies and "
                            "scripted events still follow the team. Somersaults only ever move the player doing them. "
                            "Takes effect right away, no restart needed.",

@@ -372,6 +372,21 @@ void CoopTest_Monitor(void) {
             }
         }
     }
+    // STARSHIP_COOP_SHOOTP2=<sec>: from then on, an enemy laser is fired at Player 2 every second (to check that
+    // enemy fire hits the other players too)
+    {
+        static f64 sNextShot = 0.0;
+        const char* shoot = CoopTest_Env("STARSHIP_COOP_SHOOTP2");
+        if ((shoot != NULL) && (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_UPDATE) && (gPlayer != NULL) &&
+            (gCamCount > 1) && (gPlayer[1].state == PLAYERSTATE_ACTIVE) && (now - sStart >= atof(shoot)) &&
+            (now >= sNextShot)) {
+            Player* p2 = &gPlayer[1];
+            sNextShot = now + 1.0;
+            func_effect_8007F04C(OBJ_EFFECT_ENEMY_LASER_1, p2->pos.x, p2->pos.y, p2->trueZpos - 400.0f, 0.0f, 0.0f,
+                                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 40.0f, 1.0f);
+            LUSLOG_INFO("[cooptest] %s", "enemy laser fired at Player 2");
+        }
+    }
     // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
     if (gGameState == GSTATE_PLAY) {
         if (gLifeCount[0] < 3) {

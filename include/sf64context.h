@@ -281,6 +281,9 @@ static inline bool Coop_IsPlayer(s32 n) {
 // @coop: true while co-op player n (1-3) is waiting to join (cutscene, respawn); their view shows Player 1's
 extern bool gCoopHidden[4];
 bool Coop_PlayerActive(s32 n);
+void Coop_CamShiftBegin(Player* player);
+void Coop_CamShiftEnd(Player* player);
+f32 Coop_TrackOffset(s32 n);
 // @coop: the "separate pace" option: on-rails, each player flies at their own pace instead of all sharing one
 bool Coop_SeparatePace(void);
 bool Coop_IndependentFlight(void);

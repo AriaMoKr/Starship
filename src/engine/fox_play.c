@@ -3742,8 +3742,8 @@ void Player_UpdatePath(Player* player) {
     f32 temp_fv0_2;
     s32 temp_v0;
 
-    // @coop: the other players ride Player 1's path. On rails in an Arwing they sit at their own spot along the shared
-    // track (see Coop_TrackPlayer); otherwise (Landmaster, Blue Marine) right where Player 1 is, as before.
+    // @coop: the other players ride Player 1's path. While the shared track is in charge they sit at their own spot
+    // along it (see Coop_TrackPlayer); otherwise right where Player 1 is, as before.
     if (gCoopMode && (player->num != 0)) {
         Player* p1 = &gPlayer[0];
 
@@ -3753,7 +3753,7 @@ void Player_UpdatePath(Player* player) {
         player->yPath = p1->yPath;
         player->yRot_114 = p1->yRot_114;
         player->xRot_120 = p1->xRot_120;
-        if (Coop_TrackEngaged() && (player->form == FORM_ARWING)) {
+        if (Coop_TrackEngaged()) {
             Coop_TrackPlayer(player);
         } else {
             player->pos.z = p1->pos.z;
@@ -4125,7 +4125,7 @@ static bool Coop_IsFlying(Player* player) {
     return (player->state == PLAYERSTATE_ACTIVE) || (player->state == PLAYERSTATE_U_TURN);
 }
 
-// @coop: co-op flight on rails (Arwing only)
+// @coop: co-op flight on rails
 //
 // All the ships ride one shared track. The track drives the level exactly as Player 1's flight did before: it sets
 // gPathProgress, which loads the objects, starts the scripted events and scrolls the ground, and it only ever moves
@@ -4135,8 +4135,9 @@ static bool Coop_IsFlying(Player* player) {
 //    loop would have held up the whole level, then glide back into formation. (In the original game the whole level
 //    follows the looping ship, so one player's loop used to stop everyone.)
 //  - Independent Flight Controls (experimental, off by default): boosting and braking also move only you, within
-//    limits, and you ease back into formation afterwards.
-// Single player, all-range mode, the Landmaster and the Blue Marine are not affected.
+//    limits, and you ease back into formation afterwards. In the Arwing, the Landmaster and the Blue Marine.
+// Single player and all-range mode are not affected; the Landmaster and the Blue Marine only with Independent Flight
+// (they have no somersault, so otherwise everyone simply rides with Player 1, as before).
 static bool sCoopIndependentOption = false; // read once per frame (Coop_FrameStart)
 static bool sCoopTrackEngaged = false;
 static f32 sCoopTrackBase = 0.0f;  // Player 1's z relative to the path (pos.z + zPath) when in formation
@@ -4159,7 +4160,7 @@ static bool Coop_TrackEngaged(void) {
     return sCoopTrackEngaged;
 }
 
-// Independent Flight Controls in effect (on rails, Arwing)
+// Independent Flight Controls in effect (on rails)
 bool Coop_IndependentFlight(void) {
     return sCoopTrackEngaged && sCoopIndependentOption;
 }
@@ -4224,7 +4225,10 @@ static void Coop_FrameStart(void) {
     sCoopLoopLag = CLAMP(CVarGetFloat("gCoopFlightLoopLag", 0.2f), 0.0f, 1.0f);
     sCoopBoostGain = CLAMP(CVarGetFloat("gCoopFlightBoostGain", 1.0f), 0.0f, 3.0f);
 
-    engage = gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) && (gPlayer[0].form == FORM_ARWING) &&
+    engage = gCoopMode && (gLevelMode == LEVELMODE_ON_RAILS) &&
+             ((gPlayer[0].form == FORM_ARWING) ||
+              (sCoopIndependentOption &&
+               ((gPlayer[0].form == FORM_LANDMASTER) || (gPlayer[0].form == FORM_BLUE_MARINE)))) &&
              (gPlayer[0].state == PLAYERSTATE_ACTIVE) && (gPlayState != PLAY_PAUSE);
     if (gPlayState == PLAY_PAUSE) {
         engage = sCoopTrackEngaged; // pausing changes nothing
@@ -4267,6 +4271,20 @@ static void Coop_FrameStart(void) {
 static void Coop_TrackAdvance(Player* p1) {
     if (!sCoopIndependentOption && !p1->somersault && (sCoopOffset[0] == 0.0f)) {
         sCoopTrackVel = p1->vel.z;
+    } else if (p1->form != FORM_ARWING) {
+        // Landmaster, Blue Marine: the team's average speed along the track, so one player speeding up or slowing
+        // down mostly moves only themselves
+        f32 sum = p1->vel.z;
+        s32 count = 1;
+        s32 i;
+
+        for (i = 1; i < gCamCount; i++) {
+            if (Coop_PlayerActive(i)) {
+                sum += gPlayer[i].vel.z;
+                count++;
+            }
+        }
+        Math_SmoothStepToF(&sCoopTrackVel, sum / count, 0.3f, 4.0f, 0.0f);
     } else {
         f32 target = -(p1->baseSpeed + Coop_SharedBoost()) * COS_DEG(p1->yRot_114) * COS_DEG(p1->xRot_120);
 
@@ -4324,7 +4342,12 @@ static void Coop_TrackPlayer(Player* player) {
     } else if (sCoopIndependentOption && !gBossActive) {
         // Your own speed against the formation's: boosting moves you ahead, braking lets you fall behind
         move = (player->vel.z - sCoopTrackVel) * sCoopBoostGain;
-        maneuver = (fabsf(player->boostSpeed) > 1.0f);
+        if (player->form == FORM_LANDMASTER) {
+            // (the Landmaster's boost and brake change its speed itself: 25 boosting, 5 braking, 15 normally)
+            maneuver = (fabsf(player->baseSpeed - 15.0f) > 1.0f);
+        } else {
+            maneuver = (fabsf(player->boostSpeed) > 1.0f);
+        }
     }
     if ((move > 0.0f) && (off > 0.0f)) {
         move *= Coop_SoftLimit(off, sCoopMaxBehind);
@@ -4365,6 +4388,26 @@ static f32 Coop_CameraOffset(Player* player) {
         return 0.0f;
     }
     return sCoopOffset[player->num];
+}
+
+// The Landmaster's and the Blue Marine's on-rails cameras: before working out the camera, take away the offset it was
+// last shifted by (it is worked out as if the player were in formation); afterwards shift it to the player's own spot
+// along the track, so it follows them exactly
+void Coop_CamShiftBegin(Player* player) {
+    if (gCoopMode && (player->num >= 0) && (player->num < 4)) {
+        player->cam.eye.z -= sCoopCamOffset[player->num];
+        player->cam.at.z -= sCoopCamOffset[player->num];
+    }
+}
+
+void Coop_CamShiftEnd(Player* player) {
+    if (gCoopMode && (player->num >= 0) && (player->num < 4)) {
+        f32 off = Coop_CameraOffset(player);
+
+        player->cam.eye.z += off;
+        player->cam.at.z += off;
+        sCoopCamOffset[player->num] = off;
+    }
 }
 
 // For the automated tests: a player's offset from the formation (0 when the track isn't in charge)
