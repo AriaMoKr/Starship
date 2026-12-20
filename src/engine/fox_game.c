@@ -741,7 +741,7 @@ static void Pfx_MarkScene(void) {
             f32 z = p->trueZpos + p->zPath;
             const f32* c;
 
-            if (gCoopHidden[i] || ((p->form != FORM_ARWING) && (p->form != FORM_LANDMASTER)) || (glow <= 0.05f) ||
+            if (((i > 0) && gCoopHidden[i]) || ((p->form != FORM_ARWING) && (p->form != FORM_LANDMASTER)) || (glow <= 0.05f) ||
                 ((p->state != PLAYERSTATE_ACTIVE) && (p->state != PLAYERSTATE_U_TURN) &&
                  (p->state != PLAYERSTATE_LEVEL_INTRO) && (p->state != PLAYERSTATE_LEVEL_COMPLETE))) {
                 continue;

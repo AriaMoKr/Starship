@@ -1,5 +1,8 @@
 
 #include "notification.h"
+#include <algorithm>
+#include <cstring>
+#include <imgui_internal.h>
 #include "macros.h"
 #include <libultraship/libultraship.h>
 
@@ -8,7 +11,37 @@ namespace Notification {
 static uint32_t nextId = 0;
 static std::vector<Options> notifications = {};
 
+// @coop: double-tap (or double-click) the game screen to cycle 1, 2, 3, 4 players, with a note saying what it did.
+// Not on a menu or window (those get the clicks). Co-op > "Double-tap for player count"
+static void CoopDoubleTapPlayers() {
+    if (!CVarGetInteger("gCoopDoubleTap", 1) || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        return;
+    }
+    // The game picture sits in a full-screen dock window, so "over the game" means that window or nothing
+    ImGuiWindow* over = GImGui->HoveredWindow;
+    if ((over != nullptr) && (strcmp(over->RootWindow->Name, "Main - Deck") != 0) &&
+        (strcmp(over->RootWindow->Name, "Main Game") != 0)) {
+        return;
+    }
+    int now = CVarGetInteger("gCoopSplitscreen", 0) ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
+    int next = (now % 4) + 1;
+    if (next == 1) {
+        CVarSetInteger("gCoopSplitscreen", 0);
+    } else {
+        CVarSetInteger("gCoopSplitscreen", 1);
+        CVarSetInteger("gCoopPlayers", next);
+    }
+    Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    Emit({ .prefix = "Players:",
+           .message = (next == 1) ? std::string("1 (single player)") : (std::to_string(next) + " (split-screen co-op)"),
+           .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
+           .suffix = "starts with the next level",
+           .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+           .remainingTime = 4.0f });
+}
+
 void Window::Draw() {
+    CoopDoubleTapPlayers();
     auto vp = ImGui::GetMainViewport();
 
     const float margin = 30.0f;

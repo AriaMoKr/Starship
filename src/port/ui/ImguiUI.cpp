@@ -1110,6 +1110,11 @@ void DrawCoopMenu() {
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("How many people are flying. Takes effect when the next level starts.");
             }
+            UIWidgets::CVarCheckbox("Double-tap for player count", "gCoopDoubleTap",
+                                    { .tooltip = "Double-tap (or double-click) the game screen to switch between 1, "
+                                                 "2, 3 and 4 players. A note shows the new count. Takes effect when "
+                                                 "the next level starts.",
+                                      .defaultValue = true });
         }
         UIWidgets::Spacer(0);
         if (CVarGetInteger("gCoopPlayers", 2) >= 3) {
