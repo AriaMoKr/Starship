@@ -414,6 +414,7 @@ static void Coop_DrawView(s32 view) {
 }
 
 extern void gfx_set_framebuffer_wide(int fb, bool wide);
+extern void gfx_resize_framebuffer(int fb, uint32_t native_width, uint32_t native_height);
 extern int FrameInterpolation_GetPathDepth(void);
 extern void FrameInterpolation_SetPathDepth(int depth);
 
@@ -463,7 +464,7 @@ static void Coop_DrawSplitScreen(void) {
 
     aspect = GameEngine_GetAspectRatio();
 
-    // Make (or remake, after a layout change) the two off-screen frames, sized to exactly the pixels each view covers
+    // Make (or resize, after a layout change) the two off-screen frames, sized to exactly the pixels each view covers
     // so it is copied 1:1 and stays sharp. The frames follow the window when it is resized.
     if ((sCoopFb[0] < 0) || (sCoopFbLayout[0] != layout) ||
         ((layout != COOP_LAYOUT_OVER_UNDER) && (fabsf(sCoopFbWindowAspect - aspect) > 0.01f))) {
@@ -498,7 +499,11 @@ static void Coop_DrawSplitScreen(void) {
             nativeH = (u32) (SCREEN_HEIGHT / fracH);
         }
         for (view = 0; view < 2; view++) {
-            sCoopFb[view] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
+            if (sCoopFb[view] < 0) {
+                sCoopFb[view] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
+            } else {
+                gfx_resize_framebuffer(sCoopFb[view], nativeW, nativeH); // they are never freed, so use them again
+            }
             gfx_set_framebuffer_wide(sCoopFb[view], layout != COOP_LAYOUT_SIDE_BY_SIDE);
             sCoopFbLayout[view] = layout;
         }

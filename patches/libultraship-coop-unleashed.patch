@@ -430,7 +430,7 @@ index d95bcc0d..495b110e 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..e33f49b4 100644
+index 607909ec..4f14ab8e 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -446,7 +446,45 @@ index 607909ec..e33f49b4 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -4356,7 +4362,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -3456,6 +3462,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+     F3DGfx* cmd = *cmd0;
+     Interpreter* gfx = mInstance.lock().get();
+     gfx->Flush();
++    gfx->FinishFrameBuffer();
+ 
+     if (cmd->words.w1) {
+         gfx->SetFrameBuffer((int32_t)cmd->words.w1, 1.0f);
+@@ -3472,6 +3479,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+ bool gfx_reset_fb_handler_custom(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     gfx->Flush();
++    gfx->FinishFrameBuffer();
+     gfx->mFbActive = false;
+     gfx->mActiveFrameBuffer = gfx->mFrameBuffers.end();
+     gfx->mRapi->StartDrawToFramebuffer(gfx->mRendersToFb ? gfx->mGameFb : 0,
+@@ -4265,6 +4273,21 @@ void Interpreter::StartFrame() {
+         }
+     }
+ 
++    // @coop: with anti-aliasing on, every off-screen frame gets a multisampled one to draw into, see SetFrameBuffer
++    for (auto& fb : mFrameBuffers) {
++        FBInfo& info = fb.second;
++        if (mMsaaLevel > 1) {
++            if (info.msaa_fb < 0) {
++                info.msaa_fb = mRapi->CreateFramebuffer();
++            }
++            mRapi->UpdateFramebufferParameters(info.msaa_fb, info.applied_width, info.applied_height, mMsaaLevel, true,
++                                               true, true, true);
++        } else if (info.msaa_fb >= 0) {
++            // Anti-aliasing was switched off: shrink the multisampled frame to give its memory back
++            mRapi->UpdateFramebufferParameters(info.msaa_fb, 1, 1, 2, true, true, true, true);
++        }
++    }
++
+     mPrvDimensions = mCurDimensions;
+     mPrevNativeDimensions = mNativeDimensions;
+     if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
+@@ -4356,7 +4379,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -459,7 +497,36 @@ index 607909ec..e33f49b4 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4642,15 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4392,10 +4420,28 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+ }
+ 
+ void Interpreter::SetFrameBuffer(int fb, float noiseScale) {
++    // @coop: a multisampled frame can't be shown directly, so with anti-aliasing on the drawing goes into a separate
++    // one, and FinishFrameBuffer copies the smoothed picture into the frame that was asked for
++    auto it = mFrameBuffers.find(fb);
++    if ((mMsaaLevel > 1) && (it != mFrameBuffers.end()) && (it->second.msaa_fb >= 0)) {
++        fb = it->second.msaa_fb;
++    }
+     mRapi->StartDrawToFramebuffer(fb, noiseScale);
+     mRapi->ClearFramebuffer(false, true);
+ }
+ 
++// @coop: drawing into the active off-screen frame is done
++void Interpreter::FinishFrameBuffer() {
++    if (!mFbActive || (mActiveFrameBuffer == mFrameBuffers.end())) {
++        return;
++    }
++    const FBInfo& info = mActiveFrameBuffer->second;
++    if ((mMsaaLevel > 1) && (info.msaa_fb >= 0)) {
++        mRapi->CopyFramebuffer(mActiveFrameBuffer->first, info.msaa_fb, 0, 0, info.applied_width, info.applied_height,
++                               0, 0, info.applied_width, info.applied_height);
++    }
++}
++
+ void Interpreter::CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr) {
+     // Do not copy again if we have already copied before
+     if (copyOnce && hasCopiedPtr != nullptr && *hasCopiedPtr) {
+@@ -4631,6 +4677,27 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -472,19 +539,41 @@ index 607909ec..e33f49b4 100644
 +    }
 +}
 +
++// @coop: let an off-screen frame cover another part of the screen (see FBInfo::native_width). It keeps its number, and
++// StartFrame resizes it before anything is drawn again.
++extern "C" void gfx_resize_framebuffer(int fb, uint32_t native_width, uint32_t native_height) {
++    auto gfx = Fast::mInstance.lock().get();
++    auto it = gfx->mFrameBuffers.find(fb);
++    if (it != gfx->mFrameBuffers.end()) {
++        it->second.native_width = native_width;
++        it->second.native_height = native_height;
++        gfx->mPrvDimensions = {}; // StartFrame only looks at the frames' sizes when the screen's size has changed
++    }
++}
++
  extern "C" void gfx_texture_cache_clear() {
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index e9e3f3b4..159b0191 100644
+index e9e3f3b4..0cf40647 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
-@@ -345,6 +345,8 @@ struct FBInfo {
+@@ -345,6 +345,10 @@ struct FBInfo {
      uint32_t applied_width, applied_height; // Up-scaled for the viewport
      uint32_t native_width, native_height;   // Max "native" size of the screen, used for up-scaling
      bool resize;                            // Scale to match the viewport
 +    // @coop: draw into this frame at its own (wide) aspect ratio, as the main screen does in widescreen
 +    bool wide_aspect = false;
++    // @coop: with anti-aliasing on, the multisampled frame that is drawn into instead, then copied into this one
++    int msaa_fb = -1;
  };
  
  struct MaskedTextureEntry {
+@@ -373,6 +377,7 @@ class Interpreter {
+     int CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
+                           uint8_t resize);
+     void SetFrameBuffer(int fb, float noiseScale);
++    void FinishFrameBuffer(); // @coop
+     void CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr);
+     void ResetFrameBuffer();
+     void AdjustPixelDepthCoordinates(float& x, float& y);

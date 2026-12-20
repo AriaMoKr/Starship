@@ -281,8 +281,8 @@ if(NOT COOP_LUS_ALREADY_APPLIED EQUAL 0)
                     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
                     RESULT_VARIABLE COOP_LUS_PATCH_RESULT)
     if(NOT COOP_LUS_PATCH_RESULT EQUAL 0)
-        message(FATAL_ERROR "Couldn't apply ${COOP_LUS_PATCH} to libultraship. Run 'git submodule update --init' "
-                            "for a clean libultraship and configure again.")
+        message(FATAL_ERROR "Couldn't apply ${COOP_LUS_PATCH} to libultraship. Run "
+                            "'git submodule update --init --force' for a clean libultraship and configure again.")
     endif()
     message(STATUS "Applied the Co-op Unleashed libultraship patch")
 endif()
