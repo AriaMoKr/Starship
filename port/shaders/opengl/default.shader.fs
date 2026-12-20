@@ -47,6 +47,7 @@ uniform float noise_scale;
 uniform int texture_width[2];
 uniform int texture_height[2];
 uniform int texture_filtering[2];
+uniform int texture_is_srgb[2];
 
 #define TEX_OFFSET(off) @{texture}(tex, texCoord - off / texSize)
 #define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low)
@@ -61,6 +62,14 @@ vec4 fromLinear(vec4 linearRGB){
     vec3 higher = vec3(1.055)*pow(linearRGB.rgb, vec3(1.0/2.4)) - vec3(0.055);
     vec3 lower = linearRGB.rgb * vec3(12.92);
     return vec4(mix(higher, lower, cutoff), linearRGB.a);
+}
+
+// @coop: the reverse of fromLinear
+vec4 toLinear(vec4 sRGB){
+    bvec3 cutoff = lessThan(sRGB.rgb, vec3(0.04045));
+    vec3 higher = pow((sRGB.rgb + vec3(0.055)) / vec3(1.055), vec3(2.4));
+    vec3 lower = sRGB.rgb / vec3(12.92);
+    return vec4(mix(higher, lower, cutoff), sRGB.a);
 }
 
 vec4 filter3point(in sampler2D tex, in vec2 texCoord, in vec2 texSize) {
@@ -104,6 +113,11 @@ void main() {
             @end
 
             vec4 texVal@{i} = hookTexture2D(@{i}, uTex@{i}, vTexCoordAdj@{i}, texSize@{i});
+
+            @if(srgb_mode)
+                // @coop: off-screen frames are already encoded
+                if (texture_is_srgb[@{i}] != 0) texVal@{i} = toLinear(texVal@{i});
+            @end
 
             @if(o_masks[i])
                 @if(opengles) 
