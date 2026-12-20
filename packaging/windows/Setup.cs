@@ -546,8 +546,8 @@ class SetupForm : Form {
         Controls.Add(banner);
 
         int y = 92;
-        Controls.Add(new Label { Text = Info.Tagline + " Up to four players fly alongside Falco, Slippy and Peppy. Plug in the controllers " +
-                                        "and pick the layout in the Co-op menu (F1). Built on Starship by HarbourMasters.",
+        Controls.Add(new Label { Text = Info.Tagline + " Plug in the controllers and pick the layout in the Co-op menu (F1). " +
+                                        "Built on Starship by HarbourMasters.",
                                  Location = new Point(18, y), Size = new Size(524, 36) });
         y += 44;
         Controls.Add(new Label { Text = "Install to:", Location = new Point(18, y), AutoSize = true });

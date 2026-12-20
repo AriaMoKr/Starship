@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.9.5 Public Beta (not yet released)
+## v0.9.5 Public Beta (20 December 2026)
 
 The last big step before 1.0: co-op for three and four players, plus a full QA pass.
 
