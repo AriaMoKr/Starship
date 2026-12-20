@@ -58,8 +58,9 @@ Environment* sEnvironment;
 #define MEM_ARRAY_ALLOCATE(arr, count) ((arr) = Memory_Allocate((count) * sizeof(*(arr))))
 
 bool Play_CheckMedalStatus(u16 hitCount) {
-    if ((gTeamShields[TEAM_ID_SLIPPY] > 0) && (gTeamShields[TEAM_ID_PEPPY] > 0) && (gTeamShields[TEAM_ID_FALCO] > 0) &&
-        (gHitCount >= hitCount)) {
+    // @coop: Player 2 flies in Falco's place, so the AI Falco sitting out doesn't cost the medal
+    if ((gTeamShields[TEAM_ID_SLIPPY] > 0) && (gTeamShields[TEAM_ID_PEPPY] > 0) &&
+        ((gTeamShields[TEAM_ID_FALCO] > 0) || gCoopMode) && (gHitCount >= hitCount)) {
         return true;
     } else {
         return false;
@@ -4992,6 +4993,9 @@ void Player_Setup(Player* playerx) {
     if (gClearPlayerInfo && !gVersusMode) {
         for (j = TEAM_ID_FALCO; j < TEAM_ID_MAX; j++) {
             gTeamShields[j] = gSavedTeamShields[j] = gPrevPlanetTeamShields[j] = gPrevPlanetSavedTeamShields[j] = 255;
+        }
+        if (gCoopMode) { // @coop: the AI Falco sits out a new game's first level too, like in Play_Init
+            gTeamShields[TEAM_ID_FALCO] = 0;
         }
         for (j = 0; j < 6; j++) {
             gStarWolfTeamAlive[j] = gSavedStarWolfTeamAlive[j] = true;

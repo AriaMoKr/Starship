@@ -1182,7 +1182,9 @@ void Object_Init(s32 index, ObjectId objId) {
             func_enmy_80063F58(&gItems[index]);
             break;
         case OBJ_ITEM_PATH_TURN_RIGHT:
-            if (((gRingPassCount >= 7) && (gCurrentLevel == LEVEL_CORNERIA) && (gTeamShields[TEAM_ID_FALCO] > 0)) ||
+            // @coop: Player 2 flies in Falco's place, so Corneria's hidden route doesn't need the AI Falco
+            if (((gRingPassCount >= 7) && (gCurrentLevel == LEVEL_CORNERIA) &&
+                 ((gTeamShields[TEAM_ID_FALCO] > 0) || gCoopMode)) ||
                 (gCurrentLevel != LEVEL_CORNERIA)) {
                 func_enmy_80063F58(&gItems[index]);
             } else {

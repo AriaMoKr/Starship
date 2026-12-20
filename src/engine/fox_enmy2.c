@@ -2676,7 +2676,8 @@ void ActorEvent_ProcessTriggers(ActorEvent* this) {
             }
 
             // Abort if Falco is dead or the requirement is not met.
-            if (((gCurrentLevel == LEVEL_CORNERIA) && (gTeamShields[TEAM_ID_FALCO] <= 0)) ||
+            // @coop: Player 2 flies in Falco's place, so only the rings count
+            if (((gCurrentLevel == LEVEL_CORNERIA) && (gTeamShields[TEAM_ID_FALCO] <= 0) && !gCoopMode) ||
                 (gRingPassCount < ringRequirement)) {
                 break;
             }
