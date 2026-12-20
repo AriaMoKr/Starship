@@ -1599,6 +1599,10 @@ void Map_Setup_Retry(void) {
     }
     Map_CurrentLevel_Setup();
 
+    // This level wasn't finished, so there's nothing to choose: A starts it. Without this, A or START could open the
+    // menu for a finished level, where "Retry course" costs a life and "Change course" skips the level.
+    D_menu_801CEFD0 = true;
+
     D_menu_801CD974 = 1;
     D_menu_801CD97C = 1;
     D_menu_801CD94C = 0;

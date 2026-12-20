@@ -48,7 +48,7 @@ page instead.
   to each other. Each player has their own radar, and Player 2 is purple on it.
 - **Blue and red, NES style.** Player 1's engine burns blue and Player 2's burns red, so you can always tell who's who.
 - **Retry the smart way.** Choosing **Retry** from the pause menu takes you both back to the world map, without losing
-  a life.
+  a life. On Venom, the level restarts on the spot instead.
 
 <p align="center"><img src="docs/screenshots/all-range-radar.png" alt="Katina all-range mode with each player's own radar" width="900"></p>
 
