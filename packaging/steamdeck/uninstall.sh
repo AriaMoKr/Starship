@@ -25,7 +25,9 @@ if [ -f "$DEST/steam_shortcut.py" ] && command -v python3 >/dev/null 2>&1 && ask
     [ "$was_running" = 1 ] && (nohup steam >/dev/null 2>&1 &)
 fi
 
-if ask "Keep your saves, settings and extracted game data (so a reinstall picks up where you left off)?"; then
+# Closing a dialog counts as No, so deleting the player's own files takes a clear Yes to a second question
+if ask "Keep your saves, settings and extracted game data (so a reinstall picks up where you left off)?" ||
+    ! ask "Delete your saves, settings, ROM copy and extracted game data for good?"; then
     find "$DEST" -mindepth 1 -maxdepth 1 \
         ! -name starship.cfg.json ! -name default.sav ! -name sf64.o2r ! -name baserom.z64 ! -name imgui.ini ! -name mods \
         -exec rm -rf {} +
