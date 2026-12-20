@@ -46,7 +46,10 @@ static class Info {
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\StarshipCoopRionRage";
     public const string ExeName = "Starship.exe";
     // Files the player makes or owns: never overwritten by an update, kept by default on uninstall
-    public static readonly string[] UserFiles = { "starship.cfg.json", "default.sav", "sf64.o2r", "baserom.z64", "imgui.ini" };
+    public static readonly string[] UserFiles = { "starship.cfg.json", "default.sav", "sf64.o2r", "baserom.z64", "imgui.ini",
+                                                  @"mods\sf64jp.o2r", @"mods\sf64eu.o2r", @"mods\sf64cn.o2r" };
+    // Every file that this or an earlier version installed, one per line: what the uninstaller may delete
+    public const string FileList = "installed-files.txt";
 }
 
 static class Program {
@@ -119,6 +122,13 @@ static class Installer {
         return false;
     }
 
+    // The game files this setup carries, as paths in the game folder
+    public static List<string> PayloadFiles() {
+        using (var res = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+        using (var zip = new ZipArchive(res, ZipArchiveMode.Read))
+            return zip.Entries.Select(e => e.FullName.Replace('/', '\\')).Where(f => !f.EndsWith("\\")).ToList();
+    }
+
     // progress: 0..100
     public static void Install(string dir, string romPath, bool desktopShortcut, bool startMenu, Action<int, string> progress) {
         if (progress == null) progress = (a, b) => { };
@@ -160,6 +170,10 @@ static class Installer {
         string self = Assembly.GetExecutingAssembly().Location;
         string uninst = Path.Combine(dir, "Uninstall.exe");
         if (!string.Equals(Path.GetFullPath(self), uninst, StringComparison.OrdinalIgnoreCase)) File.Copy(self, uninst, true);
+        // Add this version's files to the list, so files that only an earlier version had can still be removed
+        string list = Path.Combine(dir, Info.FileList);
+        File.WriteAllLines(list, (File.Exists(list) ? File.ReadAllLines(list) : new string[0])
+                                     .Union(PayloadFiles(), StringComparer.OrdinalIgnoreCase).ToArray());
 
         string exe = Path.Combine(dir, Info.ExeName);
         if (desktopShortcut)
@@ -484,8 +498,8 @@ static class Uninstaller {
                                          MessageBoxIcon.Warning);
             return;
         }
-        bool keep = silent || MessageBox.Show("Keep your saves, settings and extracted game data, so a later reinstall picks up " +
-                                              "where you left off?", "Uninstall " + Info.ShortName, MessageBoxButtons.YesNo,
+        bool keep = silent || MessageBox.Show("Keep your saves, settings, ROM copy and extracted game data, so a later reinstall " +
+                                              "picks up where you left off?", "Uninstall " + Info.ShortName, MessageBoxButtons.YesNo,
                                               MessageBoxIcon.Question) == DialogResult.Yes;
         if (Steam.InSteam(exe) && (silent || MessageBox.Show("Also remove the game from your Steam library?", "Uninstall " + Info.ShortName,
                                                                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes))
@@ -497,21 +511,35 @@ static class Uninstaller {
         try { if (Directory.Exists(sm)) Directory.Delete(sm, true); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(Info.UninstallKey, false); } catch { }
 
-        // Game files (this exe is removed by a short script once it has exited)
+        // Game files (this exe is removed by a short script once it has exited). Only what the installer or the game put
+        // here: the folder can hold the player's own files too, such as mods, or everything that was already in it
         string self = Assembly.GetExecutingAssembly().Location;
-        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) {
-            if (string.Equals(f, self, StringComparison.OrdinalIgnoreCase)) continue;
-            string rel = f.Substring(dir.Length).TrimStart('\\');
-            if (keep && (Info.UserFiles.Contains(rel, StringComparer.OrdinalIgnoreCase) ||
-                         rel.StartsWith("mods\\", StringComparison.OrdinalIgnoreCase))) continue;
-            TryDelete(f);
+        string list = Path.Combine(dir, Info.FileList);
+        var files = Installer.PayloadFiles();
+        if (File.Exists(list)) files.AddRange(File.ReadAllLines(list));
+        files.AddRange(new[] { Info.FileList, "torch.hash.yml" }); // the second is left over from extracting the ROM
+        string logs = Path.Combine(dir, "logs");
+        if (Directory.Exists(logs)) files.AddRange(Directory.GetFiles(logs, "Starship*.log"));
+        files.RemoveAll(f => Info.UserFiles.Contains(f, StringComparer.OrdinalIgnoreCase));
+        if (!keep) files.AddRange(Info.UserFiles);
+
+        string root = dir.TrimEnd('\\') + "\\";
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files) {
+            string full;
+            try { full = Path.GetFullPath(Path.Combine(dir, f)); } catch { continue; } // a damaged line in the list
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;  // stay inside the folder
+            TryDelete(full);
+            for (string d = Path.GetDirectoryName(full); d.Length > root.Length; d = Path.GetDirectoryName(d)) folders.Add(d);
         }
-        foreach (var d in Directory.GetDirectories(dir, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
+        foreach (var d in folders.OrderByDescending(x => x.Length))
             try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
 
         string cmd = "/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + self + "\" & rmdir \"" + dir + "\" 2>nul";
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
-        if (!silent) MessageBox.Show(Info.AppName + " was removed." + (keep ? "\n\nYour saves and settings were kept in\n" + dir : ""),
+        string left = keep ? "Your saves, settings and mods were kept in"
+                    : Directory.GetFileSystemEntries(dir).Length > 1 ? "Files that aren't part of the game were left in" : null;
+        if (!silent) MessageBox.Show(Info.AppName + " was removed." + (left == null ? "" : "\n\n" + left + "\n" + dir),
                                      "Uninstall " + Info.ShortName, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
