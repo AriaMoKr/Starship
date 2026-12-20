@@ -38,6 +38,23 @@ ArwingInfo gActorTeamArwing;
 
 char D_edisplay_800CF970[] = "$Id: fox_edisplay.c,v 1.196 1997/05/08 08:31:50 morita Exp $";
 
+// @coop: the last frame each of these was in either player's view (see Coop_OutOfSight)
+static s32 sActorLastSeen[ARRAY_COUNT(gActors)];
+static s32 sEffectLastSeen[ARRAY_COUNT(gEffects)];
+
+// @coop: some objects are removed as soon as a view doesn't show them. With two views that has to wait until neither
+// does, which only the second one can tell. Without co-op this is just !drawn.
+bool Coop_OutOfSight(s32* lastSeen, bool drawn) {
+    if (!gCoopMode) {
+        return !drawn;
+    }
+    if (drawn) {
+        *lastSeen = gGameFrameCount;
+    }
+    // gCoopKeepRadarMarks is only set while the first view is being drawn
+    return !gCoopKeepRadarMarks && (*lastSeen != gGameFrameCount);
+}
+
 void Object_ApplyWaterDistortion(void) {
     Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 13.0f * M_DTOR, MTXF_APPLY);
     Matrix_Scale(gGfxMatrix, 1.02f, 0.98f, 1.0f, MTXF_APPLY);
@@ -1177,6 +1194,7 @@ void Actor_DrawAllRange(Actor* this) {
     f32 var_ft5;
     f32 var_fv0;
     f32 var_fv1;
+    bool outOfSight;
 
     CALL_CANCELLABLE_RETURN_EVENT(ObjectDrawPreSetupEvent, OBJECT_TYPE_ACTOR, this);
 
@@ -1264,9 +1282,10 @@ void Actor_DrawAllRange(Actor* this) {
         }
     }
 
+    outOfSight = Coop_OutOfSight(&sActorLastSeen[this - gActors], sDrewActor);
     if (!sDrewActor) {
         this->lockOnTimers[gPlayerNum] = 0;
-        if ((this->obj.id == OBJ_ACTOR_DEBRIS) || (this->obj.id == OBJ_ACTOR_AND_BRAIN_WASTE)) {
+        if (outOfSight && ((this->obj.id == OBJ_ACTOR_DEBRIS) || (this->obj.id == OBJ_ACTOR_AND_BRAIN_WASTE))) {
             Object_Kill(&this->obj, this->sfxSource);
         }
     }
@@ -1436,7 +1455,8 @@ void Effect_DrawAllRange(Effect* this) {
 
     Object_SetSfxSourceToView(this->sfxSource, &dest);
 
-    if (!drawn && (this->obj.id != OBJ_EFFECT_CLOUDS) && (this->obj.id != OBJ_EFFECT_TIMED_SFX) && (!gVersusMode)) {
+    if (Coop_OutOfSight(&sEffectLastSeen[this - gEffects], drawn) && (this->obj.id != OBJ_EFFECT_CLOUDS) &&
+        (this->obj.id != OBJ_EFFECT_TIMED_SFX) && (!gVersusMode)) {
         Object_Kill(&this->obj, this->sfxSource);
     }
 }
