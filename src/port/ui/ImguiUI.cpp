@@ -824,26 +824,25 @@ static void PfxResetAll() {
     CVarSetInteger("gPfxBloomMask", 1);
 }
 
-// "Default look": RionRage's tuned settings (19 Dec 2026). Everything not listed is at its normal default
-static void PfxDefaultLook() {
-    static const char* sOn[] = { "gPostFx", "gPfxAO",      "gPfxLights",
-                                 "gPfxBloom", "gPfxSharpen", "gPfxSmooth",  "gPfxVignette" };
+// "Recommended look": bloom, smoothing, sharpening, gentle grading, HBAO and dynamic lights. The AO and light
+// values are RionRage's tuning (19 Dec 2026); everything not listed is at its normal default
+static void PfxRecommendedLook() {
+    static const char* sOn[] = { "gPostFx", "gPfxBloom", "gPfxSmooth", "gPfxSharpen",
+                                 "gPfxGrade", "gPfxAO",   "gPfxLights", "gPfxAOFull" };
     static const struct {
         const char* cvar;
         float value;
     } sValues[] = {
-        { "gPfxAORadius", 80.0f },           { "gPfxAOStrength", 1.43f },        { "gPfxShadowLength", 600.0f },
-        { "gPfxShadowStrength", 1.0f },      { "gPfxBloomStrength", 2.0f },      { "gPfxBloomThreshold", 0.45f },
-        { "gPfxBloomFalloff", 0.02f },       { "gPfxSharpenAmount", 0.28f },     { "gPfxSmoothAmount", 0.78f },
-        { "gPfxVignetteStrength", 0.4f },    { "gPfxVignetteSize", 0.53f },      { "gPfxVignetteSoftness", 0.44f },
-        { "gPfxGrainSize", 1.15f },          { "gPfxGrainStrength", 0.046f },    { "gPfxExposure", 0.61f },
-        { "gPfxContrast", 1.38f },           { "gPfxSaturation", 0.91f },        { "gPfxLLaserBright", 5.47f },
-        { "gPfxLLaserSpread", 550.0f },      { "gPfxLEnemyBright", 4.09f },      { "gPfxLEnemySpread", 523.0f },
-        { "gPfxLBombR", 0.35f },             { "gPfxLBombG", 0.78f },            { "gPfxLBombB", 1.0f },
-        { "gPfxLBombBright", 3.49f },        { "gPfxLBombSpread", 1752.0f },     { "gPfxLBlastBright", 16.83f },
-        { "gPfxLBlastSpread", 10000.0f },    { "gPfxLExplosionR", 1.0f },        { "gPfxLExplosionG", 0.74f },
-        { "gPfxLExplosionB", 0.3f },         { "gPfxLExplosionBright", 6.76f },  { "gPfxLExplosionSpread", 2674.0f },
-        { "gPfxLBoosterBright", 6.54f },
+        { "gPfxContrast", 1.05f },           { "gPfxVibrance", 0.2f },
+        // Ambient occlusion
+        { "gPfxAORadius", 80.0f },           { "gPfxAOStrength", 1.44f },
+        // Lights from shots, bombs, explosions and engines
+        { "gPfxLLaserBright", 5.47f },       { "gPfxLLaserSpread", 550.0f },     { "gPfxLEnemyBright", 4.09f },
+        { "gPfxLEnemySpread", 523.0f },      { "gPfxLBombR", 0.35f },            { "gPfxLBombG", 0.78f },
+        { "gPfxLBombB", 1.0f },              { "gPfxLBombBright", 3.49f },       { "gPfxLBombSpread", 1752.0f },
+        { "gPfxLBlastBright", 16.83f },      { "gPfxLBlastSpread", 10000.0f },   { "gPfxLExplosionR", 1.0f },
+        { "gPfxLExplosionG", 0.74f },        { "gPfxLExplosionB", 0.3f },        { "gPfxLExplosionBright", 6.76f },
+        { "gPfxLExplosionSpread", 2674.0f }, { "gPfxLBoosterBright", 6.54f },
     };
     PfxResetAll();
     for (auto c : sOn) {
@@ -879,21 +878,10 @@ void DrawPostFxMenu() {
                            "menus only colour grading, vignette, grain and scanlines apply. DirectX 11 only.",
             });
         const bool master = CVarGetInteger("gPostFx", 0) != 0;
-        if (UIWidgets::Button("Default look", { .tooltip = "RionRage's tuned look: HBAO, sun shadows, dynamic "
-                                                           "lights, bloom, smoothing, sharpening and vignette" })) {
-            PfxDefaultLook();
-            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-        }
-        if (UIWidgets::Button("Recommended look", { .tooltip = "Turns everything on except vignette, grain and "
-                                                               "scanlines, with gentle settings" })) {
-            PfxResetAll();
-            CVarSetInteger("gPostFx", 1);
-            CVarSetInteger("gPfxBloom", 1);
-            CVarSetInteger("gPfxSmooth", 1);
-            CVarSetInteger("gPfxSharpen", 1);
-            CVarSetInteger("gPfxGrade", 1);
-            CVarSetFloat("gPfxContrast", 1.05f);
-            CVarSetFloat("gPfxVibrance", 0.2f);
+        if (UIWidgets::Button("Recommended look", { .tooltip = "Bloom, smoothing, sharpening, gentle colour grading, "
+                                                               "ambient occlusion (HBAO) and lights from shots, bombs, "
+                                                               "explosions and engines" })) {
+            PfxRecommendedLook();
             Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         }
         if (UIWidgets::Button("Reset all to defaults", { .tooltip = "Every effect off, every slider back to its "

@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..603a32f0 100644
+index 806a858e..e1939814 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -113,7 +113,41 @@ index 806a858e..603a32f0 100644
  }
  
  static D3D11_TEXTURE_ADDRESS_MODE gfx_cm_to_d3d11(uint32_t val) {
-@@ -638,9 +652,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+@@ -541,6 +555,10 @@ void GfxRenderingAPIDX11::SetDepthTestAndMask(bool depth_test, bool depth_mask)
+     mCurrentDepthMask = depth_mask;
+ }
+ 
++// @coop: set while the ground is drawn with AO on: its depth is pushed back (Gfx "gPfxGroundBias" and
++// "gPfxGroundSlope"), so meshes dipping slightly below the ground still show, as they do without AO
++extern "C" int gPfxGroundPush = 0;
++
+ void GfxRenderingAPIDX11::SetZmodeDecal(bool zmode_decal) {
+     mCurrentZmodeDecal = zmode_decal;
+ }
+@@ -594,8 +612,9 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+         mContext->OMSetDepthStencilState(mDepthStencilState.Get(), 0);
+     }
+ 
+-    if (mLastZmodeDecal != mCurrentZmodeDecal) {
+-        mLastZmodeDecal = mCurrentZmodeDecal;
++    const int zKey = (mCurrentZmodeDecal ? 1 : 0) | (gPfxGroundPush ? 2 : 0);
++    if (mLastZmodeDecal != zKey) {
++        mLastZmodeDecal = zKey;
+ 
+         mRasterizerState.Reset();
+ 
+@@ -624,6 +643,10 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+                 SSDB = -2;
+         }
+         rasterizer_desc.SlopeScaledDepthBias = mCurrentZmodeDecal ? SSDB : 0.0f;
++        if (gPfxGroundPush && !mCurrentZmodeDecal) {
++            rasterizer_desc.DepthBias = CVarGetInteger("gPfxGroundBias", 16384);
++            rasterizer_desc.SlopeScaledDepthBias = CVarGetFloat("gPfxGroundSlope", 6.0f);
++        }
+         rasterizer_desc.DepthBiasClamp = 0.0f;
+         rasterizer_desc.DepthClipEnable = false;
+         rasterizer_desc.ScissorEnable = true;
+@@ -638,9 +661,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
  
      for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
          if (mShaderProgram->usedTextures[i]) {
@@ -131,7 +165,7 @@ index 806a858e..603a32f0 100644
  
                  if (mCurrentFilterMode == FILTER_THREE_POINT) {
                      mPerDrawCbData.mTextures[i].width = mTextures[mCurrentTextureIds[i]].width;
-@@ -689,10 +708,12 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+@@ -689,10 +717,12 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
          mContext->VSSetShader(mShaderProgram->vertex_shader.Get(), 0, 0);
          mContext->PSSetShader(mShaderProgram->pixel_shader.Get(), 0, 0);
  
@@ -148,7 +182,7 @@ index 806a858e..603a32f0 100644
      }
  
      if (mLastPrimitaveTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
-@@ -707,7 +728,174 @@ void GfxRenderingAPIDX11::OnResize() {
+@@ -707,7 +737,174 @@ void GfxRenderingAPIDX11::OnResize() {
      // create_render_target_views(true);
  }
  
@@ -323,7 +357,7 @@ index 806a858e..603a32f0 100644
      // Set per-frame constant buffer
      ID3D11Buffer* buffers[2] = { mPerFrameCb.Get(), mPerDrawCb.Get() };
      mContext->PSSetConstantBuffers(0, 2, buffers);
-@@ -720,6 +908,7 @@ void GfxRenderingAPIDX11::StartFrame() {
+@@ -720,6 +917,7 @@ void GfxRenderingAPIDX11::StartFrame() {
  }
  
  void GfxRenderingAPIDX11::EndFrame() {
@@ -331,7 +365,7 @@ index 806a858e..603a32f0 100644
      mContext->Flush();
  }
  
-@@ -769,7 +958,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -769,7 +967,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
              texture_desc.Usage = D3D11_USAGE_DEFAULT;
              texture_desc.BindFlags =
                  (msaa_level <= 1 ? D3D11_BIND_SHADER_RESOURCE : 0) | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
@@ -342,7 +376,7 @@ index 806a858e..603a32f0 100644
              texture_desc.CPUAccessFlags = 0;
              texture_desc.MiscFlags = 0;
              texture_desc.ArraySize = 1;
-@@ -779,9 +970,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -779,9 +979,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
  
              ThrowIfFailed(mDevice->CreateTexture2D(&texture_desc, nullptr, tex.texture.ReleaseAndGetAddressOf()));
  
@@ -362,7 +396,7 @@ index 806a858e..603a32f0 100644
              }
          } else if (diff || (render_target && tex.texture.Get() == nullptr)) {
              DXGI_SWAP_CHAIN_DESC1 desc1;
-@@ -796,8 +996,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -796,8 +1005,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
                  swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)tex.texture.ReleaseAndGetAddressOf()));
          }
          if (render_target) {
@@ -382,7 +416,7 @@ index 806a858e..603a32f0 100644
          }
  
          tex.width = width;
-@@ -865,6 +1074,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -865,6 +1083,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -390,7 +424,7 @@ index 806a858e..603a32f0 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1556,1248 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1565,1248 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -1707,7 +1741,7 @@ index d95bcc0d..9d9db7bf 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..3147e477 100644
+index 607909ec..377a8401 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -1754,11 +1788,13 @@ index 607909ec..3147e477 100644
      bool zmode_decal = (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC;
      if (zmode_decal != mRenderingState.decal_mode) {
          Flush();
-@@ -3494,6 +3515,56 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+@@ -3494,6 +3515,65 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
      return false;
  }
  
 +// @coop: post effects (bloom, colour grading, ...) on the framebuffer being drawn to
++extern "C" int gPfxGroundPush;
++
 +bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
 +    Interpreter* gfx = mInstance.lock().get();
 +    F3DGfx* cmd = *cmd0;
@@ -1783,6 +1819,13 @@ index 607909ec..3147e477 100644
 +    }
 +    if ((stage & 15) == 11) {
 +        gfx->mPfxBloomTag = (uint8_t)((cmd->words.w1 >> 8) & 7);
++        return false;
++    }
++    // @coop: stages 12 and 13 bracket the ground while AO is on: its depth goes a little further back (see
++    // gPfxGroundPush in gfx_direct3d11.cpp)
++    if ((stage & 15) == 12 || (stage & 15) == 13) {
++        gfx->Flush();
++        gPfxGroundPush = ((stage & 15) == 12) ? 1 : 0;
 +        return false;
 +    }
 +    // Stages 8 and 9 bracket glowing shots (no depth writes in between) and draw nothing themselves
@@ -1811,7 +1854,7 @@ index 607909ec..3147e477 100644
  bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      F3DGfx* cmd = *cmd0;
-@@ -3967,6 +4038,7 @@ static constexpr UcodeHandler otrHandlers = {
+@@ -3967,6 +4047,7 @@ static constexpr UcodeHandler otrHandlers = {
      { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
      { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
      { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
@@ -1819,7 +1862,7 @@ index 607909ec..3147e477 100644
  };
  
  static constexpr UcodeHandler f3dex2Handlers = {
-@@ -4356,7 +4428,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4356,7 +4437,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -1842,7 +1885,7 @@ index 607909ec..3147e477 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4718,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4727,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  

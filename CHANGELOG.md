@@ -27,6 +27,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Double-tap the screen to change the player count.** Double-tap (or double-click) the game picture to cycle 1, 2, 3 and 4 players; a note shows the new count, which starts with the next level. Handy on a touch screen or handheld. Can be turned off under Co-op > "Double-tap for player count".
 - **One death restarts the team.** When any player is shot down, the whole group goes back to the last checkpoint (or the start of the level if nobody reached one), with the checkpoint's score and state. No more free full-health revives for players 2-4, and no points earned twice. The team shares one life counter (1-UPs add to it); at zero it's game over. Single player is unchanged.
 - **Great Fox repairs are per player.** Only the player being repaired sees the repair sequence and gets fixed; everyone else keeps playing.
+- **One "Recommended look" button** for post effects: bloom, smoothing, sharpening, gentle colour grading, ambient occlusion (HBAO) and tuned lights from shots, bombs, explosions and engines. The old "Default look" button is gone.
 - **Faster post effects.** Ambient occlusion is now worked out at half resolution (about four times cheaper, and it looks almost the same). "Full-resolution AO" in the menu brings back the old way. Sun contact shadows were removed. In a 4-player, two-window 4K test, post effects dropped from 3-7 ms to 1-2.6 ms per frame.
 - **Ring lights orbit the ring's rim**, following its position and tilt.
 - **D-pad Right works like C-Right** (answering ROB and teammates) for every player, each on their own controller.
@@ -67,6 +68,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Ambient occlusion no longer cuts off meshes at the ground** (Corneria's canyon walls, buildings and trees looked like they were sinking into it). With AO on, the ground's depth now sits slightly behind it, so whatever dips a little below the ground still shows, as it does with AO off.
 - **Back on the world map after leaving a level** (pause > Retry in co-op), the whole Lylat system is in view again; the camera was turning round the planet just left, so part of the map was off screen.
 - **Player 1's booster light** never showed (in single player too): a co-op "hidden" flag meant only for players 2-4 was also being checked for player 1.
 - **Bombs in co-op:** all players can bomb at the same time; one player's bomb no longer cancels another's.

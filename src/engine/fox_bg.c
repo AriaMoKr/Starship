@@ -1325,7 +1325,23 @@ static void Background_GroundDepth(void) {
     }
 }
 
+static void Background_DrawGroundInner(void);
+
+// @coop: while AO is on the ground writes depth (see Background_GroundDepth), pushed a little behind where it is, so
+// things that dip slightly below the ground (canyon walls, buildings, trees) aren't cut off by it
 void Background_DrawGround(void) {
+    bool push = CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0);
+
+    if (push) {
+        gsSPPostFx(gMasterDisp++, 12);
+    }
+    Background_DrawGroundInner();
+    if (push) {
+        gsSPPostFx(gMasterDisp++, 13);
+    }
+}
+
+static void Background_DrawGroundInner(void) {
     f32 sp1D4;
     s32 i;
     u32 temp_fv0;
