@@ -793,8 +793,9 @@ static const PfxLightDef sPfxLightDefs[] = {
       10.0f, 3000.0f, 50.0f, 10000.0f, nullptr, "light orange, then light blue, then blue" },
     { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f, 30.0f, 6000.0f,
       "Explosions", nullptr },
-    { "Boss", "Boss explosions", "The huge explosion when a boss is destroyed. It keeps glowing after the fireball "
-      "is gone (Boss explosion fade)", 1.0f, 0.8f, 0.55f, 20.0f, 8000.0f, 80.0f, 30000.0f, nullptr, nullptr },
+    { "Boss", "Boss explosions", "The huge explosion when a boss is destroyed: a white-hot flash and a shockwave "
+      "sweeping over the ground, fireballs circling the blast, cooling through this colour to deep red embers that "
+      "keep glowing after the fireball is gone (Boss explosion fade)", 1.0f, 0.8f, 0.55f, 20.0f, 8000.0f, 80.0f, 30000.0f, nullptr, nullptr },
     { "Booster", "Boosters", "Every player's engines: brighter while boosting, dimmer while braking", 0.35f, 0.55f,
       1.0f, 1.0f, 250.0f, 20.0f, 3000.0f, "Ships and rings", "each player's engine colour" },
     { "Ring", "Rings", "Gold rings glow yellow, silver rings white, with a little flicker", 1.0f, 0.82f, 0.3f, 1.0f,

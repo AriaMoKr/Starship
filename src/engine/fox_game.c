@@ -455,6 +455,67 @@ static void Pfx_Push(PfxSource* cur, s32* n, s32 key, f32 x, f32 y, f32 z, s32 k
     l->seen = true;
 }
 
+// A boss's big death explosion (the expanding spheres): a white-hot flash that cools through the Boss explosions
+// colour (menu) to a deep red as the spheres fade, flickering like fire:
+// - the core: tight around the spheres and very bright, lingering after they're gone (Boss explosion fade)
+// - the shockwave: a wide light that sweeps outwards over the ground as the blast goes off, then dies down
+// - three fireballs: smaller flickering lights circling the spheres, so nearby ships, buildings and ground move
+// The spheres burst for 50 frames (timer_50), then fade over about 100 (unk_44 200 -> 0); the scene runs at 30 fps
+static void Pfx_BossExplosion(PfxSource* cur, s32* n, s32 i, Effect* effect, f32 x, f32 y, f32 z) {
+    f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.0f, 1.0f) : 1.0f;
+    f32 alpha = CLAMP(effect->unk_44 / 200.0f, 0.0f, 1.0f);
+    f32 burst = CLAMP((50 - effect->timer_50) / 50.0f, 0.0f, 1.0f); // 0 -> 1 while the spheres burst
+    f32 cool = (effect->timer_50 > 0) ? burst * 0.5f : 0.5f + (1.0f - alpha) * 0.5f; // 0 white-hot, 1 embers
+    f32 t = gGameFrameCount + i * 13.0f;
+    f32 flicker = 1.0f + 0.12f * sinf(t * 1.7f) + 0.08f * sinf(t * 4.3f + 1.0f);
+    f32 flash = 1.0f + 1.4f * CLAMP(1.0f - burst * 2.5f, 0.0f, 1.0f); // the first moments are blinding
+    f32 mr = CVarGetFloat("gPfxLBossR", 1.0f);
+    f32 mg = CVarGetFloat("gPfxLBossG", 0.8f);
+    f32 mb = CVarGetFloat("gPfxLBossB", 0.55f);
+    f32 r, g, b;
+    f32 radius = 10.0f * MAX(effect->scale2, 1.0f); // about the spheres' size
+    s32 k;
+    s32 before;
+
+    // White-hot -> the menu colour -> deep red embers
+    if (cool < 0.5f) {
+        f32 u = cool * 2.0f;
+        r = 1.0f + (mr - 1.0f) * u;
+        g = 0.97f + (mg - 0.97f) * u;
+        b = 0.9f + (mb - 0.9f) * u;
+    } else {
+        f32 u = (cool - 0.5f) * 2.0f;
+        r = mr + (1.0f - mr) * u;
+        g = mg + (0.28f - mg) * u;
+        b = mb + (0.1f - mb) * u;
+    }
+
+    // The core
+    before = *n;
+    // (it never drops below glowing embers while the spheres are there, so the afterglow has something to fade)
+    Pfx_Push(cur, n, 2000 + i, x, y, z, PFX_LIGHT_BOSS, 0.25f + 0.35f * grow,
+             MIN(2.5f, MAX(sqrtf(alpha), 0.55f) * flash * flicker), r, g, b);
+    if (*n > before) {
+        cur[*n - 1].outTime = CVarGetFloat("gPfxLBossFade", 4.0f);
+    }
+    // The shockwave: reaches out to well past the full spread, fading as it goes
+    if (effect->timer_50 > 0) {
+        Pfx_Push(cur, n, 6000 + i * 4, x, y, z, PFX_LIGHT_BOSS, 0.3f + 1.2f * burst, 1.6f * (1.0f - burst) + 0.2f,
+                 r, g * 0.95f, b * 0.9f);
+    }
+    // The fireballs, circling the spheres in different directions
+    for (k = 0; k < 3; k++) {
+        f32 a = t * (0.05f + 0.03f * k) + k * 2.094f;
+        f32 fx = x + cosf(a) * radius;
+        f32 fy = y + sinf(a * 1.3f + k) * radius * 0.6f;
+        f32 fz = z + sinf(a) * radius;
+        f32 ff = (0.7f + 0.3f * sinf(t * (2.1f + k) + k)) * alpha * MIN(1.0f, grow * 2.0f);
+
+        Pfx_Push(cur, n, 6000 + i * 4 + 1 + k, fx, fy, fz, PFX_LIGHT_BOSS, 0.12f, MIN(2.5f, ff * 1.8f), 1.0f,
+                 0.55f + 0.15f * k, 0.2f);
+    }
+}
+
 // Merges this frame's lights into the remembered ones (fading new ones in and gone ones out), then writes them in
 // view space for the renderer. Returns how many
 static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32* lights) {
@@ -712,20 +773,9 @@ static void Pfx_MarkScene(void) {
                 case OBJ_EFFECT_380:
                     Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     break;
-                case OBJ_EFFECT_383: {
-                    // A boss's big death explosion: its own light, growing with the fireball and following its
-                    // fade, then lingering after it's gone (Boss explosion fade setting)
-                    f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.3f, 1.0f) : 1.0f;
-                    f32 alpha = CLAMP(effect->unk_44 / 200.0f, 0.0f, 1.0f);
-
-                    s32 before = n;
-
-                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_BOSS, grow, sqrtf(alpha), -1.0f, 0.0f, 0.0f);
-                    if (n > before) {
-                        cur[n - 1].outTime = CVarGetFloat("gPfxLBossFade", 4.0f);
-                    }
+                case OBJ_EFFECT_383:
+                    Pfx_BossExplosion(cur, &n, i, effect, x, y, z);
                     break;
-                }
                 case OBJ_EFFECT_384:
                 case OBJ_EFFECT_385:
                 case OBJ_EFFECT_386:
