@@ -1610,6 +1610,15 @@ void Map_Setup_Retry(void) {
     }
     Map_CurrentLevel_Setup();
 
+    // The idle screen turns the camera round its aim point: aim at the middle of the system (as when the map first
+    // opens), not at the planet just left, so the whole map is in view
+    sMapCamAtX = -150.55215f;
+    sMapCamAtY = -489.68f;
+    sMapCamAtZ = 0.0f;
+    D_menu_801CDA14 = 3375.0f;
+    D_menu_801CDA18 = 0.0f;
+    D_menu_801CDA1C = 0.0f;
+
     D_menu_801CD974 = 1;
     D_menu_801CD97C = 1;
     D_menu_801CD94C = 0;

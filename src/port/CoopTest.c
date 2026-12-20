@@ -423,6 +423,19 @@ void CoopTest_Monitor(void) {
         sUpdates = 0;
     }
 
+    // STARSHIP_COOP_TOMAP=<seconds>: go back to the world map the way the pause menu's Retry does (once)
+    {
+        static bool sToMapDone = false;
+        const char* toMap = CoopTest_Env("STARSHIP_COOP_TOMAP");
+
+        if (!sToMapDone && (toMap != NULL) && gCoopMode && (gGameState == GSTATE_PLAY) &&
+            (gPlayState == PLAY_UPDATE) && (now - sStart >= atof(toMap))) {
+            sToMapDone = true;
+            LUSLOG_INFO("[cooptest] %s", "back to the map (as pause > Retry)");
+            Coop_ReturnToMap();
+        }
+    }
+
     if ((sLimit > 0) && (now - sStart >= sLimit)) {
         LUSLOG_INFO("[cooptest] DONE after %d s", sLimit);
         CoopTest_File("DONE");

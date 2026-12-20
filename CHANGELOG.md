@@ -67,6 +67,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Back on the world map after leaving a level** (pause > Retry in co-op), the whole Lylat system is in view again; the camera was turning round the planet just left, so part of the map was off screen.
 - **Player 1's booster light** never showed (in single player too): a co-op "hidden" flag meant only for players 2-4 was also being checked for player 1.
 - **Bombs in co-op:** all players can bomb at the same time; one player's bomb no longer cancels another's.
 - **Aquas reticles:** every player gets their own reticle and lock-on.
