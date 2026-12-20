@@ -8,7 +8,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-public%20beta-orange">
 </p>
 
-<p align="center"><img src="docs/screenshots/side-by-side.png" alt="Player 1 (blue exhaust) and Player 2 (red exhaust) flying through Corneria side by side" width="900"></p>
+<p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying through Corneria, a 2x2 grid of 16:9 views" width="900"></p>
 
 **Starship: Co-op Unleashed** lets you play **Star Fox 64 co-op on PC**: local split screen for two, three or four
 players through the whole campaign, free, on Windows, Steam Deck and Linux. Your friends fly the entire game with you,
@@ -86,10 +86,10 @@ level starts.
 | **Three / Four windows** (one per player) | Player 1 in the main window and every other player in a 16:9 window of their own, for several monitors or TVs. |
 | **Two windows** | Players 1 and 2 side by side in the main window, Players 3 and 4 (or Player 3 alone, in 16:9) in a second window. |
 
-<p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying through Corneria, a 2x2 grid of 16:9 views" width="900"></p>
 <p align="center"><img src="docs/screenshots/three-players.png" alt="Three players in Corneria: Player 1 on top in 16:9, Players 2 and 3 below side by side" width="640"></p>
 
 <p align="center">
+  <img src="docs/screenshots/side-by-side.png" alt="Two players side by side in Corneria: Player 1 with a blue engine, Player 2 with a red one" width="640">
   <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
 </p>
 <p align="center"><img src="docs/screenshots/two-windows.png" alt="The separate Player 2 window, ready to drag to a second monitor" width="900"></p>
