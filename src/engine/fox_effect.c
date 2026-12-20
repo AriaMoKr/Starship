@@ -1019,13 +1019,18 @@ void Effect_TimedSfx_Update(TimedSfx* this) {
 }
 
 bool func_effect_8007A774(Player* player, Effect* this, f32 arg2) {
-    if ((fabsf(player->trueZpos - this->obj.pos.z) < arg2) && (fabsf(player->pos.x - this->obj.pos.x) < arg2) &&
-        (fabsf(player->pos.y - this->obj.pos.y) < arg2) && (player->mercyTimer == 0)) {
-        Player_ApplyDamage(player, 0, this->info.damage);
-        return true;
-    } else {
-        return false;
+    s32 i;
+    bool hit = false;
+
+    // @coop: every caller passes Player 1. While Player 2 is flying, this checks them too
+    for (i = 0; i < Coop_TargetCount(); i++, player++) {
+        if ((fabsf(player->trueZpos - this->obj.pos.z) < arg2) && (fabsf(player->pos.x - this->obj.pos.x) < arg2) &&
+            (fabsf(player->pos.y - this->obj.pos.y) < arg2) && (player->mercyTimer == 0)) {
+            Player_ApplyDamage(player, 0, this->info.damage);
+            hit = true;
+        }
     }
+    return hit;
 }
 
 void Effect_Effect359_Setup(Effect359* this, f32 xPos, f32 yPos, f32 zPos, f32 scale1, u8 arg5, u8 arg6, u16 arg7) {
@@ -2229,6 +2234,7 @@ void Effect_Effect375_Draw(Effect375* this) {
 }
 
 void Effect_Effect374_Update(Effect374* this) {
+    s32 i;
     Vec3f sp54 = { 0.0f, -10.0f, 0.0f };
 
     switch (this->state) {
@@ -2268,11 +2274,14 @@ void Effect_Effect374_Update(Effect374* this) {
 
             this->obj.rot.y = 180.0f - this->obj.rot.y;
 
-            if ((fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < 40.0f) &&
-                (fabsf(gPlayer[0].pos.x - this->obj.pos.x) < 80.0f)) {
-                if ((this->obj.pos.y < gPlayer[0].pos.y) &&
-                    ((gPlayer[0].pos.y - this->obj.pos.y) < (this->scale2 * 35.0f)) && (gPlayer[0].mercyTimer == 0)) {
-                    Player_ApplyDamage(gPlayer, 0, this->info.damage);
+            for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+                if ((fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 40.0f) &&
+                    (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 80.0f)) {
+                    if ((this->obj.pos.y < gPlayer[i].pos.y) &&
+                        ((gPlayer[i].pos.y - this->obj.pos.y) < (this->scale2 * 35.0f)) &&
+                        (gPlayer[i].mercyTimer == 0)) {
+                        Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                    }
                 }
             }
             break;
@@ -2432,6 +2441,7 @@ void func_effect_8007E6B8(Effect* this, u32 objId, f32 xPos, f32 yPos, f32 zPos,
     f32 temp_ft4;
     Vec3f sp40;
     Vec3f sp34;
+    Player* player = Coop_NearestPlayer(xPos, yPos, zPos); // @coop: was always Player 1
 
     Effect_Initialize(this);
     this->obj.status = OBJ_INIT;
@@ -2443,9 +2453,9 @@ void func_effect_8007E6B8(Effect* this, u32 objId, f32 xPos, f32 yPos, f32 zPos,
     this->obj.pos.z = zPos;
 
     Object_SetInfo(&this->info, this->obj.id);
-    sp50 = Math_Atan2F(gPlayer[0].pos.x - xPos, gPlayer[0].trueZpos - zPos);
-    temp_ft4 = sqrtf(SQ(gPlayer[0].pos.x - xPos) + SQ(gPlayer[0].trueZpos - zPos));
-    sp54 = -Math_Atan2F(gPlayer[0].pos.y - yPos, temp_ft4);
+    sp50 = Math_Atan2F(player->pos.x - xPos, player->trueZpos - zPos);
+    temp_ft4 = sqrtf(SQ(player->pos.x - xPos) + SQ(player->trueZpos - zPos));
+    sp54 = -Math_Atan2F(player->pos.y - yPos, temp_ft4);
 
     Matrix_RotateY(gCalcMatrix, sp50, MTXF_NEW);
     Matrix_RotateX(gCalcMatrix, sp54, MTXF_APPLY);
@@ -2486,6 +2496,7 @@ void func_effect_8007E93C(Effect* this, u32 objId, f32 xPos, f32 yPos, f32 zPos,
     f32 temp_ft4;
     Vec3f sp40;
     Vec3f sp34;
+    Player* player = Coop_NearestPlayer(xPos, yPos, zPos); // @coop: was always Player 1
 
     Effect_Initialize(this);
     this->obj.status = OBJ_INIT;
@@ -2497,9 +2508,9 @@ void func_effect_8007E93C(Effect* this, u32 objId, f32 xPos, f32 yPos, f32 zPos,
     this->obj.pos.z = zPos;
 
     Object_SetInfo(&this->info, this->obj.id);
-    sp50 = Math_Atan2F(gPlayer[0].cam.eye.x - xPos, gPlayer[0].cam.eye.z - zPos);
-    temp_ft4 = sqrtf(SQ(gPlayer[0].cam.eye.x - xPos) + SQ(gPlayer[0].cam.eye.z - zPos));
-    sp54 = -Math_Atan2F(gPlayer[0].cam.eye.y - yPos, temp_ft4);
+    sp50 = Math_Atan2F(player->cam.eye.x - xPos, player->cam.eye.z - zPos);
+    temp_ft4 = sqrtf(SQ(player->cam.eye.x - xPos) + SQ(player->cam.eye.z - zPos));
+    sp54 = -Math_Atan2F(player->cam.eye.y - yPos, temp_ft4);
 
     Matrix_RotateY(gCalcMatrix, sp50, MTXF_NEW);
     Matrix_RotateX(gCalcMatrix, sp54, MTXF_APPLY);
@@ -2643,8 +2654,9 @@ void func_effect_8007F04C(ObjectId objId, f32 xPos, f32 yPos, f32 zPos, f32 xRot
 
 void Effect_EnemyLaser(ObjectId objId, f32 xPos, f32 yPos, f32 zPos, f32 speed) {
     s32 i;
+    Player* player = Coop_NearestPlayer(xPos, yPos, zPos); // @coop: was always Player 1
 
-    if ((fabsf(zPos - gPlayer[0].trueZpos) > 300.0f) || (fabsf(xPos - gPlayer[0].pos.x) > 300.0f)) {
+    if ((fabsf(zPos - player->trueZpos) > 300.0f) || (fabsf(xPos - player->pos.x) > 300.0f)) {
         for (i = ARRAY_COUNT(gEffects) - 1; i >= 0; i--) {
             if (gEffects[i].obj.status == OBJ_FREE) {
                 Matrix_Push(&gCalcMatrix);
@@ -2658,8 +2670,9 @@ void Effect_EnemyLaser(ObjectId objId, f32 xPos, f32 yPos, f32 zPos, f32 speed) 
 
 void func_effect_8007F20C(ObjectId objId, f32 xPos, f32 yPos, f32 zPos, f32 speed) {
     s32 i;
+    Player* player = Coop_NearestPlayer(xPos, yPos, zPos); // @coop: was always Player 1
 
-    if ((fabsf(zPos - gPlayer[0].cam.eye.z) > 300.0f) || (fabsf(xPos - gPlayer[0].cam.eye.x) > 300.0f)) {
+    if ((fabsf(zPos - player->cam.eye.z) > 300.0f) || (fabsf(xPos - player->cam.eye.x) > 300.0f)) {
         for (i = ARRAY_COUNT(gEffects) - 1; i >= 0; i--) {
             if (gEffects[i].obj.status == OBJ_FREE) {
                 Matrix_Push(&gCalcMatrix);
@@ -2904,10 +2917,11 @@ bool func_effect_8007FD84(Effect* this) {
 }
 
 void Effect_Effect353_354_Update(Effect* this) {
+    s32 i;
     Vec3f srcVelocity;
     Vec3f destVelocity;
     Vec3f velocity;
-    f32 var_fa0 = 0.0f;
+    f32 var_fa0;
 
     if (this->timer_50 == 0) {
         Object_Kill(&this->obj, this->sfxSource);
@@ -2919,42 +2933,47 @@ void Effect_Effect353_354_Update(Effect* this) {
         return;
     }
 
-    if (gPlayer[0].barrelRollAlpha != 0) {
-        var_fa0 = 100.0f;
-    }
+    // @coop: was Player 1 only. The shot is used up by the first player it hits
+    for (i = 0; i < Coop_TargetCount(); i++) {
+        var_fa0 = 0.0f;
+        if (gPlayer[i].barrelRollAlpha != 0) {
+            var_fa0 = 100.0f;
+        }
 
-    if (fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < (50.0f + var_fa0)) {
-        if ((fabsf(gPlayer[0].pos.x - this->obj.pos.x) < (30.0f + var_fa0)) &&
-            (fabsf(gPlayer[0].pos.y - this->obj.pos.y) < (30.0f + var_fa0))) {
-            if ((gPlayer[0].barrelRollAlpha != 0) || (gPlayer[0].meteoWarpTimer != 0)) {
-                this->obj.rot.y = 90.0f;
-                this->obj.rot.x = RAND_FLOAT(360.0f);
-                Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
-                Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
-                srcVelocity.x = 0.0f;
-                srcVelocity.y = 0.0f;
-                srcVelocity.z = 100.0f;
-                Matrix_MultVec3f(gCalcMatrix, &srcVelocity, &destVelocity);
-                this->vel.x = destVelocity.x;
-                this->vel.y = destVelocity.y;
-                this->vel.z = destVelocity.z;
-                gPlayer[0].deflectCount++;
-                AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 0);
-            }
-
-            if ((gPlayer[0].barrelRollAlpha == 0) && (gPlayer[0].mercyTimer == 0)) {
-                Player_ApplyDamage(gPlayer, 0, this->info.damage);
-                gPlayer[0].knockback.x = 20.0f;
-                if (this->vel.x < 0.0f) {
-                    gPlayer[0].knockback.x *= -1.0f;
+        if (fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < (50.0f + var_fa0)) {
+            if ((fabsf(gPlayer[i].pos.x - this->obj.pos.x) < (30.0f + var_fa0)) &&
+                (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < (30.0f + var_fa0))) {
+                if ((gPlayer[i].barrelRollAlpha != 0) || (gPlayer[i].meteoWarpTimer != 0)) {
+                    this->obj.rot.y = 90.0f;
+                    this->obj.rot.x = RAND_FLOAT(360.0f);
+                    Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
+                    Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
+                    srcVelocity.x = 0.0f;
+                    srcVelocity.y = 0.0f;
+                    srcVelocity.z = 100.0f;
+                    Matrix_MultVec3f(gCalcMatrix, &srcVelocity, &destVelocity);
+                    this->vel.x = destVelocity.x;
+                    this->vel.y = destVelocity.y;
+                    this->vel.z = destVelocity.z;
+                    gPlayer[i].deflectCount++;
+                    AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 0);
                 }
-                if (gCurrentLevel != LEVEL_MACBETH) {
-                    gPlayer[0].knockback.y = 20.0f;
-                    if (this->vel.y < 0.0f) {
-                        gPlayer[0].knockback.y *= -1.0f;
+
+                if ((gPlayer[i].barrelRollAlpha == 0) && (gPlayer[i].mercyTimer == 0)) {
+                    Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                    gPlayer[i].knockback.x = 20.0f;
+                    if (this->vel.x < 0.0f) {
+                        gPlayer[i].knockback.x *= -1.0f;
                     }
+                    if (gCurrentLevel != LEVEL_MACBETH) {
+                        gPlayer[i].knockback.y = 20.0f;
+                        if (this->vel.y < 0.0f) {
+                            gPlayer[i].knockback.y *= -1.0f;
+                        }
+                    }
+                    Object_Kill(&this->obj, this->sfxSource);
+                    break;
                 }
-                Object_Kill(&this->obj, this->sfxSource);
             }
         }
     }
@@ -3016,19 +3035,24 @@ void Effect_Effect376_Update(Effect376* this) {
 }
 
 void Effect_Effect398_Update(Effect398* this) {
+    s32 i;
     f32 xRot;
     f32 yRot;
     f32 temp;
-    f32 var_fa0 = 0.0f;
+    f32 var_fa0;
     Vec3f srcVelocity;
     Vec3f destVelocity;
     Vec3f sp3C;
+    Player* player;
+    bool nearPlayer = false;
 
     switch (this->state) {
         case 0:
-            yRot = Math_Atan2F(gPlayer[0].pos.x - this->obj.pos.x, gPlayer[0].trueZpos - this->obj.pos.z);
-            temp = sqrtf(SQ(gPlayer[0].pos.x - this->obj.pos.x) + SQ(gPlayer[0].trueZpos - this->obj.pos.z));
-            xRot = -Math_Atan2F(gPlayer[0].pos.y - this->obj.pos.y, temp);
+            // @coop: was always Player 1
+            player = Coop_NearestPlayer(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z);
+            yRot = Math_Atan2F(player->pos.x - this->obj.pos.x, player->trueZpos - this->obj.pos.z);
+            temp = sqrtf(SQ(player->pos.x - this->obj.pos.x) + SQ(player->trueZpos - this->obj.pos.z));
+            xRot = -Math_Atan2F(player->pos.y - this->obj.pos.y, temp);
             Matrix_RotateY(gCalcMatrix, yRot, MTXF_NEW);
             Matrix_RotateX(gCalcMatrix, xRot, MTXF_APPLY);
             srcVelocity.y = 0.0f;
@@ -3053,43 +3077,53 @@ void Effect_Effect398_Update(Effect398* this) {
                 return;
             }
 
-            if (gPlayer[0].barrelRollAlpha != 0) {
-                var_fa0 = 100.0f;
-            }
-
-            if (fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < (50.0f + var_fa0)) {
-                if ((fabsf(gPlayer[0].pos.x - this->obj.pos.x) < (30.0f + var_fa0)) &&
-                    (fabsf(gPlayer[0].pos.y - this->obj.pos.y) < (30.0f + var_fa0))) {
-                    if ((gPlayer[0].barrelRollAlpha != 0) || (gPlayer[0].meteoWarpTimer != 0)) {
-                        this->obj.rot.y = 90.0f;
-                        this->obj.rot.x = RAND_FLOAT(360.0f);
-                        Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
-                        Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
-                        srcVelocity.y = 0.0f;
-                        srcVelocity.x = 0.0f;
-                        srcVelocity.z = 100.0f;
-                        Matrix_MultVec3f(gCalcMatrix, &srcVelocity, &destVelocity);
-                        this->vel.x = destVelocity.x;
-                        this->vel.y = destVelocity.y;
-                        this->vel.z = destVelocity.z;
-                        gPlayer[0].deflectCount++;
-                        AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 0);
-                    }
-
-                    if ((gPlayer[0].barrelRollAlpha == 0) && (gPlayer[0].mercyTimer == 0)) {
-                        Player_ApplyDamage(gPlayer, 0, this->info.damage);
-                        gPlayer[0].knockback.x = 20.0f;
-                        if (this->vel.x < 0.0f) {
-                            gPlayer[0].knockback.x *= -1.0f;
-                        }
-                        gPlayer[0].knockback.y = 20.0f;
-                        if (this->vel.y < 0.0f) {
-                            gPlayer[0].knockback.y *= -1.0f;
-                        }
-                        Object_Kill(&this->obj, this->sfxSource);
-                    }
+            // @coop: was Player 1 only. The shot is used up by the first player it hits
+            for (i = 0; i < Coop_TargetCount(); i++) {
+                var_fa0 = 0.0f;
+                if (gPlayer[i].barrelRollAlpha != 0) {
+                    var_fa0 = 100.0f;
                 }
 
+                if (fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < (50.0f + var_fa0)) {
+                    nearPlayer = true;
+                    if ((fabsf(gPlayer[i].pos.x - this->obj.pos.x) < (30.0f + var_fa0)) &&
+                        (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < (30.0f + var_fa0))) {
+                        if ((gPlayer[i].barrelRollAlpha != 0) || (gPlayer[i].meteoWarpTimer != 0)) {
+                            this->obj.rot.y = 90.0f;
+                            this->obj.rot.x = RAND_FLOAT(360.0f);
+                            Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
+                            Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
+                            srcVelocity.y = 0.0f;
+                            srcVelocity.x = 0.0f;
+                            srcVelocity.z = 100.0f;
+                            Matrix_MultVec3f(gCalcMatrix, &srcVelocity, &destVelocity);
+                            this->vel.x = destVelocity.x;
+                            this->vel.y = destVelocity.y;
+                            this->vel.z = destVelocity.z;
+                            gPlayer[i].deflectCount++;
+                            AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 0);
+                        }
+
+                        if ((gPlayer[i].barrelRollAlpha == 0) && (gPlayer[i].mercyTimer == 0)) {
+                            Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                            gPlayer[i].knockback.x = 20.0f;
+                            if (this->vel.x < 0.0f) {
+                                gPlayer[i].knockback.x *= -1.0f;
+                            }
+                            gPlayer[i].knockback.y = 20.0f;
+                            if (this->vel.y < 0.0f) {
+                                gPlayer[i].knockback.y *= -1.0f;
+                            }
+                            Object_Kill(&this->obj, this->sfxSource);
+                            if (gCoopMode) { // Used up: the wider check below mustn't hit the other player too
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (nearPlayer) {
                 if (gGroundType == 4) {
                     if (Ground_801B6AEC(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z + gPathProgress) != 0) {
                         Object_Kill(&this->obj, this->sfxSource);
@@ -3524,6 +3558,7 @@ f32 D_800D18E8 = 0.0f;
 f32 D_800D18EC = 0.0f;
 
 void Effect_Effect395_Update(Effect395* this) {
+    s32 i;
     f32 sp84;
     f32 posXDiff;
     f32 posYDiff;
@@ -3877,16 +3912,22 @@ void Effect_Effect395_Update(Effect395* this) {
                 Math_SmoothStepToF(&this->unk_60.z, 50.0f, 1.0f, 2.0f, 0.00001f);
             }
 
-            velocity.x = velocity.y = 0.0f;
-            velocity.z = fabsf(gPlayer[0].trueZpos - this->obj.pos.z);
+            for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+                // Set up for each player, because taking damage changes gCalcMatrix
+                Matrix_RotateY(gCalcMatrix, gBosses[0].obj.rot.y * M_DTOR, MTXF_NEW);
+                Matrix_RotateX(gCalcMatrix, gBosses[0].obj.rot.x * M_DTOR, MTXF_APPLY);
 
-            Matrix_MultVec3fNoTranslate(gCalcMatrix, &velocity, &velocityDest);
+                velocity.x = velocity.y = 0.0f;
+                velocity.z = fabsf(gPlayer[i].trueZpos - this->obj.pos.z);
 
-            if ((((this->timer_50 == 0) &&
-                  (fabsf(gPlayer[0].pos.x - (this->obj.pos.x + velocityDest.x)) <= (this->unk_60.x * 50.0f))) &&
-                 (fabsf(gPlayer[0].pos.y - (this->obj.pos.y + velocityDest.y)) <= (this->unk_60.y * 50.0f))) &&
-                (gPlayer[0].mercyTimer == 0)) {
-                Player_ApplyDamage(gPlayer, 0, 40);
+                Matrix_MultVec3fNoTranslate(gCalcMatrix, &velocity, &velocityDest);
+
+                if ((((this->timer_50 == 0) &&
+                      (fabsf(gPlayer[i].pos.x - (this->obj.pos.x + velocityDest.x)) <= (this->unk_60.x * 50.0f))) &&
+                     (fabsf(gPlayer[i].pos.y - (this->obj.pos.y + velocityDest.y)) <= (this->unk_60.y * 50.0f))) &&
+                    (gPlayer[i].mercyTimer == 0)) {
+                    Player_ApplyDamage(&gPlayer[i], 0, 40);
+                }
             }
             break;
 
@@ -4173,6 +4214,7 @@ void func_effect_80083D2C(f32 xPos, f32 yPos, f32 zPos, f32 srcZ) {
     s32 pad2;
     Vec3f src;
     Vec3f dest;
+    Player* player = Coop_NearestPlayer(xPos, yPos, zPos); // @coop: was always Player 1
 
     if (gCurrentLevel != LEVEL_AQUAS) {
         xSway = 175.0f;
@@ -4186,9 +4228,9 @@ void func_effect_80083D2C(f32 xPos, f32 yPos, f32 zPos, f32 srcZ) {
         }
     }
 
-    x = gPlayer[0].pos.x + xSway - xPos;
-    y = gPlayer[0].pos.y - yPos;
-    z = gPlayer[0].trueZpos - zPos;
+    x = player->pos.x + xSway - xPos;
+    y = player->pos.y - yPos;
+    z = player->trueZpos - zPos;
 
     yRot = Math_Atan2F(x, z);
     xRot = -Math_Atan2F(y, sqrtf(SQ(x) + SQ(z)));

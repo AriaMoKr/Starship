@@ -272,6 +272,8 @@ extern float gCoopViewAspect;
 extern bool gCoopRetryToMap;
 extern bool gCoopKeepRadarMarks;
 s32 Coop_ControllerForPlayer(s32 playerNum);
+s32 Coop_TargetCount(void);
+Player* Coop_NearestPlayer(f32 xPos, f32 yPos, f32 zPos);
 void Coop_AssignGamepads(bool coop);
 extern u16 gBoostButton[4];
 extern u16 gBrakeButton[4];

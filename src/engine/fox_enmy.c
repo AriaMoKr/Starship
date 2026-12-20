@@ -3100,6 +3100,7 @@ void Effect_Update(Effect* this) {
 }
 
 void TexturedLine_Update(TexturedLine* this) {
+    s32 i;
     Vec3f sp44;
     Vec3f sp38;
     f32 dx;
@@ -3122,30 +3123,32 @@ void TexturedLine_Update(TexturedLine* this) {
     }
 
     if (gGameState == GSTATE_PLAY) {
-        if (((this->mode == 1) || (this->mode == 101) || (this->mode == 50)) &&
-            (gPlayer[0].state == PLAYERSTATE_ACTIVE) && (gPlayer[0].hitTimer == 0)) {
-            Matrix_RotateX(gCalcMatrix, -this->xRot, MTXF_NEW);
-            Matrix_RotateY(gCalcMatrix, -this->yRot, MTXF_APPLY);
+        for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+            if (((this->mode == 1) || (this->mode == 101) || (this->mode == 50)) &&
+                (gPlayer[i].state == PLAYERSTATE_ACTIVE) && (gPlayer[i].hitTimer == 0)) {
+                Matrix_RotateX(gCalcMatrix, -this->xRot, MTXF_NEW);
+                Matrix_RotateY(gCalcMatrix, -this->yRot, MTXF_APPLY);
 
-            sp44.x = gPlayer[gPlayerNum].pos.x - this->posAA.x;
-            sp44.y = gPlayer[gPlayerNum].pos.y - this->posAA.y;
-            sp44.z = gPlayer[gPlayerNum].trueZpos - this->posAA.z;
+                sp44.x = gPlayer[i].pos.x - this->posAA.x;
+                sp44.y = gPlayer[i].pos.y - this->posAA.y;
+                sp44.z = gPlayer[i].trueZpos - this->posAA.z;
 
-            Matrix_MultVec3fNoTranslate(gCalcMatrix, &sp44, &sp38);
+                Matrix_MultVec3fNoTranslate(gCalcMatrix, &sp44, &sp38);
 
-            sp38.x += this->posAA.x;
-            sp38.y += this->posAA.y;
-            sp38.z += this->posAA.z;
+                sp38.x += this->posAA.x;
+                sp38.y += this->posAA.y;
+                sp38.z += this->posAA.z;
 
-            if ((fabsf(sp38.x - this->posAA.x) < 30.0f) && (fabsf(sp38.y - this->posAA.y) < 30.0f) &&
-                (sp38.z < this->posAA.z) && ((this->posAA.z - this->zScale) < sp38.z)) {
-                if (gCurrentLevel == LEVEL_AQUAS) {
-                    Player_ApplyDamage(&gPlayer[0], 0, 30);
-                } else {
-                    Player_ApplyDamage(&gPlayer[0], 0, 20);
-                }
-                if (this->mode < 100) {
-                    this->mode = 0;
+                if ((fabsf(sp38.x - this->posAA.x) < 30.0f) && (fabsf(sp38.y - this->posAA.y) < 30.0f) &&
+                    (sp38.z < this->posAA.z) && ((this->posAA.z - this->zScale) < sp38.z)) {
+                    if (gCurrentLevel == LEVEL_AQUAS) {
+                        Player_ApplyDamage(&gPlayer[i], 0, 30);
+                    } else {
+                        Player_ApplyDamage(&gPlayer[i], 0, 20);
+                    }
+                    if (this->mode < 100) {
+                        this->mode = 0;
+                    }
                 }
             }
         }

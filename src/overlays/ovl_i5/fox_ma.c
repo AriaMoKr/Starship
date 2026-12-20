@@ -1647,6 +1647,8 @@ void Macbeth_8019EBF8(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
 }
 
 void Macbeth_MaTrainCar7_Update(Actor* this) {
+    s32 i;
+
     switch (this->state) {
         case 0:
             Macbeth_8019A198(this);
@@ -1663,12 +1665,15 @@ void Macbeth_MaTrainCar7_Update(Actor* this) {
             gFillScreenRed = gFillScreenGreen = gFillScreenBlue = gFillScreenAlpha = 255;
             gCameraShake = 35;
 
-            if ((gPlayer[0].trueZpos - this->obj.pos.z > -200.0f) && (gPlayer[0].trueZpos - this->obj.pos.z < 200.0f) &&
-                (gPlayer[0].pos.y - this->obj.pos.y > -300.0f) && (gPlayer[0].pos.y - this->obj.pos.y < 300.0f) &&
-                (gPlayer[0].pos.x - this->obj.pos.x > -800.0f) && (gPlayer[0].pos.x - this->obj.pos.x < 800.0f)) {
-                gFillScreenRed = gFillScreenAlpha = 255;
-                gFillScreenGreen = gFillScreenBlue = 0;
-                Player_ApplyDamage(&gPlayer[0], 0, 60);
+            for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+                if ((gPlayer[i].trueZpos - this->obj.pos.z > -200.0f) &&
+                    (gPlayer[i].trueZpos - this->obj.pos.z < 200.0f) &&
+                    (gPlayer[i].pos.y - this->obj.pos.y > -300.0f) && (gPlayer[i].pos.y - this->obj.pos.y < 300.0f) &&
+                    (gPlayer[i].pos.x - this->obj.pos.x > -800.0f) && (gPlayer[i].pos.x - this->obj.pos.x < 800.0f)) {
+                    gFillScreenRed = gFillScreenAlpha = 255;
+                    gFillScreenGreen = gFillScreenBlue = 0;
+                    Player_ApplyDamage(&gPlayer[i], 0, 60);
+                }
             }
 
             Macbeth_801A015C(this);
@@ -3556,25 +3561,29 @@ void Macbeth_Effect378_Update(Effect378* this) {
         }
     }
 
-    if ((fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < 50.0f) && (fabsf(gPlayer[0].pos.x - this->obj.pos.x) < 30.0f) &&
-        (fabsf(gPlayer[0].pos.y - this->obj.pos.y) < 30.0f)) {
-        if ((gPlayer[0].barrelRollAlpha != 0) || (gPlayer[0].meteoWarpTimer != 0)) {
-            sp50.x = 0.0f;
-            sp50.y = 0.0f;
-            sp50.z = 100.0f;
-            Matrix_MultVec3f(gCalcMatrix, &sp50, &sp44);
-            this->vel.x = sp44.x;
-            this->vel.y = sp44.y;
-            this->vel.z = sp44.z;
-            AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 4);
-        }
-        if ((gPlayer[0].barrelRollAlpha == 0) && (gPlayer[0].mercyTimer == 0)) {
-            Player_ApplyDamage(&gPlayer[0], 0, this->info.damage);
-            gPlayer[0].knockback.x = 20.0f;
-            if (this->vel.x < 0.0f) {
-                gPlayer[0].knockback.x *= -1.0f;
+    for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+        if ((fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 50.0f) &&
+            (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 30.0f) &&
+            (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < 30.0f)) {
+            if ((gPlayer[i].barrelRollAlpha != 0) || (gPlayer[i].meteoWarpTimer != 0)) {
+                sp50.x = 0.0f;
+                sp50.y = 0.0f;
+                sp50.z = 100.0f;
+                Matrix_MultVec3f(gCalcMatrix, &sp50, &sp44);
+                this->vel.x = sp44.x;
+                this->vel.y = sp44.y;
+                this->vel.z = sp44.z;
+                AUDIO_PLAY_SFX(NA_SE_ROLLING_REFLECT, this->sfxSource, 4);
             }
-            Object_Kill(&this->obj, this->sfxSource);
+            if ((gPlayer[i].barrelRollAlpha == 0) && (gPlayer[i].mercyTimer == 0)) {
+                Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                gPlayer[i].knockback.x = 20.0f;
+                if (this->vel.x < 0.0f) {
+                    gPlayer[i].knockback.x *= -1.0f;
+                }
+                Object_Kill(&this->obj, this->sfxSource);
+                break;
+            }
         }
     }
 
@@ -3603,6 +3612,8 @@ void Macbeth_Effect378_Draw(Effect378* this) {
 }
 
 void Macbeth_Effect380_Update(Effect380* this) {
+    s32 i;
+
     if ((gPlayer[0].trueZpos - this->obj.pos.z) < -2000.0f) {
         Object_Kill(&this->obj, this->sfxSource);
     }
@@ -3615,19 +3626,22 @@ void Macbeth_Effect380_Update(Effect380* this) {
     }
     this->obj.rot.z = 0.0f;
 
-    if ((fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < 100.0f) &&
-        (fabsf(gPlayer[0].pos.x - this->obj.pos.x) < 100.0f) && (fabsf(gPlayer[0].pos.y - this->obj.pos.y) < 30.0f) &&
-        (gPlayer[0].mercyTimer == 0)) {
-        Player_ApplyDamage(gPlayer, 0, this->info.damage);
-        gPlayer[0].knockback.x = 20.0f;
-        if (this->vel.x < 0.0f) {
-            gPlayer[0].knockback.x *= -1.0f;
+    for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+        if ((fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 100.0f) &&
+            (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 100.0f) &&
+            (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < 30.0f) && (gPlayer[i].mercyTimer == 0)) {
+            Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+            gPlayer[i].knockback.x = 20.0f;
+            if (this->vel.x < 0.0f) {
+                gPlayer[i].knockback.x *= -1.0f;
+            }
+            gPlayer[i].knockback.y = 20.0f;
+            if (this->vel.y < 0.0f) {
+                gPlayer[i].knockback.y *= -1.0f;
+            }
+            Object_Kill(&this->obj, this->sfxSource);
+            break;
         }
-        gPlayer[0].knockback.y = 20.0f;
-        if (this->vel.y < 0.0f) {
-            gPlayer[0].knockback.y *= -1.0f;
-        }
-        Object_Kill(&this->obj, this->sfxSource);
     }
 
     if (this->obj.pos.y < (gGroundHeight - 100.0f)) {
@@ -5829,6 +5843,7 @@ void Macbeth_801AD6E8(void) {
 }
 
 void Macbeth_MaBombDrop_Update(MaBombDrop* this) {
+    s32 i;
     Vec3f sp4C = { 0.0f, -10.0f, 0.0f };
 
     if ((gPlayer[0].trueZpos - this->obj.pos.z) < -500.0f) {
@@ -5881,11 +5896,13 @@ void Macbeth_MaBombDrop_Update(MaBombDrop* this) {
 
             this->obj.rot.y = 180.0f - this->obj.rot.y;
 
-            if ((fabsf(gPlayer[0].trueZpos - this->obj.pos.z) < 40.0f) &&
-                (fabsf(gPlayer[0].pos.x - this->obj.pos.x) < 80.0f)) {
-                if ((gPlayer[0].pos.y - this->obj.pos.y > -5.0f) &&
-                    (gPlayer[0].pos.y - this->obj.pos.y < (this->scale * 35.0f)) && (gPlayer[0].mercyTimer == 0)) {
-                    Player_ApplyDamage(&gPlayer[0], 0, this->info.damage);
+            for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+                if ((fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 40.0f) &&
+                    (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 80.0f)) {
+                    if ((gPlayer[i].pos.y - this->obj.pos.y > -5.0f) &&
+                        (gPlayer[i].pos.y - this->obj.pos.y < (this->scale * 35.0f)) && (gPlayer[i].mercyTimer == 0)) {
+                        Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                    }
                 }
             }
             break;

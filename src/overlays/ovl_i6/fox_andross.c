@@ -715,9 +715,10 @@ void Andross_AndExplosion_Update(AndExplosion* this) {
     Vec3f vec;
     Vec3f displacement;
     Vec3f vel;
+    // @coop: was Player 1 only. Catching the closest player first gets both of them in the end
+    Player* player = Coop_NearestPlayer(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z);
 
-    if ((fabsf(this->obj.pos.x - gPlayer[0].pos.x) < 2000.0f) &&
-        (fabsf(this->obj.pos.z - gPlayer[0].trueZpos) < 2000.0f)) {
+    if ((fabsf(this->obj.pos.x - player->pos.x) < 2000.0f) && (fabsf(this->obj.pos.z - player->trueZpos) < 2000.0f)) {
         Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
         vec.x = 0.0f;
         vec.y = 0.0f;
@@ -738,15 +739,16 @@ void Andross_AndExplosion_Update(AndExplosion* this) {
         }
     }
 
-    if ((fabsf(this->obj.pos.x - gPlayer[0].pos.x) < 500.0f) &&
-        (fabsf(this->obj.pos.z - gPlayer[0].trueZpos) < 500.0f)) {
-        if ((gPlayer[0].state == PLAYERSTATE_ACTIVE || gPlayer[0].state == PLAYERSTATE_U_TURN)) {
-            gPlayer[0].shields = 0;
-            gRightWingHealth[0] = gLeftWingHealth[0] = 0;
-            Player_ApplyDamage(&gPlayer[0], 1, 60);
-            Player_ApplyDamage(&gPlayer[0], 2, 60);
-            this->timer_0BC = 10;
-            gPlayer[0].radioDamageTimer = 200;
+    if ((fabsf(this->obj.pos.x - player->pos.x) < 500.0f) && (fabsf(this->obj.pos.z - player->trueZpos) < 500.0f)) {
+        if ((player->state == PLAYERSTATE_ACTIVE || player->state == PLAYERSTATE_U_TURN)) {
+            player->shields = 0;
+            gRightWingHealth[player->num] = gLeftWingHealth[player->num] = 0;
+            Player_ApplyDamage(player, 1, 60);
+            Player_ApplyDamage(player, 2, 60);
+            if (player->num == 0) { // @coop: this timer ends the run; Player 2 going down doesn't
+                this->timer_0BC = 10;
+            }
+            player->radioDamageTimer = 200;
         }
     }
     if (this->timer_0BC == 1) {
@@ -1687,10 +1689,14 @@ void Andross_Effect396_Draw(Effect396* this) {
 }
 
 void Andross_8018D0D8(AndAndross* this) {
-    if ((gPlayer[0].mercyTimer == 0) && (gPlayer[0].state == PLAYERSTATE_ACTIVE) &&
-        (fabsf(this->vwork[10].x - gPlayer[0].pos.x) < 700.0f) &&
-        (fabsf(this->vwork[10].y - gPlayer[0].pos.y) < 700.0f)) {
-        Player_ApplyDamage(&gPlayer[0], 0, 40);
+    s32 i;
+
+    for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
+        if ((gPlayer[i].mercyTimer == 0) && (gPlayer[i].state == PLAYERSTATE_ACTIVE) &&
+            (fabsf(this->vwork[10].x - gPlayer[i].pos.x) < 700.0f) &&
+            (fabsf(this->vwork[10].y - gPlayer[i].pos.y) < 700.0f)) {
+            Player_ApplyDamage(&gPlayer[i], 0, 40);
+        }
     }
 }
 
