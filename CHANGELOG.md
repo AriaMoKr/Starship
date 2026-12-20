@@ -37,7 +37,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Reflections in the water are lit** by the shots and blasts lighting the real hills and ships above them.
 - **Save states**: F5 saves the exact moment, F7 loads it (also in the Co-op menu). Kept until you quit the game.
 - **God mode** (Co-op menu, off by default): no player takes damage.
-- **Epic boss explosion light**: a white-hot flash and a shockwave sweeping over the ground, three fireballs circling the blast, cooling through the Boss colour to deep red embers that glow on after the fireball is gone.
+- **Epic boss explosion light**: a white-hot flash and a shockwave sweeping over the ground, three fireballs circling the blast, cooling to deep red embers that glow on after the fireball is gone. Its colours come from the explosion's own texture, and every part lasts exactly as long as the spheres do.
 - Fixed: a boss's big death explosion now lights the ground too (the explosion changes how the ground is drawn, which hid it from the lights).
 - Fixed: skipping a level intro with Start could replay the intro (a variable declared with the wrong size in the original code, exposed by the save state memory layout).
 - **The game restarts by itself when the player count changes** (3 seconds after the last change, from the menu or by double-tapping; going back to the starting count cancels it). Co-op > "Restart when the player count changes" turns it off.

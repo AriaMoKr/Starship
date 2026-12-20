@@ -362,6 +362,15 @@ void CoopTest_Monitor(void) {
             Effect_Effect383_Spawn(gPlayer[0].pos.x, gPlayer[0].pos.y, gPlayer[0].trueZpos - 1500.0f, 80.0f);
             LUSLOG_INFO("[cooptest] %s", "boss explosion spawned ahead of Player 1");
         }
+        // (it stays 1500 ahead, as a boss's would in a boss fight, where the camera stops)
+        if (sBoomDone && (gPlayer != NULL)) {
+            s32 e;
+            for (e = 0; e < ARRAY_COUNT(gEffects); e++) {
+                if ((gEffects[e].obj.status != OBJ_FREE) && (gEffects[e].obj.id == OBJ_EFFECT_383)) {
+                    gEffects[e].obj.pos.z = gPlayer[0].trueZpos - 1500.0f;
+                }
+            }
+        }
     }
     // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
     if (gGameState == GSTATE_PLAY) {
