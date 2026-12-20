@@ -30,6 +30,9 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **One "Recommended look" button** for post effects: bloom, smoothing, sharpening, gentle colour grading, ambient occlusion (HBAO) and tuned lights from shots, bombs, explosions and engines. The old "Default look" button is gone.
 - **Faster post effects.** Ambient occlusion is now worked out at half resolution (about four times cheaper, and it looks almost the same). "Full-resolution AO" in the menu brings back the old way. Sun contact shadows were removed. In a 4-player, two-window 4K test, post effects dropped from 3-7 ms to 1-2.6 ms per frame.
 - **Ring lights orbit the ring's rim**, following its position and tilt.
+- **Gunfire and blasts light up the ground**, such as Corneria's grass, even though the ground has no depth for the lights to read.
+- **Lights keep their colour when bright**: a strong light no longer washes out to white, so each shot's light matches the shot's colour.
+- **Light brightness (all)** slider: scales every light's brightness at once.
 - **D-pad Right works like C-Right** (answering ROB and teammates) for every player, each on their own controller.
 - **No dynamic lights on Aquas** (the other post effects stay on).
 - **A performance log for testers:** start the game with the environment variable `STARSHIP_PFX_PROFILE=1` and every 5 seconds the log shows the frame rate, frame times and GPU time per post-effects pass.

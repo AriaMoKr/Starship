@@ -365,7 +365,17 @@ static bool sPfxSceneMarked = false;
 // Which player's view is being drawn (0 without split screen)
 static s32 sPfxSlot = 0;
 extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
-                                const float* lights);
+                                const float* lights, const float* ground);
+
+// The flat ground drawn in this view and its height (see Background_GroundDepth): it has no depth, so the lights
+// are told where it is
+static bool sPfxGround = false;
+static f32 sPfxGroundY = 0.0f;
+
+void Pfx_GroundDrawn(f32 y) {
+    sPfxGround = true;
+    sPfxGroundY = y;
+}
 
 // Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
 typedef enum {
@@ -800,8 +810,23 @@ static void Pfx_MarkScene(void) {
         sPfxFadeCount[sPfxSlot & 3] = 0;
     }
 
-    gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY, (gLevelType == LEVELTYPE_PLANET) ? sun : NULL,
-                        count, lights);
+    // The ground's plane in view space (its up direction and height), if this view drew it with the camera above it
+    {
+        f32 ground[4];
+        bool hasGround = sPfxGround && (cam.eye.y > sPfxGroundY + 1.0f);
+
+        if (hasGround) {
+            Vec3f below = Pfx_ToView(&cam, cam.eye.x, sPfxGroundY, cam.eye.z);
+
+            ground[0] = cam.right.y;
+            ground[1] = cam.up.y;
+            ground[2] = cam.fwd.y;
+            ground[3] = ground[0] * below.x + ground[1] * below.y + ground[2] * below.z;
+        }
+        sPfxGround = false;
+        gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY,
+                            (gLevelType == LEVELTYPE_PLANET) ? sun : NULL, count, lights, hasGround ? ground : NULL);
+    }
     gsSPPostFx(gMasterDisp++, 1);
     (gMasterDisp - 1)->words.w1 = sPfxSlot;
     sPfxSceneMarked = true;

@@ -761,7 +761,7 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
     { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
     { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
-    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLBossFade", 4.0f },
+    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLightMaster", 1.0f }, { "gPfxLBossFade", 4.0f },
     { "gPfxHighlights", 0.0f },
     // Selective bloom: each kind of surface's share of the bloom (keep in step with gfx_postfx_handler_custom)
     { "gPfxBloomSky", 0.3f },      { "gPfxBloomGround", 0.6f },     { "gPfxBloomHull", 0.35f },
@@ -782,8 +782,8 @@ struct PfxLightDef {
     const char* ownColour;      // the game picks the colour (described here); null: a colour picker
 };
 static const PfxLightDef sPfxLightDefs[] = {
-    { "Laser", "Player lasers", "Every player's lasers and charge shots. Each lights things in that player's shot "
-      "colour (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
+    { "Laser", "Player lasers", "Every player's lasers and charge shots. Each lights things in the same colour as that "
+      "player's shots (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
       "each player's shot colour" },
     { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr,
       nullptr },
@@ -973,6 +973,9 @@ void DrawPostFxMenu() {
         on = CVarGetInteger("gPfxLights", 0) != 0;
         PfxSlider("Fade time", "gPfxLightFade", 0.0f, 1.5f, 0.3f, on,
                   "Seconds a light takes to fade out after its shot or blast is gone", "%.2f s");
+        PfxSlider("Light brightness (all)", "gPfxLightMaster", 0.0f, 3.0f, 1.0f, on,
+                  "Scales the brightness of every light below at once: 1 keeps them as set, 0.5 halves them all, 2 "
+                  "doubles them", "%.2fx");
         for (auto& l : sPfxLightDefs) {
             char n[48];
             float col[3];

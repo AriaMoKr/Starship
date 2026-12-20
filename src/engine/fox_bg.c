@@ -1317,9 +1317,13 @@ void AllRangeGround_Draw(void) {
     }
 }
 
+extern void Pfx_GroundDrawn(f32 y);
+
 // @coop: the ground is drawn without depth, so ambient occlusion treats it as sky and doesn't shade it. It stays that
-// way: many models dip a little below the ground (canyon walls, buildings, trees), and ground depth would cut them off
+// way: many models dip a little below the ground (canyon walls, buildings, trees), and ground depth would cut them off.
+// The dynamic lights are told where the ground is instead (it's flat, at the height it's drawn at below)
 static void Background_GroundDepth(void) {
+    Pfx_GroundDrawn(-3.0f + gCameraShakeY);
 }
 
 void Background_DrawGround(void) {

@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..603a32f0 100644
+index 806a858e..53170c9b 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -390,7 +390,7 @@ index 806a858e..603a32f0 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1556,1248 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1556,1279 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -827,6 +827,7 @@ index 806a858e..603a32f0 100644
 +    float sun[4];    // sun direction, number of lights
 +    float shadow2[4]; // shade sides facing away from the sun, shadow blur step, thickness, AO scale (1 full, 2 half)
 +    float tone[4];    // highlight protection
++    float ground[4];  // the ground's plane in view space: its up direction and height (0 0 0: no ground)
 +};
 +
 +// What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
@@ -839,6 +840,7 @@ index 806a858e..603a32f0 100644
 +    float sun[3] = { 0.0f, 1.0f, 0.0f };
 +    bool sunOn = false;
 +    int count = 0;
++    float ground[4] = {}; // the ground's plane in view space (up direction, height), or zero
 +    float lights[kPfxMaxLights][9] = {}; // view-space position, kind, size (reach), fade (brightness), colour
 +                                         // (r < 0: the kind's colour from the menu)
 +};
@@ -894,6 +896,7 @@ index 806a858e..603a32f0 100644
 +    float4 uSun; // sun direction (towards it, view space), number of lights
 +    float4 uShadow2; // shade sides facing away from the sun, shadow blur step (pixels), occluder thickness
 +    float4 uTone;    // highlight protection (0 = off)
++    float4 uGround;  // the ground's plane (view space): up direction, height. The ground has no depth
 +};
 +cbuffer LB : register(b1) {
 +    float4 uLight[64]; // per light: position (view space), reach; colour
@@ -1034,7 +1037,16 @@ index 806a858e..603a32f0 100644
 +    }
 +    if (uSun.w > 0.0) {
 +        float3 l = lightTex.Sample(sLin, i.uv).rgb;
-+        lin += lin * l * 1.5 + l * 0.06;
++        float3 add = lin * l * 1.5 + l * 0.06;
++        // Bright lights keep their colour: instead of each channel clipping on its own (which turns a strong green
++        // light white), the light is scaled down until the brightest channel just fits
++        float top = max(lin.r + add.r, max(lin.g + add.g, lin.b + add.b));
++        if (top > 1.0) {
++            float addTop = max(add.r, max(add.g, add.b));
++            float room = max(0.0, 1.0 - max(lin.r, max(lin.g, lin.b)));
++            add *= saturate(room / max(addTop, 0.0001));
++        }
++        lin += add;
 +    }
 +    if (uFlags.x > 0.0) {
 +        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
@@ -1154,11 +1166,24 @@ index 806a858e..603a32f0 100644
 +float4 ps_lights(VO i) : SV_Target {
 +    int2 p = int2(i.pos.xy);
 +    float d = loadDepth(p);
++    float3 P;
++    float3 N;
 +    if (d >= 0.99999) {
-+        return float4(0.0, 0.0, 0.0, 1.0);
++        // Nothing with depth here: the sky, or the ground (drawn without depth). Where this pixel's ray meets the
++        // ground's plane, light that spot
++        float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
++        float3 ray = float3(ndc.x * uAo2.z * (uAo2.x / uAo2.y), ndc.y * uAo2.z, 1.0);
++        float dn = dot(uGround.xyz, ray);
++        float t = (dn < -0.00001) ? uGround.w / dn : -1.0;
++        if ((dot(uGround.xyz, uGround.xyz) < 0.25) || (t <= 0.0) || (t > uAo.w)) {
++            return float4(0.0, 0.0, 0.0, 1.0);
++        }
++        P = ray * t;
++        N = uGround.xyz;
++    } else {
++        P = viewPos(p);
++        N = viewNormal(p, P);
 +    }
-+    float3 P = viewPos(p);
-+    float3 N = viewNormal(p, P);
 +    float3 sum = 0.0;
 +    int n = (int)uSun.w;
 +    [loop] for (int k = 0; k < 32; k++) {
@@ -1220,8 +1245,11 @@ index 806a858e..603a32f0 100644
 +
 +// @coop: the game describes a view (camera, sun direction in view space, lights) before marking its scene
 +extern "C" void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
-+                                    const float* lights) {
++                                    const float* lights, const float* ground) {
 +    PfxView& v = sPfxViews[slot & 3];
++    for (int k = 0; k < 4; k++) {
++        v.ground[k] = (ground != nullptr) ? ground[k] : 0.0f;
++    }
 +    if (nearZ > 0.0f && farZ > nearZ) {
 +        v.nearZ = nearZ;
 +        v.farZ = farZ;
@@ -1485,6 +1513,7 @@ index 806a858e..603a32f0 100644
 +    cb.sun[3] = 0.0f;
 +    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
 +    cb.tone[0] = tone ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
++    memcpy(cb.ground, view.ground, sizeof(cb.ground));
 +    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
 +    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);
 +
@@ -1563,7 +1592,9 @@ index 806a858e..603a32f0 100644
 +                    snprintf(name, sizeof(name), "gPfxL%s%s", lk.name, what);
 +                    return CVarGetFloat(name, def);
 +                };
-+                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 2.5f); // boosters go past 1
++                // (Light brightness: one slider that scales them all)
++                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 2.5f) * // boosters go past 1
++                                     std::max(0.0f, CVarGetFloat("gPfxLightMaster", 1.0f));
 +                const float reach = get("Spread", lk.spread) * std::max(0.1f, l[4]);
 +                if (bright <= 0.0f || reach <= 1.0f) {
 +                    continue;
