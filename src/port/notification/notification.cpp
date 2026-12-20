@@ -26,6 +26,8 @@ static int CoopPlayerCount() {
 }
 
 void CoopPlayerCountChanged(bool announce) {
+    SPDLOG_INFO("[coop] player count set to {} ({}; the game started with {})", CoopPlayerCount(),
+                announce ? "Co-op menu" : "double-tap", sCoopStartCount);
     if (!CVarGetInteger("gCoopAutoRestart", 1) || (sCoopStartCount < 0)) {
         return;
     }
@@ -47,7 +49,7 @@ void CoopPlayerCountChanged(bool announce) {
                .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
                .suffix = "the game restarts in 3 seconds",
                .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-               .remainingTime = 4.0f });
+               .remainingTime = 5.0f });
     }
 }
 
@@ -62,6 +64,7 @@ static void CoopRestartTick() {
     if (!CVarGetInteger("gCoopAutoRestart", 1) || (CoopPlayerCount() == sCoopStartCount)) {
         return;
     }
+    SPDLOG_INFO("[coop] restarting the game for {} players (was {})", CoopPlayerCount(), sCoopStartCount);
     CVarSave();
     gCoopRestartAfterExit = true;
     Ship::Context::GetInstance()->GetWindow()->Close();
@@ -94,7 +97,7 @@ static void CoopDoubleTapPlayers() {
            .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
            .suffix = restart ? "the game restarts in 3 seconds" : "starts with the next level",
            .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-           .remainingTime = 4.0f });
+           .remainingTime = 5.0f });
     if (restart) {
         CoopPlayerCountChanged(false);
     } else if (next == sCoopStartCount) {
