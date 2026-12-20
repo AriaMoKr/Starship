@@ -1590,7 +1590,10 @@ void Display_Player_Update(Player* player, s32 reflectY) {
         } else {
             Matrix_Copy(&D_display_80161418[player->num], gGfxMatrix);
         }
+        // @coop: the ship's hull blooms less (its engine glow and lasers are drawn separately, in full)
+        Pfx_BloomTag(PFX_BLOOM_HULL);
         Display_DrawPlayer(player, reflectY);
+        Pfx_BloomTag(PFX_BLOOM_AUTO);
         Matrix_Pop(&gGfxMatrix);
     }
 }
@@ -1950,13 +1953,17 @@ void Display_Update(void) {
     tempVec.y = 100.0f;
     tempVec.z = 0.0f;
     Matrix_MultVec3f(gCalcMatrix, &tempVec, &playerCamUp);
+    // @coop: selective bloom weights from here until the scene's post effects
+    Pfx_BloomBegin();
     if (gStarCount != 0) {
         gStarfieldRoll = DEG_TO_RAD(gPlayer[0].camRoll);
         Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z);
         Background_DrawStarfield();
     }
 
+    Pfx_BloomTag(PFX_BLOOM_SKY);
     Background_DrawBackdrop();
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
     Background_DrawSun();
     
     Matrix_Push(&gGfxMatrix);
@@ -1964,6 +1971,7 @@ void Display_Update(void) {
                   playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
 
     if ((gLevelType == LEVELTYPE_PLANET) || (gCurrentLevel == LEVEL_BOLSE)) {
+        Pfx_BloomTag(PFX_BLOOM_GROUND);
         if ((gCurrentLevel == LEVEL_TITANIA) &&
             ((gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO) || (gPlayer[0].unk_19C != 0))) {
             Matrix_Push(&gGfxMatrix);
@@ -1976,6 +1984,7 @@ void Display_Update(void) {
             D_bg_8015F964 = false;
             Background_DrawGround();
         }
+        Pfx_BloomTag(PFX_BLOOM_AUTO);
     }
 
     Lights_SetOneLight(&gMasterDisp, gLight2x, gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR, gAmbientG,

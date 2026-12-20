@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..d1e66824 100644
+index 806a858e..ed53016b 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -71,7 +71,41 @@ index 806a858e..d1e66824 100644
  #include "nlohmann/json.hpp"
  
  #define DEBUG_D3D 0
-@@ -466,6 +470,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
+@@ -149,6 +153,7 @@ void GfxRenderingAPIDX11::Init() {
+         mLastShaderProgram = nullptr;
+         mLastVertexBufferStride = 0;
+         mLastBlendState.Reset();
++        mLastBloomWeight = -1.0f;
+         for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
+             mLastResourceViews[i].Reset();
+             mLastSamplerStates[i].Reset();
+@@ -413,13 +418,21 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
+         blend_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+         blend_desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+         blend_desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+-        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+-        blend_desc.RenderTarget[0].DestBlendAlpha =
+-            D3D11_BLEND_ONE; // We initially clear alpha to 1.0f and want to keep it at 1.0f
++        // @coop: alpha holds the selective bloom weight (the blend factor): mixed in by the pixel's opacity. With a
++        // weight of 1 the alpha stays at the 1.0f it's cleared to
++        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_BLEND_FACTOR;
++        blend_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+         blend_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+         blend_desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+     } else {
+-        blend_desc.RenderTarget[0].BlendEnable = false;
++        // @coop: colour is written as is; alpha (1 from the shader) becomes the bloom weight
++        blend_desc.RenderTarget[0].BlendEnable = true;
++        blend_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
++        blend_desc.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
++        blend_desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
++        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_BLEND_FACTOR;
++        blend_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
++        blend_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+         blend_desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+     }
+ 
+@@ -466,6 +479,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
  void GfxRenderingAPIDX11::SelectTexture(int tile, uint32_t texture_id) {
      mCurrentTile = tile;
      mCurrentTextureIds[tile] = texture_id;
@@ -79,7 +113,7 @@ index 806a858e..d1e66824 100644
  }
  
  static D3D11_TEXTURE_ADDRESS_MODE gfx_cm_to_d3d11(uint32_t val) {
-@@ -638,9 +643,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+@@ -638,9 +652,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
  
      for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
          if (mShaderProgram->usedTextures[i]) {
@@ -97,7 +131,24 @@ index 806a858e..d1e66824 100644
  
                  if (mCurrentFilterMode == FILTER_THREE_POINT) {
                      mPerDrawCbData.mTextures[i].width = mTextures[mCurrentTextureIds[i]].width;
-@@ -769,7 +779,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -689,10 +708,12 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+         mContext->VSSetShader(mShaderProgram->vertex_shader.Get(), 0, 0);
+         mContext->PSSetShader(mShaderProgram->pixel_shader.Get(), 0, 0);
+ 
+-        if (mLastBlendState.Get() != mShaderProgram->blend_state.Get()) {
+-            mLastBlendState = mShaderProgram->blend_state.Get();
+-            mContext->OMSetBlendState(mShaderProgram->blend_state.Get(), 0, 0xFFFFFFFF);
+-        }
++    }
++    if ((mLastBlendState.Get() != mShaderProgram->blend_state.Get()) || (mLastBloomWeight != mBloomWeight)) {
++        mLastBlendState = mShaderProgram->blend_state.Get();
++        mLastBloomWeight = mBloomWeight;
++        const float factor[4] = { mBloomWeight, mBloomWeight, mBloomWeight, mBloomWeight };
++        mContext->OMSetBlendState(mShaderProgram->blend_state.Get(), factor, 0xFFFFFFFF);
+     }
+ 
+     if (mLastPrimitaveTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+@@ -769,7 +790,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
              texture_desc.Usage = D3D11_USAGE_DEFAULT;
              texture_desc.BindFlags =
                  (msaa_level <= 1 ? D3D11_BIND_SHADER_RESOURCE : 0) | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
@@ -108,7 +159,7 @@ index 806a858e..d1e66824 100644
              texture_desc.CPUAccessFlags = 0;
              texture_desc.MiscFlags = 0;
              texture_desc.ArraySize = 1;
-@@ -779,9 +791,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -779,9 +802,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
  
              ThrowIfFailed(mDevice->CreateTexture2D(&texture_desc, nullptr, tex.texture.ReleaseAndGetAddressOf()));
  
@@ -128,7 +179,7 @@ index 806a858e..d1e66824 100644
              }
          } else if (diff || (render_target && tex.texture.Get() == nullptr)) {
              DXGI_SWAP_CHAIN_DESC1 desc1;
-@@ -796,8 +817,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -796,8 +828,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
                  swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)tex.texture.ReleaseAndGetAddressOf()));
          }
          if (render_target) {
@@ -148,7 +199,7 @@ index 806a858e..d1e66824 100644
          }
  
          tex.width = width;
-@@ -865,6 +895,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -865,6 +906,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -156,7 +207,7 @@ index 806a858e..d1e66824 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1377,1247 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1388,1271 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -721,14 +772,26 @@ index 806a858e..d1e66824 100644
 +    if (lin) { a = toLin(a); b = toLin(b); c = toLin(c); d = toLin(d); }
 +    return (a + b + c + d) * 0.25;
 +}
-+// Bright parts of the frame, at half size, in linear light
++// Bright parts of the frame, at half size, in linear light. m0 is the scene as drawn: its alpha is each surface's
++// bloom weight (selective bloom; 1 everywhere when that's off). The threshold looks at the real brightness, then the
++// weight scales how much of it blooms, so a dimmed surface blooms less without looking any darker itself
 +float4 ps_bright(VO i) : SV_Target {
-+    float3 c = down4(t0, i.uv, true);
++    float2 o = uTexel.xy;
++    float2 offs[4] = { float2(-o.x, -o.y), float2(o.x, -o.y), float2(-o.x, o.y), float2(o.x, o.y) };
++    float3 c = 0.0;
++    float3 cw = 0.0;
++    [unroll] for (int s = 0; s < 4; s++) {
++        float3 v = toLin(t0.Sample(sLin, i.uv + offs[s]).rgb);
++        c += v;
++        cw += v * m0.Sample(sLin, i.uv + offs[s]).a;
++    }
++    c *= 0.25;
++    cw *= 0.25;
 +    float l = max(c.r, max(c.g, c.b));
 +    float k = max(uBloom.y, 0.0001);
 +    float soft = clamp(l - uBloom.x + k, 0.0, 2.0 * k);
 +    soft = soft * soft / (4.0 * k + 0.00001);
-+    return float4(c * (max(soft, l - uBloom.x) / max(l, 0.0001)), 1.0);
++    return float4(cw * (max(soft, l - uBloom.x) / max(l, 0.0001)), 1.0);
 +}
 +float4 ps_down(VO i) : SV_Target { return float4(down4(t0, i.uv, false), 1.0); }
 +float4 ps_blur(VO i) : SV_Target {
@@ -1054,6 +1117,16 @@ index 806a858e..d1e66824 100644
 +}
 +} // namespace
 +
++void GfxRenderingAPIDX11::SetBloomWeight(float weight) {
++    mBloomWeight = weight;
++}
++
++// Selective bloom only while the scene's bloom will read (and then overwrite) the weights in the alpha channel
++bool GfxRenderingAPIDX11::BloomMaskReady() {
++    return !sPfx.failed && CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxBloom", 0) &&
++           CVarGetInteger("gPfxBloomMask", 1);
++}
++
 +void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
 +    using Microsoft::WRL::ComPtr;
 +
@@ -1367,7 +1440,9 @@ index 806a858e..d1e66824 100644
 +        }
 +        if (bloom) {
 +            // Bright parts at half size, then smaller and smaller copies, each blurred
-+            pass(sPfx.bright.Get(), &image, 1, set.mip[0].rtv.Get(), set.mip[0].w, set.mip[0].h, W, H);
++            // (the scene copy as well, for the bloom weights in its alpha: smoothing doesn't keep them)
++            ID3D11ShaderResourceView* brightIn[2] = { image, set.scene.srv.Get() };
++            pass(sPfx.bright.Get(), brightIn, 2, set.mip[0].rtv.Get(), set.mip[0].w, set.mip[0].h, W, H);
 +            for (int m = 1; m < set.mips; m++) {
 +                ID3D11ShaderResourceView* in = set.mip[m - 1].srv.Get();
 +                pass(sPfx.down.Get(), &in, 1, set.mip[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m - 1].w,
@@ -1405,7 +1480,7 @@ index 806a858e..d1e66824 100644
  } // namespace Fast
  #endif
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-index bfe5f960..540b60a7 100644
+index bfe5f960..e9b2b566 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 @@ -34,6 +34,9 @@ struct Coord {
@@ -1418,16 +1493,18 @@ index bfe5f960..540b60a7 100644
      Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_state;
      uint32_t width;
      uint32_t height;
-@@ -110,6 +113,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -110,6 +113,10 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      void SetTextureFilter(FilteringMode mode) override;
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
 +    void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) override;
 +    void PostProcess(int fbId, int stage) override;
++    void SetBloomWeight(float weight) override;
++    bool BloomMaskReady() override;
      ImTextureID GetTextureById(int id) override;
  
      PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
-@@ -156,6 +161,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -156,6 +163,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      std::vector<struct TextureData> mTextures;
      int mCurrentTile;
      uint32_t mCurrentTextureIds[SHADER_MAX_TEXTURES];
@@ -1435,11 +1512,20 @@ index bfe5f960..540b60a7 100644
  
      std::vector<FramebufferDX11> mFrameBuffers;
  
+@@ -173,6 +181,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     struct ShaderProgramD3D11* mLastShaderProgram = nullptr;
+     uint32_t mLastVertexBufferStride = 0;
+     Microsoft::WRL::ComPtr<ID3D11BlendState> mLastBlendState = nullptr;
++    float mBloomWeight = 1.0f;     // @coop: blend factor: the bloom weight written to the scene's alpha
++    float mLastBloomWeight = -1.0f;
+     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mLastResourceViews[SHADER_MAX_TEXTURES] = { nullptr, nullptr };
+     Microsoft::WRL::ComPtr<ID3D11SamplerState> mLastSamplerStates[SHADER_MAX_TEXTURES] = { nullptr, nullptr };
+ 
 diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-index d95bcc0d..ff280d37 100644
+index d95bcc0d..9d9db7bf 100644
 --- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
 +++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-@@ -71,6 +71,13 @@ class GfxRenderingAPI {
+@@ -71,6 +71,20 @@ class GfxRenderingAPI {
      virtual void SetTextureFilter(FilteringMode mode) = 0;
      virtual FilteringMode GetTextureFilter() = 0;
      virtual void SetSrgbMode() = 0;
@@ -1450,11 +1536,18 @@ index d95bcc0d..ff280d37 100644
 +    // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them.
 +    virtual void PostProcess(int fbId, int stage) {
 +    }
++    // @coop: selective bloom. How much of what's drawn next counts toward bloom (0-1), kept in the scene's alpha
++    // channel; and whether the post effects will read it this frame (otherwise the alpha must stay 1)
++    virtual void SetBloomWeight(float weight) {
++    }
++    virtual bool BloomMaskReady() {
++        return false;
++    }
      virtual ImTextureID GetTextureById(int id) = 0;
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..634e32bc 100644
+index 607909ec..3147e477 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -1479,7 +1572,29 @@ index 607909ec..634e32bc 100644
      uint8_t depth_test_and_mask = (depth_test ? 1 : 0) | (depth_mask ? 2 : 0);
      if (depth_test_and_mask != mRenderingState.depth_test_and_mask) {
          Flush();
-@@ -3494,6 +3500,32 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+@@ -1412,6 +1418,21 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+         mRenderingState.depth_test_and_mask = depth_test_and_mask;
+     }
+ 
++    // @coop: selective bloom weight for this triangle (1 outside the 3D scene, so the alpha stays 1 there)
++    uint8_t bloom_weight = 255;
++    if (mPfxBloomScene) {
++        int kind = mPfxBloomTag;
++        if (kind == 0) {
++            kind = (mRsp->geometry_mode & G_LIGHTING) ? 1 : 2; // lit surface / unlit (glows, shots, effects)
++        }
++        bloom_weight = mPfxBloomW[kind & 7];
++    }
++    if (bloom_weight != mRenderingState.bloom_weight) {
++        Flush();
++        mRapi->SetBloomWeight(bloom_weight / 255.0f);
++        mRenderingState.bloom_weight = bloom_weight;
++    }
++
+     bool zmode_decal = (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC;
+     if (zmode_decal != mRenderingState.decal_mode) {
+         Flush();
+@@ -3494,6 +3515,56 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
      return false;
  }
  
@@ -1489,11 +1604,35 @@ index 607909ec..634e32bc 100644
 +    F3DGfx* cmd = *cmd0;
 +    // Stage, plus which player's view this is (in the second word) for the view's own camera and lights
 +    int stage = (C0(0, 8) & 15) | (int)((cmd->words.w1 & 3) << 4);
++    // @coop: stage 10: the 3D scene begins (selective bloom weights apply until its post effects); stage 11: what's
++    // drawn next is tagged (second word, bits 8-15: 0 lit/unlit by itself, 3 sky, 4 ground, 5 hull, 6 glow)
++    if ((stage & 15) == 10) {
++        gfx->mPfxBloomScene = gfx->mRapi->BloomMaskReady();
++        gfx->mPfxBloomTag = 0;
++        if (gfx->mPfxBloomScene) {
++            static const char* const kNames[7] = { nullptr,         "gPfxBloomLit",  "gPfxBloomUnlit", "gPfxBloomSky",
++                                                   "gPfxBloomGround", "gPfxBloomHull", "gPfxBloomGlow" };
++            static const float kDefaults[7] = { 1.0f, 0.5f, 1.0f, 0.3f, 0.6f, 0.35f, 1.0f };
++            for (int k = 1; k < 7; k++) {
++                float w = CVarGetFloat(kNames[k], kDefaults[k]);
++                w = (w < 0.0f) ? 0.0f : ((w > 1.0f) ? 1.0f : w);
++                gfx->mPfxBloomW[k] = (uint8_t)(w * 255.0f + 0.5f);
++            }
++        }
++        return false;
++    }
++    if ((stage & 15) == 11) {
++        gfx->mPfxBloomTag = (uint8_t)((cmd->words.w1 >> 8) & 7);
++        return false;
++    }
 +    // Stages 8 and 9 bracket glowing shots (no depth writes in between) and draw nothing themselves
 +    if ((stage & 15) == 8 || (stage & 15) == 9) {
 +        gfx->mPfxGlow = ((stage & 15) == 8);
 +        return false;
 +    }
++    // Any other marker (scene, final, screen) ends the scene's bloom weights
++    gfx->mPfxBloomScene = false;
++    gfx->mPfxBloomTag = 0;
 +    if ((stage & 15) == 2) {
 +        gfx->mPfxGlow = false; // end of the frame
 +    }
@@ -1512,7 +1651,7 @@ index 607909ec..634e32bc 100644
  bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      F3DGfx* cmd = *cmd0;
-@@ -3967,6 +3999,7 @@ static constexpr UcodeHandler otrHandlers = {
+@@ -3967,6 +4038,7 @@ static constexpr UcodeHandler otrHandlers = {
      { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
      { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
      { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
@@ -1520,7 +1659,7 @@ index 607909ec..634e32bc 100644
  };
  
  static constexpr UcodeHandler f3dex2Handlers = {
-@@ -4356,7 +4389,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4356,7 +4428,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -1543,7 +1682,7 @@ index 607909ec..634e32bc 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4679,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4631,6 +4718,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -1584,10 +1723,18 @@ index 607909ec..634e32bc 100644
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index e9e3f3b4..71e9271c 100644
+index e9e3f3b4..c6b7f65f 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
-@@ -345,6 +345,8 @@ struct FBInfo {
+@@ -333,6 +333,7 @@ struct ColorCombiner {
+ 
+ struct RenderingState {
+     uint8_t depth_test_and_mask; // 1: depth test, 2: depth mask
++    uint8_t bloom_weight;        // @coop: selective bloom weight (0-255) of what's being drawn
+     bool decal_mode;
+     bool alpha_blend;
+     struct XYWidthHeight viewport, scissor;
+@@ -345,6 +346,8 @@ struct FBInfo {
      uint32_t applied_width, applied_height; // Up-scaled for the viewport
      uint32_t native_width, native_height;   // Max "native" size of the screen, used for up-scaling
      bool resize;                            // Scale to match the viewport
@@ -1596,11 +1743,17 @@ index e9e3f3b4..71e9271c 100644
  };
  
  struct MaskedTextureEntry {
-@@ -499,6 +501,7 @@ class Interpreter {
+@@ -499,6 +502,13 @@ class Interpreter {
      uintptr_t mSegmentPointers[MAX_SEGMENT_POINTERS]{};
  
      bool mFbActive{};
 +    bool mPfxGlow{}; // @coop: drawing shots: no depth writes, so post effects (AO, shadows) don't see them
++    // @coop: selective bloom. Between the game's "scene begins" marker and the scene's post effects, each draw
++    // writes a bloom weight into the alpha channel: by the tag the game set (sky, ground, hull...), or else by
++    // whether it's lit (surfaces) or unlit (glows, shots, explosions)
++    bool mPfxBloomScene{};
++    uint8_t mPfxBloomTag{};
++    uint8_t mPfxBloomW[8]{ 255, 255, 255, 255, 255, 255, 255, 255 };
      bool mRendersToFb{}; // game_renders_to_framebuffer;
      std::map<int, FBInfo>::iterator mActiveFrameBuffer;
      std::map<int, FBInfo> mFrameBuffers;

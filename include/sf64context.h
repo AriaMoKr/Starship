@@ -288,6 +288,16 @@ bool Coop_FirstDraw(const void* obj);
 // @coop: the share of a hit's damage an enemy or boss actually loses (the "enemy health" option)
 s32 Coop_EnemyDmg(s32 damage);
 s32 Coop_EnemyDmgEvent(s32 damage, s32 eventType);
+// @coop: selective bloom (see Pfx_BloomTag in fox_game.c): how much of what's drawn next blooms
+typedef enum PfxBloomKind {
+    PFX_BLOOM_AUTO = 0, // lit surfaces and unlit glows each use their own setting
+    PFX_BLOOM_SKY = 3,  // sky backdrops and cloud layers
+    PFX_BLOOM_GROUND = 4,
+    PFX_BLOOM_HULL = 5, // the players' ships and the Great Fox
+    PFX_BLOOM_GLOW = 6, // engine glows, lasers, explosions (full bloom)
+} PfxBloomKind;
+void Pfx_BloomBegin(void);
+void Pfx_BloomTag(s32 kind);
 // @coop: each player's own gold rings (Player 1's are gGoldRingCount[0], as in the original)
 extern u8 gCoopGoldRings[4];
 u8* Coop_GoldRingCount(s32 playerNum);

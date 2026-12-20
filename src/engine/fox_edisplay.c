@@ -1990,6 +1990,7 @@ void Effect_DrawAll(s32 arg0) {
                         ((effect->obj.id >= OBJ_EFFECT_380) && (effect->obj.id <= OBJ_EFFECT_386));
             if (glow) {
                 Pfx_GlowBegin();
+                Pfx_BloomTag(PFX_BLOOM_GLOW); // @coop: shots and explosions bloom in full
             }
             FrameInterpolation_RecordOpenChild(effect, i);
 
@@ -2016,6 +2017,7 @@ void Effect_DrawAll(s32 arg0) {
 
             FrameInterpolation_RecordCloseChild();
             if (glow) {
+                Pfx_BloomTag(PFX_BLOOM_AUTO);
                 Pfx_GlowEnd();
             }
         }

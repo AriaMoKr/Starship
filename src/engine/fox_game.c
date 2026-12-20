@@ -554,6 +554,27 @@ void Pfx_GlowEnd(void) {
     }
 }
 
+// Selective bloom: each surface's share of the bloom (Post Effects > Bloom > Bloom per material). Only while the
+// scene's post effects will follow, since they read (and reset) the weights the renderer keeps in the alpha channel
+static bool Pfx_BloomOn(void) {
+    return CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxBloom", 0) && CVarGetInteger("gPfxBloomMask", 1);
+}
+
+// The 3D scene of this view begins (called from Display_Update, whose end marks the scene for post effects)
+void Pfx_BloomBegin(void) {
+    if (Pfx_BloomOn() && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING))) {
+        gsSPPostFx(gMasterDisp++, 10);
+    }
+}
+
+// What's drawn next: PFX_BLOOM_AUTO (lit surfaces / unlit glows by themselves), SKY, GROUND, HULL or GLOW
+void Pfx_BloomTag(s32 kind) {
+    if (Pfx_BloomOn()) {
+        gsSPPostFx(gMasterDisp++, 11);
+        (gMasterDisp - 1)->words.w1 = (u32) (kind & 7) << 8;
+    }
+}
+
 // Post effects on the 3D scene drawn so far, before the HUD. Tells the renderer this view's camera, the sun's
 // direction and where the lasers, bombs and explosions are
 static void Pfx_MarkScene(void) {

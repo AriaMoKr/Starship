@@ -763,6 +763,9 @@ static const PfxFloat sPfxFloats[] = {
     { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
     { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLBossFade", 4.0f },
     { "gPfxHighlights", 0.0f },
+    // Selective bloom: each kind of surface's share of the bloom (keep in step with gfx_postfx_handler_custom)
+    { "gPfxBloomSky", 0.3f },      { "gPfxBloomGround", 0.6f },     { "gPfxBloomHull", 0.35f },
+    { "gPfxBloomLit", 0.5f },      { "gPfxBloomUnlit", 1.0f },      { "gPfxBloomGlow", 1.0f },
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
                                      "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
@@ -818,6 +821,7 @@ static void PfxResetAll() {
         }
     }
     CVarSetInteger("gPfxScanlineCount", 240);
+    CVarSetInteger("gPfxBloomMask", 1);
 }
 
 // "Default look": RionRage's tuned settings (19 Dec 2026). Everything not listed is at its normal default
@@ -910,6 +914,29 @@ void DrawPostFxMenu() {
                   "things");
         PfxSlider("Bloom threshold", "gPfxBloomThreshold", 0.0f, 1.0f, 0.6f, on,
                   "How bright something must be to glow. Lower makes more of the picture glow");
+        if (ImGui::TreeNode("Bloom per material")) {
+            ImGui::BeginDisabled(!on);
+            UIWidgets::CVarCheckbox("Bloom per material", "gPfxBloomMask",
+                                    { .tooltip = "Bright surfaces (clouds, ship hulls, the Great Fox) glow less than "
+                                                 "real light sources. Only the glow changes: surfaces keep their "
+                                                 "own brightness and colour",
+                                      .defaultValue = true });
+            ImGui::EndDisabled();
+            const bool mask = on && CVarGetInteger("gPfxBloomMask", 1);
+            ImGui::TextDisabled("How much of each one's brightness glows (1 = all of it)");
+            PfxSlider("Sky and clouds", "gPfxBloomSky", 0.0f, 1.0f, 0.3f, mask,
+                      "Sky backdrops and cloud layers");
+            PfxSlider("Ground", "gPfxBloomGround", 0.0f, 1.0f, 0.6f, mask, "Planet and base surfaces");
+            PfxSlider("Ship hulls", "gPfxBloomHull", 0.0f, 1.0f, 0.35f, mask,
+                      "The players' ships and the Great Fox (not their engines or lasers)");
+            PfxSlider("Other lit surfaces", "gPfxBloomLit", 0.0f, 1.0f, 0.5f, mask,
+                      "Enemies, buildings and anything else shaded by the sun");
+            PfxSlider("Unlit things", "gPfxBloomUnlit", 0.0f, 1.0f, 1.0f, mask,
+                      "Things not shaded by the sun: most glows, lights, the sun, stars and effects");
+            PfxSlider("Lasers and explosions", "gPfxBloomGlow", 0.0f, 1.0f, 1.0f, mask,
+                      "Every laser, bomb, enemy shot and explosion");
+            ImGui::TreePop();
+        }
 
         PfxHeading("Ambient occlusion and shadows");
         UIWidgets::CVarCheckbox("Ambient occlusion", "gPfxAO",

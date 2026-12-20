@@ -2430,6 +2430,7 @@ void PlayerShot_DrawAll(void) {
     s32 i;
 
     Pfx_GlowBegin();
+    Pfx_BloomTag(PFX_BLOOM_GLOW); // @coop: lasers and bombs bloom in full
     for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
         gPlayerShots[i].index = i;
         if (gPlayerShots[i].obj.status != SHOT_FREE) {
@@ -2443,5 +2444,6 @@ void PlayerShot_DrawAll(void) {
             }
         }
     }
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
     Pfx_GlowEnd();
 }

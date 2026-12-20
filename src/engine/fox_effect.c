@@ -407,7 +407,9 @@ void Effect_Clouds_Draw(EffectClouds* this) {
     Graphics_SetScaleMtx(this->scale2);
     Matrix_RotateX(gGfxMatrix, M_PI / 2, MTXF_APPLY);
     Matrix_SetGfxMtx(&gMasterDisp);
+    Pfx_BloomTag(PFX_BLOOM_SKY); // @coop: cloud layers bloom less
     gSPDisplayList(gMasterDisp++, D_BG_PLANET_200D750);
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
 }
 
 void Effect_Effect366_Draw(Effect366* this) {

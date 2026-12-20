@@ -2951,11 +2951,13 @@ void Cutscene_DrawGreatFox(void) {
     // @port: Tag the transform.
     FrameInterpolation_RecordOpenChild("Cutscene_DrawGreatFox", 0);
 
+    Pfx_BloomTag(PFX_BLOOM_HULL); // @coop: the hull blooms less; its lights (below) in full
     if (gGreatFoxIntact) {
         gSPDisplayList(gMasterDisp++, aGreatFoxIntactDL);
     } else {
         gSPDisplayList(gMasterDisp++, aGreatFoxDamagedDL);
     }
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
 
     if ((gCurrentLevel != LEVEL_AQUAS) &&
         ((gCurrentLevel != LEVEL_SECTOR_Z) || (gPlayer[0].state == PLAYERSTATE_LEVEL_COMPLETE))) {
