@@ -68,7 +68,7 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
-- **Ambient occlusion no longer cuts off meshes at the ground** (Corneria's canyon walls, buildings and trees looked like they were sinking into it). With AO on, the ground's depth now sits slightly behind it, so whatever dips a little below the ground still shows, as it does with AO off.
+- **Ambient occlusion no longer cuts off meshes at the ground** (Corneria's canyon walls, buildings and trees could look like they were sinking into it). The ground no longer writes depth when AO is on, exactly as in the original game, so AO can't change what's drawn. The ground itself isn't shaded by AO; buildings, walls and ships still are.
 - **Back on the world map after leaving a level** (pause > Retry in co-op), the whole Lylat system is in view again; the camera was turning round the planet just left, so part of the map was off screen.
 - **Player 1's booster light** never showed (in single player too): a co-op "hidden" flag meant only for players 2-4 was also being checked for player 1.
 - **Bombs in co-op:** all players can bomb at the same time; one player's bomb no longer cancels another's.

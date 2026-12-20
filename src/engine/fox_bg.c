@@ -1317,31 +1317,12 @@ void AllRangeGround_Draw(void) {
     }
 }
 
-// @coop: the ground is drawn without depth, so ambient occlusion would treat it as sky. While AO is on it writes its
-// depth (still without testing it, so it draws exactly as before)
+// @coop: the ground is drawn without depth, so ambient occlusion treats it as sky and doesn't shade it. It stays that
+// way: many models dip a little below the ground (canyon walls, buildings, trees), and ground depth would cut them off
 static void Background_GroundDepth(void) {
-    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
-        gDPSetRenderMode(gMasterDisp++, G_RM_FOG_SHADE_A, G_RM_AA_OPA_SURF2 | Z_UPD);
-    }
 }
 
-static void Background_DrawGroundInner(void);
-
-// @coop: while AO is on the ground writes depth (see Background_GroundDepth), pushed a little behind where it is, so
-// things that dip slightly below the ground (canyon walls, buildings, trees) aren't cut off by it
 void Background_DrawGround(void) {
-    bool push = CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0);
-
-    if (push) {
-        gsSPPostFx(gMasterDisp++, 12);
-    }
-    Background_DrawGroundInner();
-    if (push) {
-        gsSPPostFx(gMasterDisp++, 13);
-    }
-}
-
-static void Background_DrawGroundInner(void) {
     f32 sp1D4;
     s32 i;
     u32 temp_fv0;
