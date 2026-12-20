@@ -1010,7 +1010,9 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                     if (shot->obj.id == PLAYERSHOT_LOCK_SEARCH) {
                         Object_Kill(&shot->obj, shot->sfxSource);
                     } else {
-                        if ((boss->obj.id == OBJ_BOSS_KA_SAUCERER) && (shot->sourceId != TEAM_ID_FOX)) {
+                        // @coop: Player 2's shots damage it as well
+                        if ((boss->obj.id == OBJ_BOSS_KA_SAUCERER) && (shot->sourceId != TEAM_ID_FOX) &&
+                            !(gCoopMode && (shot->sourceId == 1))) {
                             break;
                         }
                         boss->dmgType = DMG_BEAM;
@@ -1037,7 +1039,8 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                             }
                         }
                         if (boss->obj.id == OBJ_BOSS_SY_SHOGUN) {
-                            boss->swork[19] = shot->sourceId;
+                            // @coop: the boss only gives its bonus to shooter 0, so Player 2 counts as that too
+                            boss->swork[19] = (gCoopMode && (shot->sourceId == 1)) ? 0 : shot->sourceId;
                         }
                         boss->dmgPart = temp_v0 - 1;
                         if (boss->obj.id == OBJ_BOSS_AQ_UNK_301) {

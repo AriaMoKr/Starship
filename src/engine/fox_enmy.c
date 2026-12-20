@@ -2235,7 +2235,7 @@ void Item1up_Update(Item1UP* this) {
         Object_Kill(&this->obj, this->sfxSource);
         Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_ONE_UP, this->playerNum);
         if (gCurrentLevel != LEVEL_TRAINING) {
-            gLifeCount[this->playerNum]++;
+            gLifeCount[gCoopMode ? 0 : this->playerNum]++; // @coop: the team shares its lives
         }
     }
 
@@ -2355,7 +2355,7 @@ void ItemSupplyRing_Update(Item* this) {
                     } else if (gGoldRingCount[0] == 6) {
                         Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_ONE_UP, this->playerNum);
                         if (gCurrentLevel != LEVEL_TRAINING) {
-                            gLifeCount[this->playerNum]++;
+                            gLifeCount[gCoopMode ? 0 : this->playerNum]++; // @coop: the team shares its lives
                         }
                         gPlayer[this->playerNum].heal += 32;
                         BonusText_Display(gPlayer[this->playerNum].pos.x, gPlayer[this->playerNum].pos.y,
