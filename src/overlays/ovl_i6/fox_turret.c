@@ -58,7 +58,7 @@ void Turret_GreatFoxLaser(Player* player, f32 xOffset) {
     s32 i;
     PlayerShot* shot;
 
-    for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+    for (i = 0; i < PLAYERSHOT_POOL_END; i++) { // @coop: not the bomb slots
         if (gPlayerShots[i].obj.status == SHOT_FREE) {
             Turret_SetupShot(player, &gPlayerShots[i], xOffset, -100.0f, 200.0f, PLAYERSHOT_GFOX_LASER, 100.0f);
             Play_PlaySfxFirstPlayer(gPlayerShots[i].sfxSource, NA_SE_TURRET_SHOT);

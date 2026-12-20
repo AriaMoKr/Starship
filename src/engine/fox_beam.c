@@ -2104,6 +2104,24 @@ void PlayerShot_ApplyExplosionDamage(PlayerShot* shot, s32 damage) {
     }
 }
 
+// @coop: is any player's bomb going off right now (and, with timed, still in its damaging part)?
+bool PlayerShot_AnyBombExploding(bool timed) {
+    s32 n;
+
+    for (n = 0; n < 4; n++) {
+        PlayerShot* b = &gPlayerShots[PLAYERSHOT_BOMB_SLOT(n)];
+
+        if ((b->obj.status != SHOT_FREE) && (b->unk_5C == 1) &&
+            (!timed || (b->timer > 0))) {
+            return true;
+        }
+        if (!gCoopMode) {
+            break; // single player: only slot 15, as in the original
+        }
+    }
+    return false;
+}
+
 void PlayerShot_UpdateBomb(PlayerShot* shot) {
     Vec3f test;
     f32 var_ft5;
@@ -2153,17 +2171,28 @@ void PlayerShot_UpdateBomb(PlayerShot* shot) {
             Math_SmoothStepToF(&shot->scale, shot->unk_48, 0.05f, 1.5f, 0.001f);
 
             if ((shot->timer > 0) && (shot->timer < 30)) {
-                if (!gVersusMode &&
-                    ((gPlayer[0].state == PLAYERSTATE_ACTIVE) || (gPlayer[0].state == PLAYERSTATE_U_TURN))) {
-                    test.x = gPlayer[0].pos.x - shot->obj.pos.x;
-                    test.y = gPlayer[0].pos.y - shot->obj.pos.y;
-                    test.z = gPlayer[0].trueZpos - shot->obj.pos.z;
+                // @coop: every player near the blast feels it on their own controller (was only Player 1)
+                s32 rp;
+
+                for (rp = 0; rp < (gCoopMode ? gCamCount : 1); rp++) {
+                    Player* near = &gPlayer[rp];
+
+                    if (gVersusMode && !gCoopMode) {
+                        break;
+                    }
+                    if ((near->state != PLAYERSTATE_ACTIVE) && (near->state != PLAYERSTATE_U_TURN)) {
+                        continue;
+                    }
+                    test.x = near->pos.x - shot->obj.pos.x;
+                    test.y = near->pos.y - shot->obj.pos.y;
+                    test.z = near->trueZpos - shot->obj.pos.z;
                     var_ft5 = VEC3F_MAG(&test) * 0.01f;
                     if (var_ft5 > 60.0f) {
                         var_ft5 = 60.0f;
                     }
                     var_ft5 = 60.0f - var_ft5;
-                    Math_SmoothStepToF(&D_ctx_801779A8[gMainController], var_ft5 + 5.0f, 1.0f, 3.0f, 0.0f);
+                    Math_SmoothStepToF(&D_ctx_801779A8[gCoopMode ? Coop_ControllerForPlayer(rp) : gMainController],
+                                       var_ft5 + 5.0f, 1.0f, 3.0f, 0.0f);
                 }
                 PlayerShot_SetBombLight(shot);
             }
@@ -2173,7 +2202,10 @@ void PlayerShot_UpdateBomb(PlayerShot* shot) {
                 if (shot->unk_58 < 0) {
                     shot->unk_58 = 0;
                     Object_Kill(&shot->obj, shot->sfxSource);
-                    gGroundClipMode = 0;
+                    // @coop: only once no other player's bomb is still going off
+                    if (!PlayerShot_AnyBombExploding(false)) {
+                        gGroundClipMode = 0;
+                    }
                 }
             }
             PlayerShot_ApplyExplosionDamage(shot, 50);

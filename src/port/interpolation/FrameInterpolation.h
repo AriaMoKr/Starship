@@ -19,6 +19,10 @@ void FrameInterpolation_StartRecord(void);
 
 void FrameInterpolation_StopRecord(void);
 
+// @coop: leave the HUD out of frame smoothing (as single player does) while keeping the rest of the recording
+bool FrameInterpolation_PauseRecord(void);
+void FrameInterpolation_ResumeRecord(bool wasRecording);
+
 void FrameInterpolation_RecordMarker(const char* file, int line);
 
 void FrameInterpolation_RecordOpenChild(const void* a, int b);

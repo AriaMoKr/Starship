@@ -1708,10 +1708,14 @@ void Display_ActorMarks(void) {
                 Matrix_Pop(&gGfxMatrix);
                 FrameInterpolation_RecordCloseChild();
             }
-            gTeamArrowsViewPos[i].x = gTeamArrowsViewPos[i].y = 0;
-            gTeamArrowsViewPos[i].z = 100.0f;
         }
         gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
+    }
+    // @coop: cleared after every view, also on the frames the marks blink off. Otherwise a mark left by the last
+    // player's view (in their camera's space) showed up in the wrong place in Player 1's view: a flickering ghost
+    for (i = 0; i < ARRAY_COUNT(gTeamArrowsViewPos); i++) {
+        gTeamArrowsViewPos[i].x = gTeamArrowsViewPos[i].y = 0;
+        gTeamArrowsViewPos[i].z = 100.0f;
     }
 }
 
@@ -2078,8 +2082,8 @@ void Display_Update(void) {
         }
     }
 
-    if ((gCurrentLevel == LEVEL_AQUAS) && (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
-        Aquas_801AA20C();
+    if ((gCurrentLevel == LEVEL_AQUAS) && (gPlayer[gPlayerNum].state == PLAYERSTATE_ACTIVE)) {
+        Aquas_801AA20C(&gPlayer[gPlayerNum]); // @coop: the viewing player's own reticle
     }
 
     if (((gCurrentLevel == LEVEL_CORNERIA) || (gCurrentLevel == LEVEL_VENOM_ANDROSS)) &&

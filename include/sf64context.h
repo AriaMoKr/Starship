@@ -235,7 +235,10 @@ extern Actor gActors[60];
 extern Boss gBosses[4];
 extern Effect gEffects[100];
 extern Item gItems[20];
-extern PlayerShot gPlayerShots[16];
+// @coop: 15 general shot slots, then one bomb slot per player (15 = Player 1's, as in the original; 16-18 Players 2-4)
+#define PLAYERSHOT_POOL_END 15
+#define PLAYERSHOT_BOMB_SLOT(n) (((n) <= 0) ? 15 : (15 + ((n) & 3)))
+extern PlayerShot gPlayerShots[19];
 extern TexturedLine gTexturedLines[100];
 // @coop: 3 extra entries (65-67) for co-op players 2-4, so they never share a slot with the AI team's marks (1-3)
 extern RadarMark gRadarMarks[68];
@@ -296,6 +299,23 @@ typedef enum PfxBloomKind {
     PFX_BLOOM_HULL = 5, // the players' ships and the Great Fox
     PFX_BLOOM_GLOW = 6, // engine glows, lasers, explosions (full bloom)
 } PfxBloomKind;
+// @coop: Aquas per-player submarine state (lock-on, torpedo); returns false (nothing swapped) for Player 1
+bool Coop_AquasSwapIn(Player* player);
+void Coop_AquasSwapOut(Player* player);
+// @coop: C-Right or D-pad Right pressed on any player's controller (answers ROB and teammate calls)
+bool Coop_CommPressed(void);
+// @coop: any player's bomb exploding (timed: still in its damaging part)
+bool PlayerShot_AnyBombExploding(bool timed);
+// @coop: bumped whenever the HUD starts over (level start, checkpoint restart) so every player's HUD resets, not just
+// the first one drawn
+extern u32 gCoopHudReset;
+// @coop: back to the world map at the same planet, nothing recorded (pause menu Retry)
+void Coop_ReturnToMap(void);
+// @coop: per-view fade to black (the Great Fox repair is seen only by the player being repaired)
+extern s32 gCoopFillAlpha[4];
+extern s32 gCoopFillTarget[4];
+extern s32 gCoopFillStep[4];
+extern s32 gCoopDmgFlash[4]; // a hit's red flash, per view
 void Pfx_BloomBegin(void);
 void Pfx_BloomTag(s32 kind);
 // @coop: each player's own gold rings (Player 1's are gGoldRingCount[0], as in the original)

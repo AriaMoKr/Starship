@@ -907,7 +907,8 @@ void Play_UpdateFillScreen(void) {
 void Play_SpawnHitmark(f32 xPos, f32 yPos, f32 zPos) {
     s32 i;
 
-    for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+    // @coop: hit marks never take Players 2-4's bomb slots (16-18); single player uses slots 0-15 as before
+    for (i = 0; i < (gCoopMode ? PLAYERSHOT_POOL_END : PLAYERSHOT_POOL_END + 1); i++) {
         if (gPlayerShots[i].obj.status == SHOT_FREE) {
             PlayerShot_Initialize(&gPlayerShots[i]);
             gPlayerShots[i].obj.status = SHOT_HITMARK;
@@ -3251,7 +3252,7 @@ void Player_TankCannon(Player* player) {
     s32 i;
 
     CALL_CANCELLABLE_EVENT(PlayerActionPreShootEvent, player, gLaserStrength[gPlayerNum]) {
-        for (i = 0; i < ARRAY_COUNT(gPlayerShots) - 1; i++) {
+        for (i = 0; i < PLAYERSHOT_POOL_END; i++) {
             if (gPlayerShots[i].obj.status == SHOT_FREE) {
                 Player_SetupTankShot(player, &gPlayerShots[i], PLAYERSHOT_TANK, 100.0f);
                 Player_PlaySfx(player->sfxSource, NA_SE_TANK_SHOT, player->num);
@@ -3277,7 +3278,7 @@ void Player_ArwingLaser(Player* player) {
 
     switch (laser) {
         case LASERS_SINGLE:
-            for (i = 0; i < ARRAY_COUNT(gPlayerShots) - 1; i++) {
+            for (i = 0; i < PLAYERSHOT_POOL_END; i++) {
                 if (gPlayerShots[i].obj.status == SHOT_FREE) {
                     Player_SetupArwingShot(player, &gPlayerShots[i], 0.0f, 0.0f, PLAYERSHOT_SINGLE_LASER,
                                            400.0f / 3.0f);
@@ -3290,7 +3291,7 @@ void Player_ArwingLaser(Player* player) {
             break;
         case LASERS_TWIN:
         case LASERS_HYPER:
-            for (i = 0; i < ARRAY_COUNT(gPlayerShots) - 1; i++) {
+            for (i = 0; i < PLAYERSHOT_POOL_END; i++) {
                 if (gPlayerShots[i].obj.status == SHOT_FREE) {
                     Player_SetupArwingShot(player, &gPlayerShots[i], 0.0f, -10.0f, PLAYERSHOT_TWIN_LASER,
                                            400.0f / 3.0f);
@@ -3312,7 +3313,7 @@ void Player_ArwingLaser(Player* player) {
 void Player_SmartBomb(Player* player) {
 
     if ((gBombCount[player->num] != 0) && (gBombButton[player->num] & gInputPress->button) &&
-        (gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].obj.status == SHOT_FREE)) {
+        (gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].obj.status == SHOT_FREE)) {
         CALL_CANCELLABLE_RETURN_EVENT(PlayerActionPreBombEvent, player);
 
         if (gVersusMode) {
@@ -3322,18 +3323,18 @@ void Player_SmartBomb(Player* player) {
         }
 
         if (player->form == FORM_ARWING) {
-            Player_SetupArwingShot(player, &gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1], 0.0f, 0.0f, PLAYERSHOT_BOMB,
+            Player_SetupArwingShot(player, &gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)], 0.0f, 0.0f, PLAYERSHOT_BOMB,
                                    180.0f);
         } else if (player->form == FORM_LANDMASTER) {
-            Player_SetupTankShot(player, &gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1], PLAYERSHOT_BOMB, 180.0f);
+            Player_SetupTankShot(player, &gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)], PLAYERSHOT_BOMB, 180.0f);
         } else {
-            Player_SetupOnFootShot(player, &gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1], PLAYERSHOT_BOMB);
+            Player_SetupOnFootShot(player, &gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)], PLAYERSHOT_BOMB);
         }
 
-        gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].unk_48 = 30.0f;
-        gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].unk_60 = 0;
+        gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].unk_48 = 30.0f;
+        gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].unk_60 = 0;
         Audio_InitBombSfx(player->num, 1);
-        Audio_PlayBombFlightSfx(player->num, gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].sfxSource);
+        Audio_PlayBombFlightSfx(player->num, gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].sfxSource);
         CALL_EVENT(PlayerActionPostBombEvent, player);
     }
 }
@@ -3392,7 +3393,7 @@ void Player_SetupOnFootShot(Player* player, PlayerShot* shot, PlayerShotId shotI
 void Player_OnFootGun(Player* player) {
     s32 i;
 
-    for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+    for (i = 0; i < PLAYERSHOT_POOL_END; i++) { // @coop: not the bomb slots
         if (gPlayerShots[i].obj.status == SHOT_FREE) {
             Player_SetupOnFootShot(player, &gPlayerShots[i], PLAYERSHOT_ON_FOOT);
             Player_PlaySfx(player->sfxSource, NA_SE_TANK_SHOT, player->num);
@@ -3534,20 +3535,20 @@ bool Player_UpdateLockOn(Player* player) {
             }
         }
         if (hasBombTarget && (gBombCount[player->num] != 0) &&
-            (gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].obj.status == SHOT_FREE)) {
+            (gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].obj.status == SHOT_FREE)) {
             CALL_CANCELLABLE_EVENT(PlayerActionPreBombEvent, player) {
                 gBombCount[player->num]--;
                 if (player->form == FORM_ARWING) {
-                    Player_SetupArwingShot(player, &gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1], 0.0f, 0.0f,
+                    Player_SetupArwingShot(player, &gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)], 0.0f, 0.0f,
                                            PLAYERSHOT_LOCK_ON, 60.0f);
                 } else {
-                    Player_SetupTankShot(player, &gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1], PLAYERSHOT_LOCK_ON,
+                    Player_SetupTankShot(player, &gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)], PLAYERSHOT_LOCK_ON,
                                          60.0f);
                 }
-                gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].unk_48 = 30.0f;
-                gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].unk_60 = 0;
+                gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].unk_48 = 30.0f;
+                gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].unk_60 = 0;
                 Audio_InitBombSfx(player->num, 1);
-                Audio_PlayBombFlightSfx(player->num, gPlayerShots[ARRAY_COUNT(gPlayerShots) - 1].sfxSource);
+                Audio_PlayBombFlightSfx(player->num, gPlayerShots[PLAYERSHOT_BOMB_SLOT(player->num)].sfxSource);
                 return true;
             }
             CALL_EVENT(PlayerActionPostBombEvent, player);
@@ -5113,6 +5114,7 @@ void Player_Setup(Player* playerx) {
 
     gDisplayedHitCount = gHitCount;
     D_hud_80161730 = 0;
+    gCoopHudReset++; // @coop: Players 2-4's HUDs start over too (score, bombs, rings)
 
     char buffer[48] = { "\0" };
     sprintf(buffer, "gCheckpoint.%d.Set", gCurrentLevel);
@@ -5965,13 +5967,20 @@ void Player_UpdateEffects(Player* player) {
 
     player->dmgEffect = player->dmgEffectTimer & 1;
 
-    if (player->dmgEffectTimer != 0) {
-        gFillScreenAlphaStep = 8;
-    }
-    if (player->dmgEffectTimer == 19) {
-        gFillScreenAlpha = 128;
-        gFillScreenRed = 255;
-        gFillScreenGreen = gFillScreenBlue = 0;
+    // @coop: in split screen a hit flashes only that player's view (it used to flash every view red)
+    if (gCoopMode && (gCamCount >= 2)) {
+        if (player->dmgEffectTimer == 19) {
+            gCoopDmgFlash[player->num & 3] = 128;
+        }
+    } else {
+        if (player->dmgEffectTimer != 0) {
+            gFillScreenAlphaStep = 8;
+        }
+        if (player->dmgEffectTimer == 19) {
+            gFillScreenAlpha = 128;
+            gFillScreenRed = 255;
+            gFillScreenGreen = gFillScreenBlue = 0;
+        }
     }
 
     if (player->timer_278 != 0) {
@@ -6107,8 +6116,6 @@ void Player_Down(Player* player) {
     gShowHud = false;
 }
 
-static bool Coop_AquasSwapIn(Player* player);
-static void Coop_AquasSwapOut(Player* player);
 
 void Player_UpdateOnRails(Player* player) {
     switch (player->form) {
@@ -6295,15 +6302,28 @@ void Player_LowHealthMsg(Player* player) {
 // @coop: Aquas keeps some of the submarine's state (smoothed steering, camera offsets, lock-on, boost and brake
 // speeds) in one shared table, so every player steered with the same values. Players 2-4 get their own copies,
 // swapped in while their sub and camera update (Player 1 keeps using the table itself)
+// The lock-on state (target, torpedo in flight, its shot slot) and the torpedo's timers are per player too, so each
+// player locks on, fires and homes on their own target. Swapped in also while their torpedo flies and while their
+// reticle is drawn
 extern f32 D_i3_801C41B8[30];
+extern s32 D_i3_801C4190[10];
+extern s32 D_i3_801C4454;
+extern f32 D_i3_801C4458;
+extern f32 D_i3_801C445C;
 static const s32 sAqPerPlayer[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 27, 28 };
+static const s32 sAqPerPlayerI[] = { 0, 1, 3, 4, 5, 7 };
 static f32 sAqCoopState[4][ARRAY_COUNT(sAqPerPlayer)];
 static f32 sAqHeld[ARRAY_COUNT(sAqPerPlayer)];
+static s32 sAqCoopStateI[4][ARRAY_COUNT(sAqPerPlayerI) + 1];
+static s32 sAqHeldI[ARRAY_COUNT(sAqPerPlayerI) + 1];
+static f32 sAqCoopTorp[4][2];
+static f32 sAqHeldTorp[2];
 static bool sAqCoopReady[4];
 
-static bool Coop_AquasSwapIn(Player* player) {
+bool Coop_AquasSwapIn(Player* player) {
     s32 k;
     s32 n = player->num;
+    const s32 ni = ARRAY_COUNT(sAqPerPlayerI);
 
     if (!gCoopMode || (gCurrentLevel != LEVEL_AQUAS) || (n <= 0) || (n >= 4)) {
         return false;
@@ -6318,17 +6338,94 @@ static bool Coop_AquasSwapIn(Player* player) {
         }
         D_i3_801C41B8[sAqPerPlayer[k]] = sAqCoopState[n][k];
     }
+    for (k = 0; k < ni; k++) {
+        sAqHeldI[k] = D_i3_801C4190[sAqPerPlayerI[k]];
+    }
+    sAqHeldI[ni] = D_i3_801C4454;
+    sAqHeldTorp[0] = D_i3_801C4458;
+    sAqHeldTorp[1] = D_i3_801C445C;
+    if (!sAqCoopReady[n]) {
+        // Nothing locked and no torpedo yet (not a copy of Player 1's lock)
+        for (k = 0; k <= ni; k++) {
+            sAqCoopStateI[n][k] = 0;
+        }
+        sAqCoopTorp[n][0] = sAqHeldTorp[0];
+        sAqCoopTorp[n][1] = sAqHeldTorp[1];
+    }
+    for (k = 0; k < ni; k++) {
+        D_i3_801C4190[sAqPerPlayerI[k]] = sAqCoopStateI[n][k];
+    }
+    D_i3_801C4454 = sAqCoopStateI[n][ni];
+    D_i3_801C4458 = sAqCoopTorp[n][0];
+    D_i3_801C445C = sAqCoopTorp[n][1];
     sAqCoopReady[n] = true;
     return true;
 }
 
-static void Coop_AquasSwapOut(Player* player) {
+void Coop_AquasSwapOut(Player* player) {
     s32 k;
+    s32 n = player->num;
+    const s32 ni = ARRAY_COUNT(sAqPerPlayerI);
 
     for (k = 0; k < ARRAY_COUNT(sAqPerPlayer); k++) {
-        sAqCoopState[player->num][k] = D_i3_801C41B8[sAqPerPlayer[k]];
+        sAqCoopState[n][k] = D_i3_801C41B8[sAqPerPlayer[k]];
         D_i3_801C41B8[sAqPerPlayer[k]] = sAqHeld[k];
     }
+    for (k = 0; k < ni; k++) {
+        sAqCoopStateI[n][k] = D_i3_801C4190[sAqPerPlayerI[k]];
+        D_i3_801C4190[sAqPerPlayerI[k]] = sAqHeldI[k];
+    }
+    sAqCoopStateI[n][ni] = D_i3_801C4454;
+    D_i3_801C4454 = sAqHeldI[ni];
+    sAqCoopTorp[n][0] = D_i3_801C4458;
+    sAqCoopTorp[n][1] = D_i3_801C445C;
+    D_i3_801C4458 = sAqHeldTorp[0];
+    D_i3_801C445C = sAqHeldTorp[1];
+}
+
+u32 gCoopHudReset;
+
+// @coop: back to the world map, at the same planet, with nothing recorded (as Retry from the pause menu does): team
+// shields as they were before the level, no checkpoint, no score from the failed attempt
+void Coop_ReturnToMap(void) {
+    s32 i;
+
+    for (i = 0; i < 6; i++) {
+        if (gPrevPlanetTeamShields[i] == -1) {
+            gSavedTeamShields[i] = 0;
+        } else {
+            gSavedTeamShields[i] = gPrevPlanetTeamShields[i];
+        }
+        gTeamShields[i] = gSavedTeamShields[i];
+        gStarWolfTeamAlive[i] = gSavedStarWolfTeamAlive[i];
+    }
+    gSavedPathProgress = 0.0f;
+    gAllRangeCheckpoint = 0;
+    gSavedZoSearchlightStatus = false;
+    gSavedHitCount = gSavedObjectLoadIndex = 0;
+    gHitCount = 0;
+    Audio_StopPlayerNoise(0);
+    gCoopRetryToMap = true;
+    gNextGameState = GSTATE_MAP;
+    gLastGameState = GSTATE_PLAY;
+    gPlayState = PLAY_UPDATE;
+    gDrawMode = DRAW_NONE;
+}
+
+// @coop: the comm (when ROB or a teammate calls) opens with C-Right or D-pad Right, from any player's own controller
+bool Coop_CommPressed(void) {
+    const u16 mask = R_CBUTTONS | R_JPAD;
+    s32 i;
+
+    if (!gCoopMode) {
+        return (gControllerPress[gMainController].button & mask) != 0;
+    }
+    for (i = 0; (i < gCamCount) && (i < 4); i++) {
+        if (gControllerPress[Coop_ControllerForPlayer(i)].button & mask) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // lots of fakery
@@ -6624,6 +6721,7 @@ void Player_Update(Player* player) {
                                     gNextGameState = GSTATE_GAME_OVER;
                                     gSavedGoldRingCount[0] = 0;
                                 } else {
+                                    // (co-op too: from the checkpoint, or from the start of the level without one)
                                     gPlayState = PLAY_INIT;
                                 }
                                 gBombCount[gPlayerNum] = 3;
@@ -7625,7 +7723,8 @@ static void Coop_UpdatePlayer(s32 n) {
         return;
     }
 
-    if (!Coop_IsFlying(p1)) {
+    // (Player 1 being repaired inside the Great Fox doesn't stop the others: the repair is theirs alone)
+    if (!Coop_IsFlying(p1) && (p1->state != PLAYERSTATE_GFOX_REPAIR)) {
         Coop_HidePlayer(n, 0);
         return;
     }
@@ -7636,20 +7735,56 @@ static void Coop_UpdatePlayer(s32 n) {
     sCoopBombs[n] = gBombCount[n];
 
     if (pn->state == PLAYERSTATE_DOWN) {
-        // Shot down: blow up, then rejoin after 3 seconds with the usual fresh start (single lasers, 3 bombs).
-        // No lives lost.
+        // Shot down: the whole team goes down with them. One shared life is lost (Player 1's counter, as in single
+        // player) and everyone restarts from the last checkpoint, or from the start of the level without one (see
+        // the PLAYERSTATE_NEXT fade). No more free respawns
         func_effect_8007D0E0(pn->pos.x, pn->pos.y, pn->trueZpos, 6.0f);
         sCoopLaser[n] = LASERS_SINGLE;
         sCoopBombs[n] = 3;
         gCoopGoldRings[n] = sCoopGoldRingsStart[n]; // the rings picked up this level are lost, as for Player 1
-        Coop_HidePlayer(n, 180);
-    } else if (!Coop_IsFlying(pn)) {
-        // Players 2-4 never run a cutscene of their own
+        Coop_HidePlayer(n, 0);
+        if (Coop_IsFlying(p1) || (p1->state == PLAYERSTATE_GFOX_REPAIR)) {
+            s32 savedNum = gPlayerNum;
+
+            gPlayerNum = 0;
+            SEQCMD_STOP_SEQUENCE(SEQ_PLAYER_BGM, 1);
+            SEQCMD_STOP_SEQUENCE(SEQ_PLAYER_FANFARE, 1);
+            AUDIO_PLAY_BGM(NA_BGM_PLAYER_DOWN);
+            Cutscene_KillPlayer(p1); // fades out and takes the life exactly once
+            gPlayerNum = savedNum;
+        }
+        return;
+    } else if (!Coop_IsFlying(pn) && (pn->state != PLAYERSTATE_GFOX_REPAIR)) {
+        // Players 2-4 never run a cutscene of their own (except their own Great Fox repair)
         Coop_HidePlayer(n, 0);
     }
 
-    // The status screens and HUD belong to Player 1
-    gShowHud = (p1->state == PLAYERSTATE_ACTIVE) || (p1->state == PLAYERSTATE_U_TURN);
+    // The status screens and HUD belong to Player 1 (a player being repaired has none: see Coop_DrawView)
+    gShowHud = (p1->state == PLAYERSTATE_ACTIVE) || (p1->state == PLAYERSTATE_U_TURN) ||
+               (p1->state == PLAYERSTATE_GFOX_REPAIR);
+}
+
+// @coop: a fade to black in one player's view only (the Great Fox repair), stepped like gFillScreenAlpha
+s32 gCoopFillAlpha[4];
+s32 gCoopFillTarget[4];
+s32 gCoopFillStep[4];
+s32 gCoopDmgFlash[4];
+
+static void Coop_UpdateFills(void) {
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        gCoopDmgFlash[i] = MAX(gCoopDmgFlash[i] - 8, 0); // fades like the single-player hit flash
+        if (!gCoopMode || (i >= gCamCount) || (gPlayer[i].state != PLAYERSTATE_GFOX_REPAIR)) {
+            gCoopFillAlpha[i] = gCoopFillTarget[i] = 0;
+            continue;
+        }
+        if (gCoopFillAlpha[i] < gCoopFillTarget[i]) {
+            gCoopFillAlpha[i] = MIN(gCoopFillAlpha[i] + gCoopFillStep[i], gCoopFillTarget[i]);
+        } else if (gCoopFillAlpha[i] > gCoopFillTarget[i]) {
+            gCoopFillAlpha[i] = MAX(gCoopFillAlpha[i] - gCoopFillStep[i], gCoopFillTarget[i]);
+        }
+    }
 }
 
 // @coop: ships can't pass through each other. When two get too close they're pushed apart and given a gentle
@@ -7756,6 +7891,7 @@ void Play_Update(void) {
         }
     }
 
+    Coop_UpdateFills();
     for (i = 0; i < gCamCount; i++) {
         gPlayer[i].num = gPlayerNum = i;
         if (gCoopMode && (i >= 1)) {

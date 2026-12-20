@@ -647,12 +647,24 @@ void Aquas_801A9ED0(Player* player) {
 }
 
 // Blue Marine Reticle
-void Aquas_801AA20C(void) {
+// @coop: the reticle of the player whose view is being drawn (their own aim and lock-on, see Coop_AquasSwapIn)
+static void Aquas_DrawReticle(Player* player);
+
+void Aquas_801AA20C(Player* player) {
+    bool swapped = Coop_AquasSwapIn(player);
+
+    Aquas_DrawReticle(player);
+    if (swapped) {
+        Coop_AquasSwapOut(player);
+    }
+}
+
+static void Aquas_DrawReticle(Player* player) {
     s32 i;
     f32 x;
     f32 y;
 
-    if (gPlayer[0].draw) {
+    if (player->draw) {
         Matrix_Push(&gGfxMatrix);
         Math_SmoothStepToF(&D_i3_801C41B8[5], 3.0f, 1.0f, 4.0f, 0.0001f);
         RCP_SetupDL(&gMasterDisp, SETUPDL_61);
@@ -667,7 +679,7 @@ void Aquas_801AA20C(void) {
             }
 
             Matrix_Translate(gGfxMatrix, D_i3_801C41B8[0] + x, D_i3_801C41B8[1] + y,
-                             D_i3_801C41B8[2] + gPlayer[0].zPath, MTXF_APPLY);
+                             D_i3_801C41B8[2] + player->zPath, MTXF_APPLY);
             Matrix_Scale(gGfxMatrix, D_i3_801C41B8[5], D_i3_801C41B8[5], D_i3_801C41B8[5], MTXF_APPLY);
 
             for (i = 0; i < 4; i++) {
@@ -680,7 +692,7 @@ void Aquas_801AA20C(void) {
             }
         } else {
             gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
-            Matrix_Translate(gGfxMatrix, D_i3_801C41B8[0], D_i3_801C41B8[1], D_i3_801C41B8[2] + gPlayer[0].zPath,
+            Matrix_Translate(gGfxMatrix, D_i3_801C41B8[0], D_i3_801C41B8[1], D_i3_801C41B8[2] + player->zPath,
                              MTXF_APPLY);
             Matrix_Scale(gGfxMatrix, D_i3_801C41B8[5], D_i3_801C41B8[5], D_i3_801C41B8[5], MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
@@ -1085,7 +1097,21 @@ void Aquas_BlueMarineDown(Player* player) {
     Cutscene_KillPlayer(player);
 }
 
+static void Aquas_TorpedoUpdate(PlayerShot* shot);
+
+// @coop: a torpedo homes on its owner's lock-on target and uses its owner's torpedo timers
 void Aquas_801ABA40(PlayerShot* shot) {
+    Player* owner = (gCoopMode && (shot->sourceId > 0) && (shot->sourceId < gCamCount)) ? &gPlayer[shot->sourceId]
+                                                                                         : &gPlayer[0];
+    bool swapped = Coop_AquasSwapIn(owner);
+
+    Aquas_TorpedoUpdate(shot);
+    if (swapped) {
+        Coop_AquasSwapOut(owner);
+    }
+}
+
+static void Aquas_TorpedoUpdate(PlayerShot* shot) {
     f32 sp7C;
     f32 sp78;
     f32 sp74;
@@ -1215,7 +1241,9 @@ void Aquas_BlueMarineTorpedo(Player* player) {
     s32 i;
     PlayerShot* shot;
 
-    for (i = 15, shot = &gPlayerShots[15]; i < ARRAY_COUNT(gPlayerShots); i++, shot++) {
+    // @coop: each player has their own torpedo (the bomb slot), so one player's torpedo doesn't block the others
+    for (i = PLAYERSHOT_BOMB_SLOT(player->num), shot = &gPlayerShots[i]; i == PLAYERSHOT_BOMB_SLOT(player->num);
+         i++, shot++) {
         if (shot->obj.status == SHOT_FREE) {
             CALL_CANCELLABLE_RETURN_EVENT(PlayerActionPreBombEvent, player);
             Player_SetupArwingShot(player, shot, 0.0f, 0.0f, PLAYERSHOT_LOCK_ON, 50.0f);
@@ -1235,7 +1263,10 @@ void Aquas_BlueMarineLaser(Player* player) {
     s32 i;
 
     CALL_CANCELLABLE_EVENT(PlayerActionPreShootEvent, player, gLaserStrength[gPlayerNum]) {
-        for (i = 0; i < 3; i++) {
+        // @coop: three laser slots per player (0-2 for Player 1, 3-5 for Player 2...), so nobody's shots are dropped
+        s32 base = gCoopMode ? (player->num & 3) * 3 : 0;
+
+        for (i = base; i < base + 3; i++) {
             if (gPlayerShots[i].obj.status == SHOT_FREE) {
                 Player_SetupArwingShot(player, &gPlayerShots[i], 0.0f, -10.0f, PLAYERSHOT_SINGLE_LASER, 120.0f);
                 if (gLaserStrength[gPlayerNum] == LASERS_SINGLE) {

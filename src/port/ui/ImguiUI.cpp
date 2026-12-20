@@ -769,7 +769,7 @@ static const PfxFloat sPfxFloats[] = {
 };
 static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
                                      "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
-                                     "gPfxAODebug",   "gPfxAOOnly",    "gPfxAOMode", "gPfxShadows", "gPfxLights" };
+                                     "gPfxAODebug",   "gPfxAOOnly",    "gPfxAOMode", "gPfxLights", "gPfxAOFull" };
 // Light from shots and blasts: colour, brightness and spread (reach, in game units) for each kind. Keep in step with
 // kPfxLightKinds in libultraship's gfx_direct3d11.cpp
 struct PfxLightDef {
@@ -826,7 +826,7 @@ static void PfxResetAll() {
 
 // "Default look": RionRage's tuned settings (19 Dec 2026). Everything not listed is at its normal default
 static void PfxDefaultLook() {
-    static const char* sOn[] = { "gPostFx", "gPfxAO",      "gPfxShadows", "gPfxLights",
+    static const char* sOn[] = { "gPostFx", "gPfxAO",      "gPfxLights",
                                  "gPfxBloom", "gPfxSharpen", "gPfxSmooth",  "gPfxVignette" };
     static const struct {
         const char* cvar;
@@ -938,7 +938,7 @@ void DrawPostFxMenu() {
             ImGui::TreePop();
         }
 
-        PfxHeading("Ambient occlusion and shadows");
+        PfxHeading("Ambient occlusion");
         UIWidgets::CVarCheckbox("Ambient occlusion", "gPfxAO",
                                 { .tooltip = "Soft shading where surfaces meet: in canyons, under ships, around "
                                              "buildings. Uses the depth of the 3D scene" });
@@ -968,33 +968,13 @@ void DrawPostFxMenu() {
         PfxSlider("AO strength", "gPfxAOStrength", 0.0f, 3.0f, 1.0f, on, "How dark the shading gets");
         PfxSlider("AO radius", "gPfxAORadius", 10.0f, 400.0f, 80.0f, on,
                   "How far the shading reaches, in game units (an Arwing is about 100)", "%.0f");
-        UIWidgets::CVarCheckbox("Sun contact shadows", "gPfxShadows",
-                                { .tooltip = "Short shadows cast away from the sun: ships over the ground, buildings, "
-                                             "rocks. Only what's on screen can cast them. Planets only" });
-        const bool shadows = CVarGetInteger("gPfxShadows", 0) != 0;
-        PfxSlider("Shadow strength", "gPfxShadowStrength", 0.0f, 1.0f, 0.6f, shadows, "How dark the shadows are");
-        PfxSlider("Shadow length", "gPfxShadowLength", 50.0f, 2500.0f, 600.0f, shadows,
-                  "How far shadows reach, in game units. Buildings need long shadows", "%.0f");
-        PfxSlider("Shadow thickness", "gPfxShadowThickness", 20.0f, 1000.0f, 250.0f, shadows,
-                  "How solid things are assumed to be behind what's on screen. Higher: buildings cast fuller "
-                  "shadows. Lower: thin walls and fences don't cast giant ones",
-                  "%.0f");
-        PfxSlider("Shadow softness", "gPfxShadowSoftness", 0.0f, 1.0f, 0.5f, shadows,
-                  "How blurred the shadow edges are: low is crisp, high is soft");
-        UIWidgets::CVarCheckbox("Shade sides facing away from the sun", "gPfxShadowBackfaces",
-                                { .tooltip = "Walls and slopes turned away from the sun go into shadow too, even "
-                                             "where the game's own lighting leaves them bright",
-                                  .disabled = !shadows,
-                                  .disabledTooltip = "Turn sun contact shadows on first",
-                                  .defaultValue = true });
-        UIWidgets::CVarCheckbox("Show shading only", "gPfxAODebug",
-                                { .tooltip = "Shows just the AO and shadows in grey, to see what the sliders do. Turn "
-                                             "it off to play",
-                                  .disabled = !(on || shadows),
-                                  .disabledTooltip = "Turn AO or shadows on first" });
+        UIWidgets::CVarCheckbox("Full-resolution AO", "gPfxAOFull",
+                                { .tooltip = "Works out the shading for every pixel. Off (the default) does it at half "
+                                             "resolution, which looks almost the same and is about four times faster",
+                                  .disabled = !on,
+                                  .disabledTooltip = "Turn ambient occlusion on first" });
         UIWidgets::CVarCheckbox("Show AO only", "gPfxAOOnly",
-                                { .tooltip = "Shows just the ambient occlusion in grey, without the sun shadows. Turn "
-                                             "it off to play",
+                                { .tooltip = "Shows just the ambient occlusion in grey. Turn it off to play",
                                   .disabled = !on,
                                   .disabledTooltip = "Turn ambient occlusion on first" });
 

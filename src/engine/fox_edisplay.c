@@ -1211,7 +1211,7 @@ void Actor_DrawAllRange(Actor* this) {
                         this->info.draw(&this->obj);
                     }
                     sDrewActor = true;
-                    if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) && (this->obj.id == OBJ_ACTOR_ALLRANGE) &&
+                    if ((gPlayer[gCoopMode ? gPlayerNum : 0].state == PLAYERSTATE_ACTIVE) && (this->obj.id == OBJ_ACTOR_ALLRANGE) &&
                         (this->aiType == AI360_MISSILE)) {
                         gTeamArrowsViewPos[0] = sViewPos;
                     }
@@ -1251,7 +1251,8 @@ void Actor_DrawAllRange(Actor* this) {
                             this->info.draw(&this->obj);
                         }
                         sDrewActor = true;
-                        if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) &&
+                        // @coop: the viewing player's state (marks stayed hidden in every view during P1's U-turns)
+                        if ((gPlayer[gCoopMode ? gPlayerNum : 0].state == PLAYERSTATE_ACTIVE) &&
                             (((this->obj.id == OBJ_ACTOR_ALLRANGE) &&
                               ((this->aiType <= AI360_PEPPY) || (this->aiType == AI360_KATT) ||
                                (this->aiType == AI360_BILL))) ||

@@ -254,7 +254,7 @@ void Training_SpawnEnemies(void) {
         gTraining360MsgIndex++;
     }
 
-    if ((gCallTimer != 0) && (gControllerPress[gMainController].button & R_CBUTTONS)) {
+    if ((gCallTimer != 0) && Coop_CommPressed() /* C-Right or D-pad Right, any player */) {
         Audio_SetUnkVoiceParam(0);
         gCallVoiceParam = 0;
         gCallTimer = 0;

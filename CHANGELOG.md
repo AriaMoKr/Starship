@@ -24,6 +24,13 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Changed
 
+- **One death restarts the team.** When any player is shot down, the whole group goes back to the last checkpoint (or the start of the level if nobody reached one), with the checkpoint's score and state. No more free full-health revives for players 2-4, and no points earned twice. The team shares one life counter (1-UPs add to it); at zero it's game over. Single player is unchanged.
+- **Great Fox repairs are per player.** Only the player being repaired sees the repair sequence and gets fixed; everyone else keeps playing.
+- **Faster post effects.** Ambient occlusion is now worked out at half resolution (about four times cheaper, and it looks almost the same). "Full-resolution AO" in the menu brings back the old way. Sun contact shadows were removed. In a 4-player, two-window 4K test, post effects dropped from 3-7 ms to 1-2.6 ms per frame.
+- **Ring lights orbit the ring's rim**, following its position and tilt.
+- **D-pad Right works like C-Right** (answering ROB and teammates) for every player, each on their own controller.
+- **No dynamic lights on Aquas** (the other post effects stay on).
+- **A performance log for testers:** start the game with the environment variable `STARSHIP_PFX_PROFILE=1` and every 5 seconds the log shows the frame rate, frame times and GPU time per post-effects pass.
 - **A somersault no longer stops everyone.** In the original game the whole level follows the ship doing a loop, so in
   co-op one player's somersault held up every other player. Now only the player doing it drifts back a little; the
   others keep flying, shooting and steering, and the looping player glides back into formation. The loop itself, and
@@ -59,6 +66,11 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 
 ### Fixed
 
+- **Bombs in co-op:** all players can bomb at the same time; one player's bomb no longer cancels another's.
+- **Aquas reticles:** every player gets their own reticle and lock-on.
+- **All-Range Mode:** names, markers and reticles no longer flicker or show up in the wrong view with 2-4 players.
+- **Flashes and fades are per view:** a player being hit flashes only their own view; level-wide fades and flashes cover every view and both windows.
+- **Score counter for players 2-4:** it no longer spins or shows wrong digits, and it resets properly when the level restarts.
 - **Aquas in co-op:** each player steers only their own submarine (the subs shared some steering and camera state, so one player's stick moved everyone). Torpedoes also follow the player who fired them.
 - **Katina in co-op:** every player can damage the mothership's hatches and core, not just Player 1. The Enemy health setting (2x, 3x, 4x) applies to them as to other bosses.
 - **Retry's world map was mostly black.** Only the planet you'd just left was drawn; now the whole Lylat system

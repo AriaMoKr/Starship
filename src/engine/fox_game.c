@@ -543,13 +543,13 @@ void Pfx_MarkSceneEarly(void) {
 // Shots and blasts glow: while they're drawn they don't write depth, so AO and sun shadows neither shade them nor
 // let them cast shadows. They still hide behind things
 void Pfx_GlowBegin(void) {
-    if (CVarGetInteger("gPostFx", 0) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0))) {
+    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
         gsSPPostFx(gMasterDisp++, 8);
     }
 }
 
 void Pfx_GlowEnd(void) {
-    if (CVarGetInteger("gPostFx", 0) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0))) {
+    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
         gsSPPostFx(gMasterDisp++, 9);
     }
 }
@@ -625,7 +625,8 @@ static void Pfx_MarkScene(void) {
     sun[1] = sunView.y;
     sun[2] = sunView.z;
 
-    if (CVarGetInteger("gPfxLights", 0)) {
+    // @coop: no dynamic lights on Aquas, which has its own underwater lighting (everything else stays on there)
+    if (CVarGetInteger("gPfxLights", 0) && (gCurrentLevel != LEVEL_AQUAS)) {
         PfxSource cur[PFX_MAX_LIGHTS];
         s32 n = 0;
 
@@ -760,10 +761,15 @@ static void Pfx_MarkScene(void) {
             Pfx_Push(cur, &n, 3000 + i, x, y, z, PFX_LIGHT_BOOSTER, CLAMP(0.6f + glow * 0.2f, 0.5f, 1.6f),
                      CLAMP(glow * 0.5f, 0.15f, 2.5f), c[0], c[1], c[2]);
         }
-        // Gold rings glow yellow, silver rings white, with a little dance in brightness and size
+        // Gold rings glow yellow, silver rings white: a light that runs round the ring's rim, turning with the ring
+        // (same rotations as the ring's model, see Item_Draw), with a gentle flicker
+        Matrix_Push(&gCalcMatrix);
         for (i = 0; i < ARRAY_COUNT(gItems); i++) {
             Item* item = &gItems[i];
+            Vec3f rim;
+            Vec3f rimOut;
             f32 t;
+            f32 orbit;
             bool gold;
 
             if ((item->obj.status != OBJ_ACTIVE) ||
@@ -773,11 +779,22 @@ static void Pfx_MarkScene(void) {
             }
             gold = (item->obj.id == OBJ_ITEM_GOLD_RING);
             t = gGameFrameCount * 0.25f + i * 1.7f;
-            Pfx_Push(cur, &n, 4000 + i, item->obj.pos.x, item->obj.pos.y, item->obj.pos.z + gPathProgress,
-                     PFX_LIGHT_RING, 1.0f + 0.15f * sinf(t * 0.6f),
-                     0.7f + 0.2f * sinf(t) + 0.1f * sinf(t * 2.3f), gold ? 1.0f : 0.9f, gold ? 0.82f : 0.95f,
+            // Once round every 2 seconds (the scene runs at 30 frames a second). The rim is about 60 units out at
+            // the ring's normal size (width 0.4)
+            orbit = (gGameFrameCount * 6.0f + i * 47.0f) * M_DTOR;
+            rim.x = 150.0f * item->width * cosf(orbit);
+            rim.y = 150.0f * item->width * sinf(orbit);
+            rim.z = 0.0f;
+            Matrix_RotateY(gCalcMatrix, item->obj.rot.y * M_DTOR, MTXF_NEW);
+            Matrix_RotateX(gCalcMatrix, item->obj.rot.x * M_DTOR, MTXF_APPLY);
+            Matrix_RotateZ(gCalcMatrix, item->obj.rot.z * M_DTOR, MTXF_APPLY);
+            Matrix_MultVec3fNoTranslate(gCalcMatrix, &rim, &rimOut);
+            Pfx_Push(cur, &n, 4000 + i, item->obj.pos.x + rimOut.x, item->obj.pos.y + rimOut.y,
+                     item->obj.pos.z + gPathProgress + rimOut.z, PFX_LIGHT_RING, 1.0f,
+                     0.8f + 0.1f * sinf(t) + 0.05f * sinf(t * 2.3f), gold ? 1.0f : 0.9f, gold ? 0.82f : 0.95f,
                      gold ? 0.3f : 1.0f);
         }
+        Matrix_Pop(&gCalcMatrix);
         count = Pfx_UpdateFades(sPfxSlot, cur, n, &cam, lights);
     } else {
         sPfxFadeCount[sPfxSlot & 3] = 0;
@@ -819,18 +836,49 @@ static void Coop_DrawView(s32 view) {
     }
     sPfxViewDone = false;
 
-    Graphics_FillRectangle(&gMasterDisp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, gPlayerGlareReds[camPlayer],
-                           gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer], gPlayerGlareAlphas[camPlayer]);
+    {
+        // The whole width of this view (wide views had no glare on their sides)
+        s32 left = OTRGetRectDimensionFromLeftEdge(0);
+        s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+        s32 glare = camPlayer;
+        bool wasRecording;
 
-    if (gShowHud) {
-        if (view == 0) {
-            gPlayerNum = 0;
-            HUD_Draw();
-            CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
-                HUD_EdgeArrows_Update();
+        // Andross's white-out is only written for Player 1: everyone sees it
+        if ((gCurrentLevel == LEVEL_VENOM_ANDROSS) && (gPlayerGlareAlphas[0] > gPlayerGlareAlphas[camPlayer])) {
+            glare = 0;
+        }
+        Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gPlayerGlareReds[glare],
+                               gPlayerGlareGreens[glare], gPlayerGlareBlues[glare], gPlayerGlareAlphas[glare]);
+        // This player's own fade (Great Fox repair) and damage flash
+        if (gCoopFillAlpha[camPlayer] > 0) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, 0, 0, 0, gCoopFillAlpha[camPlayer]);
+        }
+        if (gCoopDmgFlash[camPlayer] > 0) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, 255, 0, 0, gCoopDmgFlash[camPlayer]);
+        }
+
+        // The HUD isn't frame-smoothed (as in single player): pieces that come and go (edge arrows, radar, alarms)
+        // were blended with unrelated ones and flickered
+        wasRecording = FrameInterpolation_PauseRecord();
+        // (no HUD for a player being repaired inside the Great Fox)
+        if (gShowHud && (gPlayer[camPlayer].state != PLAYERSTATE_GFOX_REPAIR)) {
+            if (view == 0) {
+                gPlayerNum = 0;
+                HUD_Draw();
+                CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
+                    HUD_EdgeArrows_Update();
+                }
+            } else if (!gCoopHidden[view]) {
+                HUD_CoopPlayer_Draw(view);
             }
-        } else if (!gCoopHidden[view]) {
-            HUD_CoopPlayer_Draw(view);
+        }
+        FrameInterpolation_ResumeRecord(wasRecording);
+
+        // Fades and flashes for everyone (level fades, bomb strobe, boss flashes) on every view, so views in their
+        // own windows get them too (Game_Draw no longer draws them once over the combined picture)
+        if (gFillScreenAlpha > 0) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gFillScreenRed, gFillScreenGreen,
+                                   gFillScreenBlue, gFillScreenAlpha);
         }
     }
     if (sCoopViewOwnWindow) {
@@ -1560,7 +1608,8 @@ void Game_Update(void) {
 
         Wipe_Draw(WIPE_CIRCULAR, gCircleWipeFrame);
 
-        if (!partialFill) {
+        // (split screen draws it inside each view, see Coop_DrawView)
+        if (!partialFill && !coopSplit) {
             Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
                                    gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);

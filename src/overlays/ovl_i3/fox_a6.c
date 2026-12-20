@@ -1714,7 +1714,7 @@ void Area6_8018B9BC(A6Gorgon* this) {
     if (D_i3_801C2250[A6_BSS_0] == 0) {
         for (i = 3, j = 15; j < 18; j++, i++) {
             if (this->swork[A6_SWK_0 + j] != 0) {
-                if ((gGroundClipMode != 0) && (gPlayerShots[15].timer > 0)) {
+                if ((gGroundClipMode != 0) && PlayerShot_AnyBombExploding(true)) {
                     this->swork[A6_SWK_0 + j] -= Coop_EnemyDmg(this->damage);
                 } else if (i + 1 == this->dmgPart) {
                     this->swork[A6_SWK_0 + j] -= Coop_EnemyDmg(this->damage);

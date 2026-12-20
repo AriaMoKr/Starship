@@ -1544,26 +1544,7 @@ void HUD_PauseScreen_Update(void) {
                     break;
                 } else if (gCoopMode) {
                     // @coop: Retry goes back to the world map (no life lost), where the level can be picked again
-                    for (i = 0; i < 6; i++) {
-                        if (gPrevPlanetTeamShields[i] == -1) {
-                            gSavedTeamShields[i] = 0;
-                        } else {
-                            gSavedTeamShields[i] = gPrevPlanetTeamShields[i];
-                        }
-                        gTeamShields[i] = gSavedTeamShields[i];
-                        gStarWolfTeamAlive[i] = gSavedStarWolfTeamAlive[i];
-                    }
-                    gSavedPathProgress = 0.0f;
-                    gAllRangeCheckpoint = 0;
-                    gSavedZoSearchlightStatus = false;
-                    gSavedHitCount = gSavedObjectLoadIndex = 0;
-                    gHitCount = 0;
-                    Audio_StopPlayerNoise(0);
-                    gCoopRetryToMap = true;
-                    gNextGameState = GSTATE_MAP;
-                    gLastGameState = GSTATE_PLAY;
-                    gPlayState = PLAY_UPDATE;
-                    gDrawMode = DRAW_NONE;
+                    Coop_ReturnToMap();
                     sPauseScreenIwork[0] = 0;
                     break;
                 } else {
@@ -3606,9 +3587,14 @@ void HUD_CoopPlayer_Draw(s32 n) {
     s32 savedPlayerNum = gPlayerNum;
     Player* p2 = &gPlayer[n];
 
-    bool ringsReset = !sInit || (D_hud_80161730 == 0) || (rings < sRingShownArr[n]); // lost rings: start over
+    // @coop: start over when the HUD does (level start, checkpoint restart). D_hud_80161730 can't tell: Player 1's
+    // HUD, drawn first, clears it before the other views are drawn, so their score display kept spinning
+    static u32 sResetSeenArr[4];
+    bool hudReset = (sResetSeenArr[n] != gCoopHudReset) || (D_hud_80161730 == 0);
+    sResetSeenArr[n] = gCoopHudReset;
+    bool ringsReset = !sInit || hudReset || (rings < sRingShownArr[n]); // lost rings: start over
 
-    if (!sInit || (D_hud_80161730 == 0)) {
+    if (!sInit || hudReset) {
         sInit = true;
         sP2BombState = BOMB_COUNTER_INIT;
         sP2HudBombCount = gBombCount[n];
@@ -3636,7 +3622,7 @@ void HUD_CoopPlayer_Draw(s32 n) {
         sUpgradeTimerArr[n] = 0;
         sUpgradedArr[n] = (rings >= 3);
     }
-    if (D_hud_80161730 == 0) {
+    if (hudReset || (sScoreShownArr[n] > gHitCount)) { // (the display only counts up)
         sScoreShownArr[n] = gHitCount;
         sScoreRollArr[n][0] = sScoreRollArr[n][1] = sScoreRollArr[n][2] = 0.0f;
     }
@@ -3746,6 +3732,12 @@ void HUD_CoopPlayer_Draw(s32 n) {
     }
 
     HUD_EdgeArrows_Update();
+
+    // @coop: the incoming-call prompt too, since any player can answer it (C-Right or D-pad Right). Draw only: Player
+    // 1's HUD counts the call down
+    if (gCallTimer != 0) {
+        HUD_IncomingMsg_Draw();
+    }
 
     gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
 
@@ -3905,7 +3897,7 @@ void HUD_BombCounter_Draw(f32 x, f32 y) {
             break;
     }
 
-    if (gPlayerShots[15].obj.status == SHOT_FREE) {
+    if (gPlayerShots[PLAYERSHOT_BOMB_SLOT(gPlayerNum)].obj.status == SHOT_FREE) { // @coop: this player's bomb
         D_80161770 = D_80161774 = D_80161778 = 255.0f;
         D_8016177C = D_80161780 = 255.0f;
         D_80161784 = 0.0f;

@@ -283,7 +283,7 @@ Actor gActors[60];
 Boss gBosses[4];
 Effect gEffects[100];
 Item gItems[20];
-PlayerShot gPlayerShots[16];
+PlayerShot gPlayerShots[19]; // @coop: one bomb slot per player (see PLAYERSHOT_BOMB_SLOT)
 TexturedLine gTexturedLines[100];
 RadarMark gRadarMarks[68];
 BonusText gBonusText[10];

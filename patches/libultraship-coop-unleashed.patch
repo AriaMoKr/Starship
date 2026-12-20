@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..ed53016b 100644
+index 806a858e..603a32f0 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -148,7 +148,190 @@ index 806a858e..ed53016b 100644
      }
  
      if (mLastPrimitaveTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
-@@ -769,7 +790,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -707,7 +728,174 @@ void GfxRenderingAPIDX11::OnResize() {
+     // create_render_target_views(true);
+ }
+ 
++// @coop: performance profile (env STARSHIP_PFX_PROFILE=1): every 5 seconds the log gets the frame rate, average and
++// worst frame time, and GPU time per frame, whole frame and post effects alone, from timestamp queries read back a
++// few frames later. Costs nothing when off
++namespace {
++constexpr int kProfSlots = 6;
++constexpr int kProfPfxMax = 160; // timestamps per frame
++// What the time after a mark was spent on
++enum { kProfCopy, kProfAO, kProfLights, kProfSmooth, kProfBloom, kProfComposite, kProfScan, kProfCats };
++const char* const kProfCatNames[kProfCats] = { "copy", "AO+shadows", "lights", "smoothing", "bloom", "composite",
++                                               "scanlines" };
++struct PfxProfiler {
++    int on = -1; // -1: not checked yet
++    Microsoft::WRL::ComPtr<ID3D11Query> disjoint[kProfSlots], frameBeg[kProfSlots], frameEnd[kProfSlots];
++    Microsoft::WRL::ComPtr<ID3D11Query> mark[kProfSlots][kProfPfxMax];
++    int markCat[kProfSlots][kProfPfxMax] = {}; // -1: end of a post-effects call
++    int pfxCount[kProfSlots] = {};             // marks used
++    int calls[kProfSlots] = {};
++    double catSum[kProfCats] = {};
++    bool used[kProfSlots] = {};
++    bool open = false;
++    int slot = 0;
++    LARGE_INTEGER freq = {}, last = {}, windowStart = {};
++    int frames = 0;
++    double cpuMax = 0.0;
++    int gpuFrames = 0;
++    double gpuSum = 0.0, gpuMax = 0.0, pfxSum = 0.0;
++    int pfxCalls = 0;
++};
++PfxProfiler sProf;
++
++bool PfxProfOn(ID3D11Device* dev) {
++    if (sProf.on < 0) {
++        sProf.on = (getenv("STARSHIP_PFX_PROFILE") != nullptr) ? 1 : 0;
++        if (sProf.on) {
++            D3D11_QUERY_DESC dj = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
++            D3D11_QUERY_DESC ts = { D3D11_QUERY_TIMESTAMP, 0 };
++            for (int s = 0; s < kProfSlots && sProf.on; s++) {
++                sProf.on = SUCCEEDED(dev->CreateQuery(&dj, &sProf.disjoint[s])) &&
++                           SUCCEEDED(dev->CreateQuery(&ts, &sProf.frameBeg[s])) &&
++                           SUCCEEDED(dev->CreateQuery(&ts, &sProf.frameEnd[s]));
++                for (int k = 0; k < kProfPfxMax && sProf.on; k++) {
++                    sProf.on = SUCCEEDED(dev->CreateQuery(&ts, &sProf.mark[s][k]));
++                }
++            }
++            QueryPerformanceFrequency(&sProf.freq);
++            QueryPerformanceCounter(&sProf.windowStart);
++            sProf.last = sProf.windowStart;
++            SPDLOG_INFO("[pfxprof] profiling {}", sProf.on ? "on" : "failed");
++        }
++    }
++    return sProf.on == 1;
++}
++
++// The frame's GPU work has all been sent (called from EndFrame, and from StartFrame if it wasn't)
++void PfxProfEndFrame(ID3D11DeviceContext* ctx) {
++    if ((sProf.on == 1) && sProf.open) {
++        ctx->End(sProf.frameEnd[sProf.slot].Get());
++        ctx->End(sProf.disjoint[sProf.slot].Get());
++        sProf.used[sProf.slot] = true;
++        sProf.slot = (sProf.slot + 1) % kProfSlots;
++        sProf.open = false;
++    }
++}
++
++// A new frame begins (called at the start of each rendered frame)
++void PfxProfFrame(ID3D11DeviceContext* ctx) {
++    LARGE_INTEGER now;
++    QueryPerformanceCounter(&now);
++    PfxProfEndFrame(ctx);
++    if (sProf.last.QuadPart != sProf.windowStart.QuadPart || sProf.frames > 0) {
++        double ms = (double)(now.QuadPart - sProf.last.QuadPart) * 1000.0 / (double)sProf.freq.QuadPart;
++        sProf.frames++;
++        sProf.cpuMax = std::max(sProf.cpuMax, ms);
++    }
++    sProf.last = now;
++    // The oldest slot (kProfSlots - 1 frames ago): read it back if the GPU is done with it
++    int s = sProf.slot;
++    if (sProf.used[s]) {
++        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
++        UINT64 b = 0, e = 0;
++        if ((ctx->GetData(sProf.disjoint[s].Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) &&
++            !dj.Disjoint && (dj.Frequency > 0) &&
++            (ctx->GetData(sProf.frameBeg[s].Get(), &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) &&
++            (ctx->GetData(sProf.frameEnd[s].Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK)) {
++            double gpu = (double)(e - b) * 1000.0 / (double)dj.Frequency;
++            double pfx = 0.0;
++            UINT64 prev = 0;
++            bool havePrev = false;
++            for (int k = 0; k < sProf.pfxCount[s]; k++) {
++                UINT64 t = 0;
++                if (ctx->GetData(sProf.mark[s][k].Get(), &t, sizeof(t), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
++                    havePrev = false;
++                    continue;
++                }
++                if (havePrev && (k > 0) && (sProf.markCat[s][k - 1] >= 0)) {
++                    double d = (double)(t - prev) * 1000.0 / (double)dj.Frequency;
++                    pfx += d;
++                    sProf.catSum[sProf.markCat[s][k - 1]] += d;
++                }
++                prev = t;
++                havePrev = true;
++            }
++            sProf.gpuFrames++;
++            sProf.gpuSum += gpu;
++            sProf.gpuMax = std::max(sProf.gpuMax, gpu);
++            sProf.pfxSum += pfx;
++            sProf.pfxCalls += sProf.calls[s];
++        }
++        sProf.used[s] = false;
++    }
++    // Every 5 seconds: the report
++    double window = (double)(now.QuadPart - sProf.windowStart.QuadPart) / (double)sProf.freq.QuadPart;
++    if (window >= 5.0) {
++        int gf = std::max(sProf.gpuFrames, 1);
++        SPDLOG_INFO("[pfxprof] fps {:.1f} | frame avg {:.2f} ms, worst {:.2f} ms | GPU frame avg {:.2f} ms, worst {:.2f} "
++                    "ms | GPU post effects {:.2f} ms/frame ({:.1f} passes/frame)",
++                    sProf.frames / window, window * 1000.0 / std::max(sProf.frames, 1), sProf.cpuMax,
++                    sProf.gpuSum / gf, sProf.gpuMax, sProf.pfxSum / gf, (double)sProf.pfxCalls / gf);
++        SPDLOG_INFO("[pfxprof]   post effects by pass (ms/frame): copy {:.2f}, AO+shadows {:.2f}, lights {:.2f}, "
++                    "smoothing {:.2f}, bloom {:.2f}, composite {:.2f}, scanlines {:.2f}",
++                    sProf.catSum[kProfCopy] / gf, sProf.catSum[kProfAO] / gf, sProf.catSum[kProfLights] / gf,
++                    sProf.catSum[kProfSmooth] / gf, sProf.catSum[kProfBloom] / gf, sProf.catSum[kProfComposite] / gf,
++                    sProf.catSum[kProfScan] / gf);
++        for (int c = 0; c < kProfCats; c++) {
++            sProf.catSum[c] = 0.0;
++        }
++        sProf.frames = sProf.gpuFrames = sProf.pfxCalls = 0;
++        sProf.cpuMax = sProf.gpuSum = sProf.gpuMax = sProf.pfxSum = 0.0;
++        sProf.windowStart = now;
++    }
++    ctx->Begin(sProf.disjoint[sProf.slot].Get());
++    ctx->End(sProf.frameBeg[sProf.slot].Get());
++    sProf.pfxCount[sProf.slot] = 0;
++    sProf.calls[sProf.slot] = 0;
++    sProf.open = true;
++}
++
++// A timestamp: what follows is spent on cat (-1: the call ends)
++void PfxProfMark(ID3D11DeviceContext* ctx, int cat) {
++    if ((sProf.on == 1) && sProf.open && (sProf.pfxCount[sProf.slot] < kProfPfxMax)) {
++        int k = sProf.pfxCount[sProf.slot]++;
++        sProf.markCat[sProf.slot][k] = cat;
++        ctx->End(sProf.mark[sProf.slot][k].Get());
++    }
++}
++
++// Times one post-effects call (constructed at its start, destroyed at its end)
++struct PfxProfScope {
++    ID3D11DeviceContext* ctx = nullptr;
++    PfxProfScope(ID3D11DeviceContext* c) {
++        if ((sProf.on == 1) && sProf.open && (sProf.pfxCount[sProf.slot] < kProfPfxMax - 8)) {
++            ctx = c;
++            sProf.calls[sProf.slot]++;
++            PfxProfMark(ctx, kProfCopy);
++        }
++    }
++    ~PfxProfScope() {
++        if (ctx != nullptr) {
++            PfxProfMark(ctx, -1);
++        }
++    }
++};
++} // namespace
++
+ void GfxRenderingAPIDX11::StartFrame() {
++    if (PfxProfOn(mDevice.Get())) {
++        PfxProfFrame(mContext.Get());
++    }
+     // Set per-frame constant buffer
+     ID3D11Buffer* buffers[2] = { mPerFrameCb.Get(), mPerDrawCb.Get() };
+     mContext->PSSetConstantBuffers(0, 2, buffers);
+@@ -720,6 +908,7 @@ void GfxRenderingAPIDX11::StartFrame() {
+ }
+ 
+ void GfxRenderingAPIDX11::EndFrame() {
++    PfxProfEndFrame(mContext.Get());
+     mContext->Flush();
+ }
+ 
+@@ -769,7 +958,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
              texture_desc.Usage = D3D11_USAGE_DEFAULT;
              texture_desc.BindFlags =
                  (msaa_level <= 1 ? D3D11_BIND_SHADER_RESOURCE : 0) | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
@@ -159,7 +342,7 @@ index 806a858e..ed53016b 100644
              texture_desc.CPUAccessFlags = 0;
              texture_desc.MiscFlags = 0;
              texture_desc.ArraySize = 1;
-@@ -779,9 +802,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -779,9 +970,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
  
              ThrowIfFailed(mDevice->CreateTexture2D(&texture_desc, nullptr, tex.texture.ReleaseAndGetAddressOf()));
  
@@ -179,7 +362,7 @@ index 806a858e..ed53016b 100644
              }
          } else if (diff || (render_target && tex.texture.Get() == nullptr)) {
              DXGI_SWAP_CHAIN_DESC1 desc1;
-@@ -796,8 +828,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -796,8 +996,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
                  swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)tex.texture.ReleaseAndGetAddressOf()));
          }
          if (render_target) {
@@ -199,7 +382,7 @@ index 806a858e..ed53016b 100644
          }
  
          tex.width = width;
-@@ -865,6 +906,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -865,6 +1074,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -207,7 +390,7 @@ index 806a858e..ed53016b 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1388,1271 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1556,1248 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -642,7 +825,7 @@ index 806a858e..ed53016b 100644
 +    float ao2[4];    // width, height, tan(fov/2), on
 +    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
 +    float sun[4];    // sun direction, number of lights
-+    float shadow2[4]; // shade sides facing away from the sun
++    float shadow2[4]; // shade sides facing away from the sun, shadow blur step, thickness, AO scale (1 full, 2 half)
 +    float tone[4];    // highlight protection
 +};
 +
@@ -912,7 +1095,8 @@ index 806a858e..ed53016b 100644
 +}
 +// Ambient occlusion (r: 1 = open, 0 = fully hidden) and sun contact shadows (g: 1 = lit, 0 = shadowed)
 +float4 ps_ao(VO i) : SV_Target {
-+    int2 p = int2(i.pos.xy);
++    // (at half resolution each AO pixel stands for 2x2 screen pixels: it's soft anyway, and costs a quarter)
++    int2 p = int2(i.pos.xy) * max(1, (int)(uShadow2.w + 0.5));
 +    float d = loadDepth(p);
 +    if (d >= 0.99999) {
 +        return float4(1.0, 1.0, 1.0, 1.0);
@@ -964,41 +1148,7 @@ index 806a858e..ed53016b 100644
 +    float far = saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)); // fog hides it far away
 +    ao = lerp(saturate(ao), 1.0, far);
 +
-+    float lit = 1.0;
-+    float3 L = uSun.xyz;
-+    float facing = dot(N, L);
-+    if (uAo3.y > 0.5 && uShadow2.x > 0.5 && facing < 0.15) {
-+        // A side facing away from the sun is in its own shadow (blended in over a wide range so the low-poly faces
-+        // don't step from lit to dark)
-+        lit = lerp(0.35, 1.0, smoothstep(-0.45, 0.3, facing));
-+    }
-+    if (uAo3.y > 0.5 && facing > 0.02) {
-+        // Contact shadows: step from the surface towards the sun; anything in the way shades it
-+        const int SS = 16;
-+        float len = uAo3.z;
-+        float aspect = uAo2.x / uAo2.y;
-+        float3 start = P + N * (P.z * 0.006 + 2.0);
-+        [loop] for (int s = 1; s <= SS; s++) {
-+            float3 S = start + L * (len * (s - 1.0 + jit) / SS);
-+            if (S.z <= uAo.z) {
-+                break;
-+            }
-+            float2 ndc = float2(S.x / (S.z * uAo2.z * aspect), S.y / (S.z * uAo2.z));
-+            if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) {
-+                break;
-+            }
-+            int2 q = int2((ndc.x * 0.5 + 0.5) * uAo2.x, (0.5 - ndc.y * 0.5) * uAo2.y);
-+            float gap = S.z - linZ(loadDepth(q));
-+            // (the margin grows with distance: far away the depth is too coarse to tell the ground from a bump)
-+            // Only something up to "thickness" in front of the ray counts, so thin walls don't act like huge blocks
-+            if (gap > S.z * 0.012 + 4.0 && gap < uShadow2.z + S.z * 0.02) {
-+                lit = min(lit, (float)(s - 1) / SS * 0.5); // softer towards the end of the ray
-+                break;
-+            }
-+        }
-+        lit = lerp(lit, 1.0, saturate((P.z - uAo.w * 0.25) / (uAo.w * 0.3)));
-+    }
-+    return float4(ao, lit, 1.0, 1.0);
++    return float4(ao, 1.0, 1.0, 1.0); // (g: sun shadows, removed)
 +}
 +// Light from lasers, bombs and explosions (added to the picture)
 +float4 ps_lights(VO i) : SV_Target {
@@ -1027,26 +1177,24 @@ index 806a858e..ed53016b 100644
 +}
 +// Blur that doesn't spread across depth edges
 +float4 ps_aoblur(VO i) : SV_Target {
-+    int2 p = int2(i.pos.xy);
++    // AO texels (half resolution: each one 2x2 screen pixels, whose depth is read at the matching screen pixel)
++    int sc = max(1, (int)(uShadow2.w + 0.5));
++    int2 aoMax = int2(uAo2.xy) / sc - 1;
++    int2 ph = int2(i.pos.xy);
 +    int2 dir = int2(uFlags.zw);
-+    float z0 = linZ(loadDepth(p));
-+    // AO (r) is blurred a little; shadows (g) by the softness setting, and across depth edges more loosely
++    float z0 = linZ(loadDepth(ph * sc));
++    int stepAo = max(1, 2 / sc);
++    // AO is blurred a little, but not across depth edges
 +    float2 sum = 0.0;
 +    float2 wsum = 0.0;
 +    [unroll] for (int k = -4; k <= 4; k++) {
-+        int2 q = clamp(p + dir * k * 2, int2(0, 0), int2(uAo2.xy) - 1);
-+        float z = linZ(loadDepth(q));
++        int2 q = clamp(ph + dir * k * stepAo, int2(0, 0), aoMax);
++        float z = linZ(loadDepth(q * sc));
 +        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (5.0 - abs(k));
 +        sum.x += aoIn.Load(int3(q, 0)).r * w;
 +        wsum.x += w;
-+        int2 qs = clamp(p + int2(dir * k * uShadow2.y), int2(0, 0), int2(uAo2.xy) - 1);
-+        float zs = linZ(loadDepth(qs));
-+        float ws = exp(-abs(zs - z0) / (0.08 * z0 + 4.0)) * (5.0 - abs(k));
-+        sum.y += aoIn.Load(int3(qs, 0)).g * ws;
-+        wsum.y += ws;
 +    }
-+    float2 ao = sum / max(wsum, 0.0001);
-+    return float4(ao, 1.0, 1.0);
++    return float4(sum.x / max(wsum.x, 0.0001), 1.0, 1.0, 1.0);
 +}
 +#endif
 +#if !AO_PASS
@@ -1129,6 +1277,7 @@ index 806a858e..ed53016b 100644
 +
 +void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
 +    using Microsoft::WRL::ComPtr;
++    PfxProfScope profScope(mContext.Get()); // (STARSHIP_PFX_PROFILE only)
 +
 +    // The marker carries the stage and which player's view it is
 +    const PfxView& view = sPfxViews[(stage >> 4) & 3];
@@ -1141,7 +1290,7 @@ index 806a858e..ed53016b 100644
 +    const bool smooth = (stage == 1) && CVarGetInteger("gPfxSmooth", 0);
 +    const bool sharpen = (stage == 1) && CVarGetInteger("gPfxSharpen", 0);
 +    const bool bloom = (stage == 1) && CVarGetInteger("gPfxBloom", 0);
-+    bool ao = (stage == 1) && (CVarGetInteger("gPfxAO", 0) || CVarGetInteger("gPfxShadows", 0));
++    bool ao = (stage == 1) && CVarGetInteger("gPfxAO", 0); // (sun shadows were removed)
 +    bool lights = (stage == 1) && CVarGetInteger("gPfxLights", 0) && (view.count > 0);
 +    const bool grade = scene && CVarGetInteger("gPfxGrade", 0);
 +    const bool vignette = scene && CVarGetInteger("gPfxVignette", 0);
@@ -1233,7 +1382,11 @@ index 806a858e..ed53016b 100644
 +    // The textures for this frame size
 +    const UINT W = src.width;
 +    const UINT H = src.height;
-+    const uint64_t key = ((uint64_t)W << 32) | H;
++    // AO and shadows at half resolution unless "Full-resolution AO" is ticked (gPfxAOFull)
++    const UINT aoScale = CVarGetInteger("gPfxAOFull", 0) ? 1 : 2;
++    const UINT aoW = std::max(1u, W / aoScale);
++    const UINT aoH = std::max(1u, H / aoScale);
++    const uint64_t key = ((uint64_t)W << 32) | H | ((uint64_t)aoScale << 62);
 +    auto found = sPfx.sets.find(key);
 +    if (found == sPfx.sets.end()) {
 +        if (sPfx.sets.size() >= 8) {
@@ -1242,8 +1395,8 @@ index 806a858e..ed53016b 100644
 +        PfxSet set;
 +        bool ok = PfxMake(mDevice.Get(), set.scene, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
 +                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
-+                  PfxMake(mDevice.Get(), set.ao, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
-+                  PfxMake(mDevice.Get(), set.aoTmp, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.ao, aoW, aoH, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.aoTmp, aoW, aoH, DXGI_FORMAT_R8G8B8A8_UNORM) &&
 +                  PfxMake(mDevice.Get(), set.light, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT);
 +        UINT mw = W / 2;
 +        UINT mh = H / 2;
@@ -1323,7 +1476,7 @@ index 806a858e..ed53016b 100644
 +    cb.ao2[2] = tanf(view.fovY * 0.5f * 3.14159265f / 180.0f);
 +    cb.ao2[3] = 0.0f;
 +    cb.ao3[0] = CVarGetInteger("gPfxAO", 0) ? (CVarGetInteger("gPfxAOMode", 0) ? 2.0f : 1.0f) : 0.0f;
-+    cb.ao3[1] = (CVarGetInteger("gPfxShadows", 0) && view.sunOn) ? 1.0f : 0.0f;
++    cb.ao3[1] = 0.0f; // sun shadows: removed
 +    cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 600.0f);
 +    cb.ao3[3] = cb.ao3[1] ? CVarGetFloat("gPfxShadowStrength", 0.6f) : 0.0f;
 +    cb.sun[0] = view.sun[0];
@@ -1373,26 +1526,30 @@ index 806a858e..ed53016b 100644
 +    };
 +
 +    if (stage == 2) {
++        PfxProfMark(mContext.Get(), kProfScan);
 +        ID3D11ShaderResourceView* in = set.scene.srv.Get();
 +        pass(sPfx.scan.Get(), &in, 1, fb.render_target_view.Get(), W, H, W, H);
 +    } else {
 +        ID3D11ShaderResourceView* image = set.scene.srv.Get();
++        PfxProfMark(mContext.Get(), kProfAO);
 +        if (ao) {
 +            // Occlusion from the depth buffer, then blurred across and down (but not across depth edges)
 +            const int ms = (fb.msaa_level > 1) ? 1 : 0;
 +            ID3D11ShaderResourceView* depth = fb.depth_stencil_srv.Get();
-+            pass(sPfx.aoPs[ms].Get(), &depth, 1, set.ao.rtv.Get(), W, H, W, H);
++            cb.shadow2[3] = (float)aoScale;
++            pass(sPfx.aoPs[ms].Get(), &depth, 1, set.ao.rtv.Get(), aoW, aoH, W, H);
 +            ID3D11ShaderResourceView* in2[2] = { depth, set.ao.srv.Get() };
 +            cb.flags[2] = 1.0f;
 +            cb.flags[3] = 0.0f;
-+            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.aoTmp.rtv.Get(), W, H, W, H);
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.aoTmp.rtv.Get(), aoW, aoH, W, H);
 +            in2[1] = set.aoTmp.srv.Get();
 +            cb.flags[2] = 0.0f;
 +            cb.flags[3] = 1.0f;
-+            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), W, H, W, H);
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), aoW, aoH, W, H);
 +            // 1 normal, 2 "Show shading only" (AO and sun shadows), 3 "Show AO only"
 +            cb.ao2[3] = CVarGetInteger("gPfxAOOnly", 0) ? 3.0f : (CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f);
 +        }
++        PfxProfMark(mContext.Get(), kProfLights);
 +        if (lights) {
 +            // Each light's colour, brightness and reach come from the menu, so they can be tuned while paused
 +            float data[kPfxMaxLights * 8] = {};
@@ -1434,10 +1591,12 @@ index 806a858e..ed53016b 100644
 +                pass(sPfx.lightPs[ms].Get(), &depth, 1, set.light.rtv.Get(), W, H, W, H);
 +            }
 +        }
++        PfxProfMark(mContext.Get(), kProfSmooth);
 +        if (smooth) {
 +            pass(sPfx.fxaa.Get(), &image, 1, set.smooth.rtv.Get(), W, H, W, H);
 +            image = set.smooth.srv.Get();
 +        }
++        PfxProfMark(mContext.Get(), kProfBloom);
 +        if (bloom) {
 +            // Bright parts at half size, then smaller and smaller copies, each blurred
 +            // (the scene copy as well, for the bloom weights in its alpha: smoothing doesn't keep them)
@@ -1468,6 +1627,7 @@ index 806a858e..ed53016b 100644
 +        }
 +        in[7] = set.ao.srv.Get();
 +        in[8] = set.light.srv.Get();
++        PfxProfMark(mContext.Get(), kProfComposite);
 +        pass(sPfx.composite.Get(), in, 9, fb.render_target_view.Get(), W, H, W, H);
 +    }
 +

@@ -2235,7 +2235,7 @@ void Item1up_Update(Item1UP* this) {
         Object_Kill(&this->obj, this->sfxSource);
         Object_PlayerSfx(gPlayer[this->playerNum].sfxSource, NA_SE_ONE_UP, this->playerNum);
         if (gCurrentLevel != LEVEL_TRAINING) {
-            gLifeCount[this->playerNum]++;
+            gLifeCount[gCoopMode ? 0 : this->playerNum]++; // @coop: lives are shared (Player 1's counter)
         }
     }
 

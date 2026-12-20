@@ -2694,7 +2694,7 @@ void ActorEvent_ProcessTriggers(ActorEvent* this) {
             break;
 
         case EVC_PRESS_CRIGHT:
-            if (gControllerPress[gMainController].button & R_CBUTTONS) {
+            if (Coop_CommPressed()) { // C-Right or D-pad Right, any player
                 Audio_SetUnkVoiceParam(0);
                 gCallVoiceParam = 0;
                 gCallTimer = 0;
