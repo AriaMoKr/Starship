@@ -838,6 +838,10 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
         // @coop: co-op players can shoot each other in all-range mode, for half damage (see below)
         if (gLevelMode == LEVELMODE_ALL_RANGE) {
             for (i = 0, player = gPlayer; i < gCamCount; i++, player++) {
+                // @coop: while Player 2 waits to rejoin their ship is gone, so nothing hits it
+                if (gCoopMode && (i == 1) && gCoopP2Hidden) {
+                    continue;
+                }
                 test.x = 50.0f;
                 if (gVersusMode && (shot->sourceId < 4) &&
                     ((gLaserStrength[shot->sourceId] != LASERS_SINGLE) || (shot->obj.id == PLAYERSHOT_LOCK_ON))) {

@@ -7106,7 +7106,7 @@ void Play_UpdateLevel(void) {
     }
 }
 
-// @coop: Player 2 respawn delay after being shot down, in frames
+// @coop: Player 2 respawn delay after being shot down, in game updates
 static s32 sCoopP2RespawnTimer = 0;
 // @coop: Player 2's lasers and bombs while they're off screen (cutscenes, between levels, waiting to respawn)
 static LaserStrength sCoopP2Laser = LASERS_SINGLE;
@@ -7240,7 +7240,7 @@ static void Coop_UpdatePlayer2(Player* p2) {
         func_effect_8007D0E0(p2->pos.x, p2->pos.y, p2->trueZpos, 6.0f);
         sCoopP2Laser = LASERS_SINGLE;
         sCoopP2Bombs = 3;
-        Coop_HidePlayer2(p2, 180);
+        Coop_HidePlayer2(p2, 3 * 60 / gVIsPerFrame); // the game updates 60 / gVIsPerFrame times a second
     } else if (!Coop_IsFlying(p2)) {
         // Player 2 should never run a cutscene of their own
         Coop_HidePlayer2(p2, 0);

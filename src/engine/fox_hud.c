@@ -2040,6 +2040,9 @@ void HUD_RadarMarks_Setup(void) {
         if (gPlayer[i].state == PLAYERSTATE_NEXT) {
             continue;
         }
+        if (gCoopMode && (i == 1) && gCoopP2Hidden) { // @coop: no mark while Player 2 waits to rejoin
+            continue;
+        }
         gRadarMarks[i].enabled = true;
         gRadarMarks[i].type = i;
         gRadarMarks[i].yRot = gPlayer[i].yRot_114 + gPlayer[i].rot.y;
