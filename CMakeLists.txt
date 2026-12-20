@@ -165,6 +165,14 @@ list(FILTER ALL_FILES EXCLUDE REGEX "src/sys/sys_timer.c")
 list(FILTER ALL_FILES EXCLUDE REGEX "src/sys/sys_fault.c")
 list(FILTER ALL_FILES EXCLUDE REGEX "src/mods/object_ram.c")
 
+# @coop: save states copy every variable of the game's own code; this puts them in sections of their own
+if (MSVC)
+    set(SAVESTATE_GAME_FILES ${ALL_FILES})
+    list(FILTER SAVESTATE_GAME_FILES INCLUDE REGEX "^src/(engine|overlays|sys|audio|mods)/.*\\.c$|^src/[^/]*\\.c$")
+    set_source_files_properties(${SAVESTATE_GAME_FILES} PROPERTIES
+        COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/src/port/SaveStateSections.h")
+endif()
+
 if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(IOS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/ios)
 

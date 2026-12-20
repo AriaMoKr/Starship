@@ -33,6 +33,10 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
 - **Gunfire and blasts light up the ground**, such as Corneria's grass, even though the ground has no depth for the lights to read.
 - **Lights keep their colour when bright**: a strong light no longer washes out to white, so each shot's light matches the shot's colour.
 - **Light brightness (all)** slider: scales every light's brightness at once.
+- **Lights brighten textures instead of washing them out**: they scale each surface's own colour (dark parts stay dark), easing off towards 3x as bright.
+- **Reflections in the water are lit** by the shots and blasts lighting the real hills and ships above them.
+- **Save states**: F5 saves the exact moment, F7 loads it (also in the Co-op menu). Kept until you quit the game.
+- **The game restarts by itself when the player count changes** (3 seconds after the last change, from the menu or by double-tapping; going back to the starting count cancels it). Co-op > "Restart when the player count changes" turns it off.
 - **D-pad Right works like C-Right** (answering ROB and teammates) for every player, each on their own controller.
 - **No dynamic lights on Aquas** (the other post effects stay on).
 - **A performance log for testers:** start the game with the environment variable `STARSHIP_PFX_PROFILE=1` and every 5 seconds the log shows the frame rate, frame times and GPU time per post-effects pass.

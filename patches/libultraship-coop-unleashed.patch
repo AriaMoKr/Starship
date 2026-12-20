@@ -43,7 +43,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..53170c9b 100644
+index 806a858e..9a7c52a0 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -390,7 +390,7 @@ index 806a858e..53170c9b 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1556,1279 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1346,5 +1556,1296 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -1037,16 +1037,20 @@ index 806a858e..53170c9b 100644
 +    }
 +    if (uSun.w > 0.0) {
 +        float3 l = lightTex.Sample(sLin, i.uv).rgb;
-+        float3 add = lin * l * 1.5 + l * 0.06;
-+        // Bright lights keep their colour: instead of each channel clipping on its own (which turns a strong green
-+        // light white), the light is scaled down until the brightest channel just fits
-+        float top = max(lin.r + add.r, max(lin.g + add.g, lin.b + add.b));
++        // Light brightens the surface's own colour: dark texels stay dark and bright ones get brighter, so the
++        // texture keeps its detail. It eases off towards at most 3x as bright (soft, not a hard cut), and only a
++        // trace is added on its own, for black surfaces
++        float3 L = l * 1.5;
++        float lTop = max(L.r, max(L.g, L.b));
++        float3 gain = L / (1.0 + lTop * 0.5);
++        float3 lit = lin * (1.0 + gain) + l * 0.012;
++        // Too bright to show: scale the colour down as a whole rather than clipping each channel, so the light
++        // keeps its colour instead of going white
++        float top = max(lit.r, max(lit.g, lit.b));
 +        if (top > 1.0) {
-+            float addTop = max(add.r, max(add.g, add.b));
-+            float room = max(0.0, 1.0 - max(lin.r, max(lin.g, lin.b)));
-+            add *= saturate(room / max(addTop, 0.0001));
++            lit /= top;
 +        }
-+        lin += add;
++        lin = max(lin, lit);
 +    }
 +    if (uFlags.x > 0.0) {
 +        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
@@ -1162,6 +1166,24 @@ index 806a858e..53170c9b 100644
 +
 +    return float4(ao, 1.0, 1.0, 1.0); // (g: sun shadows, removed)
 +}
++// The light from every laser, bomb and explosion reaching point P (view space) facing N
++float3 shadeLights(float3 P, float3 N) {
++    float3 sum = 0.0;
++    int n = (int)uSun.w;
++    [loop] for (int k = 0; k < 32; k++) {
++        if (k >= n) {
++            break;
++        }
++        float4 a = uLight[k * 2];
++        float3 v = a.xyz - P;
++        float dist = length(v) + 0.0001;
++        float att = saturate(1.0 - dist / a.w);
++        att *= att;
++        float ndl = saturate(dot(N, v / dist)) * 0.8 + 0.2;
++        sum += uLight[k * 2 + 1].rgb * att * ndl;
++    }
++    return sum;
++}
 +// Light from lasers, bombs and explosions (added to the picture)
 +float4 ps_lights(VO i) : SV_Target {
 +    int2 p = int2(i.pos.xy);
@@ -1183,22 +1205,17 @@ index 806a858e..53170c9b 100644
 +    } else {
 +        P = viewPos(p);
 +        N = viewNormal(p, P);
-+    }
-+    float3 sum = 0.0;
-+    int n = (int)uSun.w;
-+    [loop] for (int k = 0; k < 32; k++) {
-+        if (k >= n) {
-+            break;
++        // Well below the ground's plane: a reflection in the water (the hills and ships are drawn mirrored under
++        // it). It shows the real thing above, lit the way that is, plus the light on the water's surface in front
++        float below = (dot(uGround.xyz, uGround.xyz) > 0.25) ? (uGround.w - dot(uGround.xyz, P)) : 0.0;
++        if (below > 30.0) {
++            float3 real = P + uGround.xyz * (2.0 * below);
++            float3 realN = N - uGround.xyz * (2.0 * dot(N, uGround.xyz));
++            float3 surf = P * (uGround.w / dot(uGround.xyz, P)); // where the ray meets the water
++            return float4(shadeLights(real, realN) * 0.8 + shadeLights(surf, uGround.xyz) * 0.5, 1.0);
 +        }
-+        float4 a = uLight[k * 2];
-+        float3 v = a.xyz - P;
-+        float dist = length(v) + 0.0001;
-+        float att = saturate(1.0 - dist / a.w);
-+        att *= att;
-+        float ndl = saturate(dot(N, v / dist)) * 0.8 + 0.2;
-+        sum += uLight[k * 2 + 1].rgb * att * ndl;
 +    }
-+    return float4(sum, 1.0);
++    return float4(shadeLights(P, N), 1.0);
 +}
 +// Blur that doesn't spread across depth edges
 +float4 ps_aoblur(VO i) : SV_Target {

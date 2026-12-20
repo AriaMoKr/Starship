@@ -1078,17 +1078,22 @@ void DrawPostFxMenu() {
     }
 }
 
+extern "C" void SaveState_Request(int what);
+extern "C" bool SaveState_Have(void);
+
 void DrawCoopMenu() {
     if (UIWidgets::BeginMenu("Co-op")) {
         ImGui::Dummy(ImVec2(260, 0.0f));
         ImGui::Text(COOP_PRODUCT_NAME);
         ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
         UIWidgets::Spacer(0);
-        UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
+        if (UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
                 .tooltip = "Up to 3 friends fly the campaign with you, each on their own screen. Falco, Slippy "
                            "and Peppy still fly, talk and need rescuing as usual. Controller N is Player N. "
-                           "Takes effect when the next level starts."
-            });
+                           "The game restarts to apply it (see below)."
+            })) {
+            Notification::CoopPlayerCountChanged(true);
+        }
         UIWidgets::Spacer(0);
         {
             int players = std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4);
@@ -1097,14 +1102,20 @@ void DrawCoopMenu() {
             if (ImGui::Combo("Players", &index, coopPlayerCounts, IM_ARRAYSIZE(coopPlayerCounts))) {
                 CVarSetInteger("gCoopPlayers", index + 2);
                 Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                Notification::CoopPlayerCountChanged(true);
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("How many people are flying. Takes effect when the next level starts.");
+                ImGui::SetTooltip("How many people are flying. The game restarts to apply it (see below).");
             }
             UIWidgets::CVarCheckbox("Double-tap for player count", "gCoopDoubleTap",
                                     { .tooltip = "Double-tap (or double-click) the game screen to switch between 1, "
-                                                 "2, 3 and 4 players. A note shows the new count. Takes effect when "
-                                                 "the next level starts.",
+                                                 "2, 3 and 4 players. A note shows the new count.",
+                                      .defaultValue = true });
+            UIWidgets::CVarCheckbox("Restart when the player count changes", "gCoopAutoRestart",
+                                    { .tooltip = "A new player count needs a fresh start, so the game closes and "
+                                                 "opens again by itself 3 seconds after you last change it (in the "
+                                                 "menu or by double-tapping). Settings and saves are kept. Off: the "
+                                                 "new count starts with the next level instead.",
                                       .defaultValue = true });
         }
         UIWidgets::Spacer(0);
@@ -1153,6 +1164,18 @@ void DrawCoopMenu() {
         if (ImGui::Button("Check for updates now")) {
             CoopUpdate_StartCheck(true);
         }
+        UIWidgets::Spacer(0);
+        ImGui::Text("Save state");
+        if (ImGui::Button("Save state (F5)")) {
+            SaveState_Request(1);
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!SaveState_Have());
+        if (ImGui::Button("Load state (F7)")) {
+            SaveState_Request(2);
+        }
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Saves the exact moment. Kept until you quit the game");
         ImGui::EndMenu();
     }
 }
