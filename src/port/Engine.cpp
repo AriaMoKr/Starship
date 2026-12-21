@@ -537,37 +537,17 @@ static bool VrPadIsPlayer1s(int joystickIndex) {
     return !manager->PortIsIgnoringInstanceId(0, SDL_JoystickGetDeviceInstanceID(joystickIndex));
 }
 
-// @vrcoop: which gamepads ImGui's own SDL backend reads for menu navigation once the menu opens. One-player VR reads
-// every gamepad. With split-screen co-op on, the menu is Player 1's (it shows only in the headset), so only Player 1's
-// gamepads drive it: otherwise Player 2 pressing A twice opens the first menu and picks its first item, Reset.
-static std::vector<SDL_GameController*> sVrMenuPads; // the list handed to the backend, while the co-op menu is open
+// @vrcoop: which gamepads ImGui's own SDL backend reads. One-player VR reads every gamepad. With split-screen co-op
+// on, the menu is Player 1's (it shows only in the headset), so the backend reads only Player 1's gamepads, with the
+// menu open or closed: otherwise Player 2's View button (libultraship's menu toggle) opens it in front of Player 1,
+// and Player 2 pressing A twice then opens the first menu and picks its first item, Reset. VrListImGuiMenuGamepads
+// redoes the list every frame in the headset, so a gamepad plugged in later, or handed to the other player, counts
+// at once.
+static std::vector<SDL_GameController*> sVrMenuPads; // the list handed to the backend, while one is kept
+static std::vector<SDL_JoystickID> sVrMenuPadIds;    // the same gamepads, to notice a change
 static bool sVrMenuPadsListed = false;
 
-static void VrSetImGuiMenuGamepads() {
-    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
-        ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
-        return;
-    }
-    std::vector<SDL_GameController*> pads;
-    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
-        if (SDL_IsGameController(i) && VrPadIsPlayer1s(i)) {
-            if (SDL_GameController* gc = SDL_GameControllerOpen(i)) { // ref-counted: the same handle the deck holds
-                pads.push_back(gc);
-            }
-        }
-    }
-    // In this mode the backend neither opens nor closes pads itself: the handles stay ours (VrUnlistImGuiMenuGamepads)
-    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual, pads.empty() ? nullptr : pads.data(),
-                                  (int)pads.size());
-    for (SDL_GameController* gc : sVrMenuPads) { // a list left from before, if the menu reopened without closing
-        SDL_GameControllerClose(gc);
-    }
-    sVrMenuPads = std::move(pads);
-    sVrMenuPadsListed = true;
-}
-
-// When the menu closes: back to reading every gamepad, as one-player VR leaves it, so a fixed list doesn't stay behind
-// for the desktop menu once VR stops, or miss a pad plugged in later.
+// Back to reading every gamepad, as one-player VR does: once the headset stops, or co-op is switched off.
 static void VrUnlistImGuiMenuGamepads() {
     if (!sVrMenuPadsListed) {
         return;
@@ -577,17 +557,56 @@ static void VrUnlistImGuiMenuGamepads() {
         SDL_GameControllerClose(gc); // only our reference: the deck and the backend hold their own
     }
     sVrMenuPads.clear();
+    sVrMenuPadIds.clear();
     sVrMenuPadsListed = false;
+    SPDLOG_INFO("VR co-op: the menu reads every gamepad again");
+}
+
+static void VrListImGuiMenuGamepads() {
+    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
+        VrUnlistImGuiMenuGamepads();
+        return;
+    }
+    std::vector<int> indices;
+    std::vector<SDL_JoystickID> ids;
+    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
+        if (SDL_IsGameController(i) && VrPadIsPlayer1s(i)) {
+            indices.push_back(i);
+            ids.push_back(SDL_JoystickGetDeviceInstanceID(i));
+        }
+    }
+    if (sVrMenuPadsListed && (ids == sVrMenuPadIds)) {
+        return; // the same gamepads as last frame
+    }
+    std::vector<SDL_GameController*> pads;
+    std::string listed;
+    for (size_t k = 0; k < indices.size(); k++) {
+        if (SDL_GameController* gc = SDL_GameControllerOpen(indices[k])) { // ref-counted: the handle the deck holds
+            pads.push_back(gc);
+            listed += " " + std::to_string(ids[k]);
+        }
+    }
+    // In this mode the backend neither opens nor closes pads itself: the handles stay ours until the next list, or
+    // VrUnlistImGuiMenuGamepads, closes them
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual, pads.empty() ? nullptr : pads.data(),
+                                  (int)pads.size());
+    for (SDL_GameController* gc : sVrMenuPads) { // the list from before
+        SDL_GameControllerClose(gc);
+    }
+    sVrMenuPads = std::move(pads);
+    sVrMenuPadIds = std::move(ids);
+    sVrMenuPadsListed = true;
+    SPDLOG_INFO("VR co-op: the menu reads only Player 1's gamepads:{}", listed.empty() ? " none" : listed);
 }
 
 // @vrcoop: ImGui lets go of every gamepad key at the start of a frame unless its backend says a gamepad is there
 // (ImGuiBackendFlags_HasGamepad). ImGui's SDL backend sets that flag afresh in its own NewFrame, which runs after the
 // feeds below, and only when it reads a gamepad itself, so the feeds setting it themselves was undone. With co-op
-// on and Player 2's the only gamepad, the menu reads none once it's open (VrSetImGuiMenuGamepads), and the
-// headset's left stick click, A, B and stick were let go of before ImGui saw them: the menu opened (every gamepad was
-// still read then) but couldn't be used or closed. With no gamepad plugged in, the headset couldn't open it either.
-// So a hook at the very start of ImGui::NewFrame, after the backend's NewFrame, turns the flag back on in the game
-// frames these feeds send keys; RunCommands clears the mark at the start of each game frame.
+// on and Player 2's the only gamepad, the menu reads none (VrListImGuiMenuGamepads), and the headset's left stick
+// click, A, B and stick were let go of before ImGui saw them: the open menu couldn't be used or closed. With no
+// gamepad plugged in, the headset couldn't open it either. So a hook at the very start of ImGui::NewFrame, after the
+// backend's NewFrame, turns the flag back on in the game frames these feeds send keys; RunCommands clears the mark at
+// the start of each game frame.
 static bool sVrSentImGuiGamepadKeys = false;
 
 static void VrKeepImGuiGamepadKeys() {
@@ -975,7 +994,7 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     const bool vrActive = vr_is_requested() && vr_is_active();
     sVrSentImGuiGamepadKeys = false; // @vrcoop: the menu feeds below mark it again (VrKeepImGuiGamepadKeys)
     if (!vrActive) {
-        VrUnlistImGuiMenuGamepads(); // @vrcoop: the headset session ended (or never ran) with the menu open
+        VrUnlistImGuiMenuGamepads(); // @vrcoop: the headset session ended (or never ran): every gamepad again
     }
     if (vr_exit_requested()) {
         // @vrcoop: the player quit from the headset's own menu (Meta's Quit). The runtime stopped the
@@ -1049,6 +1068,7 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
         // one Menu tap, spread over three frames because focus has to land (post-NewFrame) before the
         // toggle is processed (pre-NewFrame): 3 = focus, 2 = key down, 1 = key up.
         static int sNavKick = 0;
+        VrListImGuiMenuGamepads(); // @vrcoop: in co-op only Player 1's gamepads reach the menu, open or closed
         // Every frame (menu open or not) so the left-stick click can TOGGLE the menu from the headset.
         VrFeedImGuiFromVrControllers(menuOpen);
         VrSdlPadStickClicks(menuOpen); // same shortcuts for regular gamepads (edge-driven)
@@ -1082,8 +1102,11 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
             if (!sVrMenuNavArmed) {
                 // On menu open, force ImGui's SDL2 backend to (re)scan + open ALL controllers and MERGE
                 // their input, so the real pad in hand always drives nav even when a phantom/virtual
-                // device sits at index 0. @vrcoop: in co-op, all of Player 1's controllers only.
-                VrSetImGuiMenuGamepads();
+                // device sits at index 0. @vrcoop: not in co-op, where it keeps reading its list of all of
+                // Player 1's controllers (VrListImGuiMenuGamepads).
+                if (!sVrMenuPadsListed) {
+                    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+                }
                 sVrMenuNavArmed = true;
                 sNavKick = 3;
             }
@@ -1099,7 +1122,6 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
             SDL_ShowCursor(SDL_ENABLE); // menu closed - give the desktop its arrow back
             ImGui::GetIO().KeyRepeatDelay = 0.275f; // ImGui defaults, for the desktop menu
             ImGui::GetIO().KeyRepeatRate = 0.05f;
-            VrUnlistImGuiMenuGamepads(); // @vrcoop
             sVrMenuNavArmed = false;
             sNavKick = 0;
         }
@@ -1468,8 +1490,8 @@ extern "C" void Coop_AssignGamepads(bool coop) {
 
 #if defined(ENABLE_VR) && defined(_WIN32)
     // @vrcoop: in VR the F1 menu shows only in the headset, so it's Player 1's and takes only Player 1's gamepads:
-    // Player 2, who can't see it, keeps flying while it's open. (Player 2's gamepads can't move around in it either:
-    // VrSetImGuiMenuGamepads.)
+    // Player 2, who can't see it, keeps flying while it's open. (Player 2's gamepads can't open it or move around in it
+    // either: VrListImGuiMenuGamepads.)
     deck->SetMenuFreePorts(vr_is_active() ? (1u << 1) : 0u);
 #endif
 

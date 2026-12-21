@@ -71,7 +71,8 @@ With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens
   shortcuts (the stick clicks, the menus). If Player 2's controller port has no layout yet, co-op gives
   it the default gamepad layout (saved, and changeable in the controller settings like port 1's).
 - The F1 menu shows only in the headset; the monitor keeps Player 2's view while it's open. It takes
-  only Player 1's controllers: Player 2 keeps flying, and Player 2's gamepad can't move around in it.
+  only Player 1's controllers: Player 2 keeps flying, and Player 2's gamepad can neither open it (its
+  View button included) nor move around in it.
   Player 1's ship flies straight on until the menu is closed, as in one-player VR. Reset and Quit ask
   first and end the game for both players, as quitting from the headset's own menu does.
 - Player 2's view has the radio, the boss health bar, the all-range countdown, the circular wipe and
