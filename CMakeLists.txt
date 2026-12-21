@@ -276,39 +276,46 @@ include_directories(
   ${dr_libs_SOURCE_DIR}
 )
 
-# Starship: Co-op Unleashed: our libultraship changes (split-screen rendering, the separate Player 2 window) are kept as
-# a patch so the submodule can stay on the upstream commit. Apply it once; skip it if it's already applied.
-# VR: RaYRoD's libultraship changes (the OpenXR per-eye rendering hooks) are a second patch, applied first; the co-op
-# patch is made on top of it, so when the co-op patch is in, both are.
-set(VR_LUS_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr.patch)
-set(COOP_LUS_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch)
-execute_process(COMMAND git apply --reverse --check ${COOP_LUS_PATCH}
-                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
-                RESULT_VARIABLE COOP_LUS_ALREADY_APPLIED OUTPUT_QUIET ERROR_QUIET)
-if(NOT COOP_LUS_ALREADY_APPLIED EQUAL 0)
-    execute_process(COMMAND git apply --reverse --check ${VR_LUS_PATCH}
+# Our libultraship changes are kept as patches so the submodule can stay on the upstream commit. Each is made on top of
+# the ones before it, and they are applied in this order:
+#   libultraship-vr.patch              VR: RaYRoD's OpenXR per-eye rendering hooks
+#   libultraship-coop-unleashed.patch  Starship: Co-op Unleashed: split-screen rendering, the separate Player 2 window
+#   libultraship-vr-coop.patch         VR co-op: Player 2's flat view, run outside the headset's eye passes, and
+#                                      gamepads that keep playing while a menu is open
+# The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
+set(LUS_PATCHES
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-coop.patch)
+list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
+set(LUS_PATCHES_IN 0)
+set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})
+while(LUS_PATCH_INDEX GREATER 0)
+    math(EXPR LUS_PATCH_INDEX "${LUS_PATCH_INDEX} - 1")
+    list(GET LUS_PATCHES ${LUS_PATCH_INDEX} LUS_PATCH)
+    execute_process(COMMAND git apply --reverse --check ${LUS_PATCH}
                     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
-                    RESULT_VARIABLE VR_LUS_ALREADY_APPLIED OUTPUT_QUIET ERROR_QUIET)
-    if(NOT VR_LUS_ALREADY_APPLIED EQUAL 0)
-        execute_process(COMMAND git apply --whitespace=nowarn ${VR_LUS_PATCH}
-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
-                        RESULT_VARIABLE VR_LUS_PATCH_RESULT)
-        if(NOT VR_LUS_PATCH_RESULT EQUAL 0)
-            message(FATAL_ERROR "Couldn't apply ${VR_LUS_PATCH} to libultraship. Run "
-                                "'git submodule update --init --force' for a clean libultraship and configure again.")
-        endif()
-        message(STATUS "Applied the VR libultraship patch")
+                    RESULT_VARIABLE LUS_PATCH_ALREADY_APPLIED OUTPUT_QUIET ERROR_QUIET)
+    if(LUS_PATCH_ALREADY_APPLIED EQUAL 0)
+        math(EXPR LUS_PATCHES_IN "${LUS_PATCH_INDEX} + 1")
+        break()
     endif()
-    execute_process(COMMAND git apply --whitespace=nowarn ${COOP_LUS_PATCH}
+endwhile()
+set(LUS_PATCH_INDEX ${LUS_PATCHES_IN})
+while(LUS_PATCH_INDEX LESS LUS_PATCH_COUNT)
+    list(GET LUS_PATCHES ${LUS_PATCH_INDEX} LUS_PATCH)
+    execute_process(COMMAND git apply --whitespace=nowarn ${LUS_PATCH}
                     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/libultraship
-                    RESULT_VARIABLE COOP_LUS_PATCH_RESULT)
-    if(NOT COOP_LUS_PATCH_RESULT EQUAL 0)
-        message(FATAL_ERROR "Couldn't apply ${COOP_LUS_PATCH} to libultraship. Run "
+                    RESULT_VARIABLE LUS_PATCH_RESULT)
+    if(NOT LUS_PATCH_RESULT EQUAL 0)
+        message(FATAL_ERROR "Couldn't apply ${LUS_PATCH} to libultraship. Run "
                             "'git submodule update --init --force' for a clean libultraship and configure again.")
     endif()
-    message(STATUS "Applied the Co-op Unleashed libultraship patch")
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VR_LUS_PATCH} ${COOP_LUS_PATCH})
+    get_filename_component(LUS_PATCH_NAME ${LUS_PATCH} NAME)
+    message(STATUS "Applied ${LUS_PATCH_NAME} to libultraship")
+    math(EXPR LUS_PATCH_INDEX "${LUS_PATCH_INDEX} + 1")
+endwhile()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LUS_PATCHES})
 
 add_subdirectory(libultraship ${CMAKE_CURRENT_SOURCE_DIR}/libultraship)
 add_dependencies(${PROJECT_NAME} libultraship)

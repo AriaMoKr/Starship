@@ -22,6 +22,13 @@ static bool sRequested = false;
 extern "C" void vr_request_enable(void) { sRequested = true; }
 extern "C" bool vr_is_requested(void) { return sRequested; }
 
+// --- VR co-op: hold the game's VR touches off while Player 2's flat view is built ---------------
+// Player 2 plays on the desktop window, so while the game builds that view it must see no VR at all:
+// vr_is_active() and the camera helpers below answer as in flat play. Set only around that one
+// stretch of the game's frame (src/engine/fox_game.c), never while rendering.
+static bool sGameSuppressed = false;
+extern "C" void vr_set_game_suppressed(bool suppressed) { sGameSuppressed = suppressed; }
+
 #if defined(_WIN32) || defined(__ANDROID__)
 
 #if defined(_WIN32)
@@ -232,7 +239,7 @@ extern "C" const float* vr_full2d_viewproj(int eye) {
     return (eye >= 0 && eye < 2) ? &sFull2DVP[eye][0][0] : NULL;
 }
 
-extern "C" bool vr_is_active(void) { return sRunning; }
+extern "C" bool vr_is_active(void) { return sRunning && !sGameSuppressed; }
 
 // Mixed Reality (passthrough). _supported = the runtime created a passthrough layer at boot; _active =
 // it is toggled on this frame (transparent background + room composited behind the game).
@@ -273,6 +280,9 @@ extern "C" bool vr_sky_remap_active(void) { return false; }
 static float sSkyCamRot[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
 static bool  sSkyCamValid = false;
 extern "C" void vr_set_sky_camera(const float eye[3], const float at[3], const float up[3]) {
+    if (sGameSuppressed) {
+        return; // VR co-op: Player 2's camera, not the headset's
+    }
     // Build the world->camera rotation the same way guLookAt does (row-vector: world dir * R = camera dir).
     float fx = at[0] - eye[0], fy = at[1] - eye[1], fz = at[2] - eye[2];
     float fl = sqrtf(fx * fx + fy * fy + fz * fz);
@@ -1324,13 +1334,13 @@ extern "C" void  vr_set_view_mode(int m)    { sViewMode = (m < 0) ? 0 : (m > 4 ?
 // (horizontal), not up/down. Converts the meters slider via the Third Person world scale. 0 unless VR
 // is live AND in Third Person, so flat play and the other modes are untouched.
 extern "C" float vr_third_person_push_units(void) {
-    if (!sRunning || sViewMode != 0) return 0.0f;
+    if (!sRunning || sGameSuppressed || sViewMode != 0) return 0.0f;
     return sThirdPersonDist * (sWorldScale < 1.0f ? 1.0f : sWorldScale);
 }
 // How far (GAME units) the First Person eye currently sits ahead of the chase camera along the
 // camera->ship ray. 0 outside First Person.
 extern "C" float vr_fp_forward_game_units(void) {
-    if (!sRunning || vr_get_view_mode() != VR_VIEW_FIRST_PERSON) return 0.0f;
+    if (!sRunning || sGameSuppressed || vr_get_view_mode() != VR_VIEW_FIRST_PERSON) return 0.0f;
     return sFPForwardCur * (sFirstPersonScale < 1.0f ? 1.0f : sFirstPersonScale);
 }
 // --- VR fog (the Fast3D interpreter consults these on every fog command) ------------------------
@@ -1798,6 +1808,32 @@ extern "C" void vr_mirror_game_desktop(unsigned int glTex, int srcW, int srcH, i
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
 
+// VR co-op: show Player 2's frame (a game off-screen frame: invert-Y like the eyes, so flipped the same
+// way as above) in the desktop window, as large as fits without changing its shape, black around it.
+// Called once per frame in place of vr_mirror_game_desktop / vr_menu_mirror_desktop.
+extern "C" void vr_mirror_frame_desktop_fit(unsigned int glTex, int srcW, int srcH, int dstW, int dstH) {
+    if (glTex == 0 || srcW <= 0 || srcH <= 0) return;
+    if (dstW <= 0) dstW = 1;
+    if (dstH <= 0) dstH = 1;
+    int w = dstW;
+    int h = (int)((long long)dstW * srcH / srcW);
+    if (h > dstH) {
+        h = dstH;
+        w = (int)((long long)dstH * srcW / srcH);
+    }
+    const int x = (dstW - w) / 2;
+    const int y = (dstH - h) / 2;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, sBlitReadFbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, (GLuint)glTex, 0);
+    glBlitFramebuffer(0, 0, srcW, srcH, x, y + h, x + w, y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+}
+
 // ImGui has rendered into the menu FBO. Present the stable texture on the head-locked panel (per step). The
 // desktop mirror is done separately, once after the loop (vr_menu_mirror_desktop).
 extern "C" void vr_menu_render_present(int w, int h) {
@@ -1989,6 +2025,7 @@ extern "C" void vr_menu_render_present(int w, int h) { (void)w; (void)h; }
 extern "C" void vr_menu_mirror_desktop(int w, int h) { (void)w; (void)h; }
 extern "C" void vr_menu_apply_opacity(void) {}
 extern "C" void vr_mirror_game_desktop(unsigned int t, int sw, int sh, int dw, int dh) { (void)t; (void)sw; (void)sh; (void)dw; (void)dh; }
+extern "C" void vr_mirror_frame_desktop_fit(unsigned int t, int sw, int sh, int dw, int dh) { (void)t; (void)sw; (void)sh; (void)dw; (void)dh; }
 extern "C" const float* vr_eye_viewproj(int e) { (void)e; return 0; }
 extern "C" const float* vr_sky_viewproj(int e) { (void)e; return 0; }
 extern "C" void vr_set_sky_fov(float a, float b) { (void)a; (void)b; }

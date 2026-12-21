@@ -69,6 +69,9 @@ Press **F1** in the game and open the **Co-op** menu.
 | **Over and under (16:9 each)** | Two proper 16:9 pictures, one above the other. |
 | **Separate window for Player 2** | Two monitors: drag Player 2's 16:9 window to the second screen. Double-click it, or press F11 in it, for full screen. |
 
+In VR, Player 1 flies in the headset and Player 2's 16:9 view fills the monitor, whatever layout is picked. See
+[VR_README.md](VR_README.md#vr-co-op).
+
 <p align="center">
   <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
 </p>

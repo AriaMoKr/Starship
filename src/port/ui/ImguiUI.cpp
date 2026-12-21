@@ -1047,6 +1047,11 @@ void DrawCoopMenu() {
                            "DirectX only.",
                 .defaultIndex = 0,
             });
+        if (vr_is_active()) {
+            // @vrcoop
+            ImGui::TextWrapped("In VR, Player 1 flies in the headset and Player 2's view (16:9) fills the desktop "
+                               "window, whatever the layout says. The layout is for playing without VR.");
+        }
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
                 .tooltip = "Asks GitHub whether a newer version is out and offers to install it.",

@@ -515,6 +515,69 @@ extern "C" s32 VrGame_IsCinematic(void); // src/engine/fox_play.c; 1 during scri
 extern "C" s32 VrMenu_IsOpen(void);      // src/engine/vr_menu.c; 1 while the native VR options overlay is up
 extern "C" Gfx* build_sky_dome_vr(void); // src/engine/vr_skydome.c; rebuilds the 3D sky dome DL for this frame
 extern "C" Gfx* gVrSkyDomeGfx;           // the built dome DL (null until built); passed to RunVrEye
+// @vrcoop: VR co-op. Player 1 flies in the headset; Player 2's flat 16:9 view is a list of its own that the game
+// builds each frame (src/engine/fox_game.c, Coop_DrawVrSplit) and that is run once per game frame after the eye
+// passes, into Player 2's off-screen frame. The desktop window then shows that frame instead of the headset mirror.
+extern "C" Gfx* gCoopVrP2Commands; // Player 2's list for this frame, or NULL
+extern "C" int gCoopVrP2Fb;        // the off-screen frame it draws into
+
+// @vrcoop: the headset's gamepad shortcuts (view mode, the menus, the menu pointer) are Player 1's. With split-screen
+// co-op on, a gamepad Coop_AssignGamepads gave to Player 2 (port 1 ignores it) doesn't reach them. With co-op off,
+// every gamepad counts, as before.
+static bool VrPadIsPlayer1s(int joystickIndex) {
+    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
+        return true;
+    }
+    auto deck = Ship::Context::GetInstance()->GetControlDeck();
+    auto manager = (deck != nullptr) ? deck->GetConnectedPhysicalDeviceManager() : nullptr;
+    if (manager == nullptr) {
+        return true;
+    }
+    return !manager->PortIsIgnoringInstanceId(0, SDL_JoystickGetDeviceInstanceID(joystickIndex));
+}
+
+// @vrcoop: which gamepads ImGui's own SDL backend reads for menu navigation once the menu opens. One-player VR reads
+// every gamepad. With split-screen co-op on, the menu is Player 1's (it shows only in the headset), so only Player 1's
+// gamepads drive it: otherwise Player 2 pressing A twice opens the first menu and picks its first item, Reset.
+static std::vector<SDL_GameController*> sVrMenuPads; // the list handed to the backend, while the co-op menu is open
+static bool sVrMenuPadsListed = false;
+
+static void VrSetImGuiMenuGamepads() {
+    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
+        ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+        return;
+    }
+    std::vector<SDL_GameController*> pads;
+    for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
+        if (SDL_IsGameController(i) && VrPadIsPlayer1s(i)) {
+            if (SDL_GameController* gc = SDL_GameControllerOpen(i)) { // ref-counted: the same handle the deck holds
+                pads.push_back(gc);
+            }
+        }
+    }
+    // In this mode the backend neither opens nor closes pads itself: the handles stay ours (VrUnlistImGuiMenuGamepads)
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual, pads.empty() ? nullptr : pads.data(),
+                                  (int)pads.size());
+    for (SDL_GameController* gc : sVrMenuPads) { // a list left from before, if the menu reopened without closing
+        SDL_GameControllerClose(gc);
+    }
+    sVrMenuPads = std::move(pads);
+    sVrMenuPadsListed = true;
+}
+
+// When the menu closes: back to reading every gamepad, as one-player VR leaves it, so a fixed list doesn't stay behind
+// for the desktop menu once VR stops, or miss a pad plugged in later.
+static void VrUnlistImGuiMenuGamepads() {
+    if (!sVrMenuPadsListed) {
+        return;
+    }
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll); // drops the list, then opens every pad itself
+    for (SDL_GameController* gc : sVrMenuPads) {
+        SDL_GameControllerClose(gc); // only our reference: the deck and the backend hold their own
+    }
+    sVrMenuPads.clear();
+    sVrMenuPadsListed = false;
+}
 
 // Feed ImGui's menu gamepad navigation directly from the SDL controllers, INDEPENDENT of OS window
 // focus. In VR the headset compositor holds focus, so the desktop SDL window is "background" and ImGui's
@@ -528,7 +591,7 @@ static void VrFeedImGuiGamepadNav() {
     SDL_GameController* pads[8];
     int padCount = 0;
     for (int i = 0, n = SDL_NumJoysticks(); i < n && padCount < 8; i++) {
-        if (SDL_IsGameController(i)) {
+        if (SDL_IsGameController(i) && VrPadIsPlayer1s(i)) {
             SDL_GameController* gc = SDL_GameControllerOpen(i); // ref-counted; same handles ControlDeck holds
             if (gc) {
                 pads[padCount++] = gc;
@@ -605,7 +668,7 @@ static void VrSdlPadStickClicks(bool menuOpen) {
     SDL_GameControllerUpdate();
     bool l = false, r = false;
     for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
-        if (SDL_IsGameController(i)) {
+        if (SDL_IsGameController(i) && VrPadIsPlayer1s(i)) {
             if (SDL_GameController* gc = SDL_GameControllerOpen(i)) {
                 l |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSTICK) != 0;
                 r |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSTICK) != 0;
@@ -751,7 +814,7 @@ static bool VrControllerImGuiMousePos(float* outX, float* outY) {
     bool padClick = false;
     SDL_GameControllerUpdate(); // focus-independent, like the nav feed
     for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
-        if (!SDL_IsGameController(i)) {
+        if (!SDL_IsGameController(i) || !VrPadIsPlayer1s(i)) {
             continue;
         }
         SDL_GameController* gc = SDL_GameControllerOpen(i);
@@ -831,6 +894,31 @@ static bool VrControllerImGuiMousePos(float* outX, float* outY) {
 }
 #endif
 
+#if defined(ENABLE_VR) && defined(_WIN32)
+// @vrcoop: run Player 2's list (if the game built one this frame) once, after the eye passes, with the last
+// frame-smoothing step's matrices (the one closest to this game frame), and show Player 2's frame in the desktop
+// window. Returns false when there is no Player 2 view, so the caller mirrors the headset as before.
+static bool CoopVrRunPlayer2(Fast::Interpreter* interpreter,
+                             const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements, int winW, int winH) {
+    static const std::unordered_map<Mtx*, MtxF> kEmptyMtx;
+    Gfx* const commands = gCoopVrP2Commands;
+    gCoopVrP2Commands = nullptr;
+    if (commands == nullptr) {
+        return false;
+    }
+    auto fb = interpreter->mFrameBuffers.find(gCoopVrP2Fb);
+    if (fb == interpreter->mFrameBuffers.end()) {
+        return false;
+    }
+    interpreter->mInterpolationIndex = mtx_replacements.empty() ? 0 : (int)mtx_replacements.size() - 1;
+    interpreter->RunVrOffscreen(commands, mtx_replacements.empty() ? kEmptyMtx : mtx_replacements.back());
+    interpreter->mInterpolationIndex = mtx_replacements.empty() ? 1 : (int)mtx_replacements.size();
+    vr_mirror_frame_desktop_fit((unsigned int)(uintptr_t)interpreter->mRapi->GetFramebufferTextureId(gCoopVrP2Fb),
+                                (int)fb->second.applied_width, (int)fb->second.applied_height, winW, winH);
+    return true;
+}
+#endif
+
 void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -847,6 +935,9 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
 
 #if defined(ENABLE_VR) && defined(_WIN32)
     const bool vrActive = vr_is_requested() && vr_is_active();
+    if (!vrActive) {
+        VrUnlistImGuiMenuGamepads(); // @vrcoop: the headset session ended (or never ran) with the menu open
+    }
     if (vr_is_requested() && !vrActive) {
         // Booting: advance the OpenXR session and close any frame it begins (safe no-op otherwise) so
         // the active loop starts clean next frame; then fall through to the flat render so the desktop
@@ -923,8 +1014,8 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
             if (!sVrMenuNavArmed) {
                 // On menu open, force ImGui's SDL2 backend to (re)scan + open ALL controllers and MERGE
                 // their input, so the real pad in hand always drives nav even when a phantom/virtual
-                // device sits at index 0.
-                ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+                // device sits at index 0. @vrcoop: in co-op, all of Player 1's controllers only.
+                VrSetImGuiMenuGamepads();
                 sVrMenuNavArmed = true;
                 sNavKick = 3;
             }
@@ -938,6 +1029,7 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
             SDL_ShowCursor(SDL_ENABLE); // menu closed - give the desktop its arrow back
             ImGui::GetIO().KeyRepeatDelay = 0.275f; // ImGui defaults, for the desktop menu
             ImGui::GetIO().KeyRepeatRate = 0.05f;
+            VrUnlistImGuiMenuGamepads(); // @vrcoop
             sVrMenuNavArmed = false;
             sNavKick = 0;
         }
@@ -1008,7 +1100,10 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
                 vr_submit();
                 interpreter->mInterpolationIndex++;
             }
-            vr_menu_mirror_desktop((int)winW, (int)winH); // mirror to the flatscreen ONCE (no per-step flicker)
+            // @vrcoop: the menu is only in the headset; Player 2 keeps their view on the desktop
+            if (!CoopVrRunPlayer2(interpreter, mtx_replacements, (int)winW, (int)winH)) {
+                vr_menu_mirror_desktop((int)winW, (int)winH); // mirror to the flatscreen ONCE (no per-step flicker)
+            }
         } else {
             // Render ONE OpenXR frame per frame-interpolation step. Each step re-locates the head pose
             // (vr_begin_frame -> xrWaitFrame), paced by the headset, so the HMD runs at its native
@@ -1045,7 +1140,10 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
                 interpreter->GetDimensions(&mW, &mH, &mX, &mY);
                 const int sw = stereo ? vr_eye_width(0) : vr_overlay_width();
                 const int sh = stereo ? vr_eye_height(0) : vr_overlay_height();
-                vr_mirror_game_desktop(interpreter->GetVrFbTextureId(), sw, sh, (int)mW, (int)mH);
+                // @vrcoop: in VR co-op the desktop shows Player 2's view instead
+                if (!CoopVrRunPlayer2(interpreter, mtx_replacements, (int)mW, (int)mH)) {
+                    vr_mirror_game_desktop(interpreter->GetVrFbTextureId(), sw, sh, (int)mW, (int)mH);
+                }
             }
         }
         interpreter->EndFrame(); // present/swap the desktop window
@@ -1284,6 +1382,7 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         }
         sBeforeCoop.clear();
         sLastLog.clear();
+        deck->SetMenuFreePorts(0); // @vrcoop: an open menu takes every gamepad again
         SPDLOG_INFO("Co-op gamepads: off, back to the setup from before co-op");
         return;
     }
@@ -1296,6 +1395,13 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         p2Controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
         SPDLOG_INFO("Co-op gamepads: port 2 had no controls set up, so it got the default gamepad layout");
     }
+
+#if defined(ENABLE_VR) && defined(_WIN32)
+    // @vrcoop: in VR the F1 menu shows only in the headset, so it's Player 1's and takes only Player 1's gamepads:
+    // Player 2, who can't see it, keeps flying while it's open. (Player 2's gamepads can't move around in it either:
+    // VrSetImGuiMenuGamepads.)
+    deck->SetMenuFreePorts(vr_is_active() ? (1u << 1) : 0u);
+#endif
 
     struct Pad {
         int32_t id;
@@ -1316,6 +1422,14 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     std::sort(numbers.begin(), numbers.end());
     std::sort(pads.begin(), pads.end(), [](const Pad& a, const Pad& b) { return a.id < b.id; });
 
+#if defined(ENABLE_VR) && defined(_WIN32)
+    // @vrcoop: in VR, Player 1 can fly on the motion controllers, so a single gamepad is Player 2's. With two or more,
+    // the first is still Player 1's and the second Player 2's.
+    const bool p1OnMotionControllers = vr_is_active() && (CVarGetInteger("gVRMotionControls", 1) != 0);
+#else
+    const bool p1OnMotionControllers = false;
+#endif
+
     // Which pads belong to Player 2
     std::vector<int32_t> p2;
     if (numbers.size() >= 2) {
@@ -1324,6 +1438,12 @@ extern "C" void Coop_AssignGamepads(bool coop) {
                 p2.push_back(pad.id);
             }
         }
+    } else if (p1OnMotionControllers && ((numbers.size() == 1) || (pads.size() == 1))) {
+        // One gamepad (maybe listed twice under Steam Input): Player 2's
+        for (auto& pad : pads) {
+            p2.push_back(pad.id);
+        }
+        log += " (VR: Player 1 on the motion controllers)";
     } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
         // No usable controller numbers: split the two pads by connection order
         p2.push_back(pads[1].id);
@@ -1402,7 +1522,7 @@ extern "C" void GameEngine_SdlPadMenuButtons(int32_t* rtHeld, int32_t* eastHeld)
 #if defined(ENABLE_VR) && defined(_WIN32)
     SDL_GameControllerUpdate();
     for (int i = 0, n = SDL_NumJoysticks(); i < n; i++) {
-        if (!SDL_IsGameController(i)) {
+        if (!SDL_IsGameController(i) || !VrPadIsPlayer1s(i)) {
             continue;
         }
         SDL_GameController* gc = SDL_GameControllerOpen(i);

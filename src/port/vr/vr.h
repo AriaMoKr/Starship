@@ -35,6 +35,10 @@ bool vr_headset_present(void);
 // is gated on this; false == stock flat game.
 bool vr_is_active(void);
 
+// VR co-op: while true, the game sees no VR (vr_is_active() is false, the camera helpers answer as in
+// flat play). Set by the game only around building Player 2's flat view.
+void vr_set_game_suppressed(bool suppressed);
+
 // Mixed Reality (XR_FB_passthrough). _supported: the runtime created a passthrough layer at boot.
 // _active: MR is toggled on this frame -> the eye background is transparent and the real room is
 // composited behind the game. Renderer/engine branch on _active (clear color, background suppression).
@@ -99,6 +103,9 @@ void vr_menu_mirror_desktop(int w, int h);
 // MENU IS CLOSED, so the flat window shows the game instead of flickering stale back-buffers. Call ONCE per
 // frame after the eye loop, before the engine SwapBuffers. srcW/srcH = managed fb size; dstW/dstH = window.
 void vr_mirror_game_desktop(unsigned int glTex, int srcW, int srcH, int dstW, int dstH);
+// VR co-op: show Player 2's off-screen frame in the desktop window, as large as fits without changing its
+// shape, with black around it. Call ONCE per frame, in place of the two mirrors above.
+void vr_mirror_frame_desktop_fit(unsigned int glTex, int srcW, int srcH, int dstW, int dstH);
 // Apply gVRImGuiOpacity to the VR menu panel (alpha into the menu texture). Call after the menu's ImGui
 // has rendered into the FBO and before the panel is presented. No-op at full opacity.
 void vr_menu_apply_opacity(void);

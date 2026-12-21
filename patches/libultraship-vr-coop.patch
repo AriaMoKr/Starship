@@ -1,0 +1,177 @@
+VR co-op's changes to libultraship, on top of libultraship-vr.patch and libultraship-coop-unleashed.patch (CMake
+applies the three in that order):
+- Interpreter::RunVrOffscreen runs Player 2's own command list once per frame, outside the headset's eye passes and
+  without any VR substitution, so Player 2's flat view can be shown in the desktop window while Player 1 flies in the
+  headset.
+- ControlDeck::SetMenuFreePorts frees gamepad ports from an open menu (the SDL mappings now ask
+  GamepadGameInputBlocked for their own port), so Player 2 keeps flying while Player 1's menu is open in the headset.
+
+diff --git a/src/controller/controldeck/ControlDeck.cpp b/src/controller/controldeck/ControlDeck.cpp
+index 6d44df4..172ba73 100644
+--- a/src/controller/controldeck/ControlDeck.cpp
++++ b/src/controller/controldeck/ControlDeck.cpp
+@@ -75,6 +75,17 @@ bool ControlDeck::GamepadGameInputBlocked() {
+                                         CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0);
+ }
+ 
++bool ControlDeck::GamepadGameInputBlocked(uint8_t portIndex) {
++    if ((portIndex < 32) && (((mMenuFreePorts >> portIndex) & 1) != 0)) {
++        return AllGameInputBlocked(); // the game's own blocks still count; the menu doesn't
++    }
++    return GamepadGameInputBlocked();
++}
++
++void ControlDeck::SetMenuFreePorts(uint32_t portMask) {
++    mMenuFreePorts = portMask;
++}
++
+ bool ControlDeck::KeyboardGameInputBlocked() {
+     // block keyboard input when typing in imgui
+     ImGuiWindow* activeIDWindow = ImGui::GetCurrentContext()->ActiveIdWindow;
+diff --git a/src/controller/controldeck/ControlDeck.h b/src/controller/controldeck/ControlDeck.h
+index ea14d76..de3e607 100644
+--- a/src/controller/controldeck/ControlDeck.h
++++ b/src/controller/controldeck/ControlDeck.h
+@@ -23,6 +23,12 @@ class ControlDeck {
+     void BlockGameInput(int32_t blockId);
+     void UnblockGameInput(int32_t blockId);
+     bool GamepadGameInputBlocked();
++    // The same for one port's gamepads: a port the game freed with SetMenuFreePorts isn't taken by an open menu.
++    bool GamepadGameInputBlocked(uint8_t portIndex);
++    // Ports (bit 0 = the first) whose gamepads keep playing while a menu is open with controller navigation on. None
++    // by default: the menu takes every gamepad. For a player who can't see the menu, such as Starship's VR co-op
++    // Player 2, whose menu shows only in Player 1's headset.
++    void SetMenuFreePorts(uint32_t portMask);
+     bool KeyboardGameInputBlocked();
+     bool MouseGameInputBlocked();
+     bool ProcessKeyboardEvent(KbEventType eventType, KbScancode scancode);
+@@ -39,6 +45,7 @@ class ControlDeck {
+   private:
+     uint8_t* mControllerBits = nullptr;
+     std::unordered_map<int32_t, bool> mGameInputBlockers;
++    uint32_t mMenuFreePorts = 0;
+     std::shared_ptr<ConnectedPhysicalDeviceManager> mConnectedPhysicalDeviceManager;
+     std::shared_ptr<GlobalSDLDeviceSettings> mGlobalSDLDeviceSettings;
+     std::shared_ptr<ControllerDefaultMappings> mControllerDefaultMappings;
+diff --git a/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToAxisDirectionMapping.cpp b/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToAxisDirectionMapping.cpp
+index bde09eb..dd5dfe1 100644
+--- a/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToAxisDirectionMapping.cpp
++++ b/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToAxisDirectionMapping.cpp
+@@ -19,7 +19,7 @@ SDLAxisDirectionToAxisDirectionMapping::SDLAxisDirectionToAxisDirectionMapping(u
+ }
+ 
+ float SDLAxisDirectionToAxisDirectionMapping::GetNormalizedAxisDirectionValue() {
+-    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
++    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked(mPortIndex)) {
+         return 0.0f;
+     }
+ 
+diff --git a/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp b/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
+index 5a33a3f..2066819 100644
+--- a/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
++++ b/src/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
+@@ -15,7 +15,7 @@ SDLAxisDirectionToButtonMapping::SDLAxisDirectionToButtonMapping(uint8_t portInd
+ }
+ 
+ void SDLAxisDirectionToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons) {
+-    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
++    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked(mPortIndex)) {
+         return;
+     }
+ 
+diff --git a/src/controller/controldevice/controller/mapping/sdl/SDLButtonToAxisDirectionMapping.cpp b/src/controller/controldevice/controller/mapping/sdl/SDLButtonToAxisDirectionMapping.cpp
+index a5afb30..9e85276 100644
+--- a/src/controller/controldevice/controller/mapping/sdl/SDLButtonToAxisDirectionMapping.cpp
++++ b/src/controller/controldevice/controller/mapping/sdl/SDLButtonToAxisDirectionMapping.cpp
+@@ -17,7 +17,7 @@ SDLButtonToAxisDirectionMapping::SDLButtonToAxisDirectionMapping(uint8_t portInd
+ }
+ 
+ float SDLButtonToAxisDirectionMapping::GetNormalizedAxisDirectionValue() {
+-    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
++    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked(mPortIndex)) {
+         return 0.0f;
+     }
+ 
+diff --git a/src/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp b/src/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
+index 5e99b07..4bfc042 100644
+--- a/src/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
++++ b/src/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
+@@ -14,7 +14,7 @@ SDLButtonToButtonMapping::SDLButtonToButtonMapping(uint8_t portIndex, CONTROLLER
+ }
+ 
+ void SDLButtonToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons) {
+-    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
++    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked(mPortIndex)) {
+         return;
+     }
+ 
+diff --git a/src/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp b/src/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
+index 338a463..17f14dc 100644
+--- a/src/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
++++ b/src/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
+@@ -41,7 +41,7 @@ void SDLGyroMapping::Recalibrate() {
+ }
+ 
+ void SDLGyroMapping::UpdatePad(float& x, float& y) {
+-    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
++    if (Context::GetInstance()->GetControlDeck()->GamepadGameInputBlocked(mPortIndex)) {
+         x = 0;
+         y = 0;
+         return;
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index 547a771..d9fad37 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -4658,6 +4658,37 @@ void Interpreter::RunVrPanel(Gfx* commands, const std::unordered_map<Mtx*, MtxF>
+     RenderVrTarget(commands, mtxReplacements, width, height);
+ }
+ 
++// VR co-op: Player 2's view is a list of its own, run once per game frame after the eye passes. It is drawn exactly
++// as a flat frame would be (the game's own projection, stock fog, no HUD plane or sky remap: every VR hook is keyed
++// on mVrEyeActive), into the off-screen frame the list selects with gsSPSetFB and leaves with gsSPResetFB.
++void Interpreter::RunVrOffscreen(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
++    mVrEyeActive = false;
++    mVrSeenPerspective = false;
++    mVrSeenHudOrtho = false;
++    mVrSky2D = false;
++    SpReset();
++    mCurMtxReplacements = &mtxReplacements;
++
++    mRapi->StartFrame();
++    mRdp->viewport_or_scissor_changed = true;
++    mRenderingState.viewport = {};
++    mRenderingState.scissor = {};
++
++    g_exec_stack.start((F3DGfx*)commands);
++    while (!g_exec_stack.cmd_stack.empty()) {
++        gfx_step();
++    }
++    Flush();
++    if (mFbActive) {
++        // The list didn't switch back: finish its frame here
++        FinishFrameBuffer();
++        mFbActive = false;
++        mActiveFrameBuffer = mFrameBuffers.end();
++    }
++    mGfxFrameBuffer = 0;
++    currentDir = std::stack<std::string>();
++}
++
+ void gfx_set_target_ucode(UcodeHandlers ucode) {
+     ucode_handler_index = ucode;
+ }
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index d0fc120..96693c2 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -387,6 +387,10 @@ class Interpreter {
+                   const float* skyViewProj16, const float* hudViewProj16, const float* full2DViewProj16,
+                   Gfx* skyDome, int eyeWidth, int eyeHeight);
+     void RunVrPanel(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements, int width, int height);
++    // VR co-op: runs a second command list once per frame, outside the eye passes and without any VR substitution.
++    // The list draws into an off-screen frame it selects itself (gsSPSetFB ... gsSPResetFB): Player 2's flat view,
++    // which the engine then shows in the desktop window.
++    void RunVrOffscreen(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
+     unsigned int GetVrFbTextureId() const; // GL texture id of mVrFb's color attachment (0 if none)
+     int32_t GetVrFbId() const {            // managed framebuffer id of the VR render target (-1 if none);
+         return mVrFb;                      // lets gDPCopyFB-style effects capture the VR frame

@@ -402,6 +402,7 @@ void HUD_EdgeArrows_Update(void);
 s32 HUD_8008CB8C(void);
 void HUD_VS_ShieldGaugeTex_Draw(f32, f32, f32, f32, f32);
 void HUD_DrawBossHealth(void);
+void HUD_DrawBossHealthAgain(void); // @vrcoop
 void HUD_DrawCountdown(s32* , f32);
 void HUD_Shield_GoldRings_Score(f32, f32);
 void HUD_BombCounter_Draw(f32, f32);

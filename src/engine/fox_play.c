@@ -5239,7 +5239,8 @@ void Player_ArwingBoost(Player* player) {
                 // The stock game kicks to the external camera for the loop because its flat cockpit cam
                 // can't follow one. VR Cockpit mode stays seated: the VR loop cam pitches the view with
                 // the ship (the cockpit camera itself only tracks rot.x, not aerobaticPitch).
-                if (!(vr_is_active() && (vr_get_view_mode() == VR_VIEW_COCKPIT))) {
+                // @vrcoop: the headset is Player 1's; Player 2 (on the desktop window) loops as usual.
+                if (!(vr_is_active() && (vr_get_view_mode() == VR_VIEW_COCKPIT) && (player->num == 0))) {
                     player->alternateView = false;
                 }
             }
@@ -6067,7 +6068,8 @@ void Player_Update(Player* player) {
             // All-range battles keep the in-ship camera too: the stock C-Up view has no on-rails gate, so
             // neither does this - the interior art doesn't exist off-rails, but staying inside the ship
             // beats being thrown to the chase camera mid-battle (the immersion break testers reported).
-            if (vr_is_active() && !player->somersault &&
+            // @vrcoop: only Player 1's, who wears the headset; Player 2 keeps the C-Up toggle.
+            if (vr_is_active() && (player->num == 0) && !player->somersault &&
                 ((player->form == FORM_ARWING) || (gVersusMode && (player->form == FORM_LANDMASTER)))) {
                 s32 wantCockpit = (vr_get_view_mode() == VR_VIEW_COCKPIT);
 

@@ -3326,6 +3326,26 @@ void HUD_DrawBossHealth(void) {
     }
 }
 
+// @vrcoop: VR co-op draws the boss health bar a second time, in Player 2's own window: as it stands, without moving its
+// animation on or playing its opening sound again (HUD_DrawBossHealth has done both this frame, or will).
+void HUD_DrawBossHealthAgain(void) {
+    f32 savedMax = D_801616BC;
+    f32 savedSlide = D_801616C0;
+    f32 savedOpen = D_801616C4;
+    f32 savedFill = D_801616C8;
+
+    if ((gShowBossHealth == 1) && (gTeamShields[TEAM_ID_SLIPPY] > 0) && (gBossHealthBar >= 0) &&
+        (D_801616BC == -1.0f)) {
+        D_801616BC = 255.0f; // what HUD_DrawBossHealth sets when the bar opens, without its sound
+    }
+    HUD_DrawBossHealth();
+
+    D_801616BC = savedMax;
+    D_801616C0 = savedSlide;
+    D_801616C4 = savedOpen;
+    D_801616C8 = savedFill;
+}
+
 void HUD_DisplayCountdown(f32 xPos, f32 yPos, s32* countdown, f32 scale) {
     f32 var_fs0 = 0.0f;
     s32 var_s2 = 0;

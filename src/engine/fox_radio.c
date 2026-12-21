@@ -537,9 +537,9 @@ void func_radio_800BB388(void) {
 s32 D_radio_80178748; // set to 1, never used
 s32 sRadioCheckMouthFlag;
 
+static void Radio_DrawBox(void);
+
 void Radio_Draw(void) {
-    s32 idx;
-    RadioCharacterId radioCharId;
     u32 ret;
     s32 fakeTemp;
 
@@ -728,6 +728,15 @@ void Radio_Draw(void) {
             break;
     }
 
+    Radio_DrawBox();
+}
+
+// Radio_Draw's drawing half: the radio box (portrait, text box, the speaker's shields and name) as the radio stands.
+// @vrcoop: split out so VR co-op can draw the box a second time, in Player 2's window (Radio_DrawAgain).
+static void Radio_DrawBox(void) {
+    s32 idx;
+    RadioCharacterId radioCharId;
+
     if (((gRadioState > 0) && (gRadioState != 100)) && !gHideRadio) {
         func_radio_800BAAE8();
         func_radio_800BB388();
@@ -831,6 +840,32 @@ void Radio_Draw(void) {
     if (gHideRadio == true) {
         func_radio_800BA760();
     }
+}
+
+// @vrcoop: VR co-op draws the radio box a second time, in Player 2's own window, laid out for that view. It leaves the
+// radio exactly as it found it (Radio_Draw has already moved it on this frame), its layout included.
+void Radio_DrawAgain(void) {
+    s32 printPosX = gRadioPrintPosX;
+    s32 printPosY = gRadioPrintPosY;
+    f32 textBoxPosX = gRadioTextBoxPosX;
+    f32 textBoxPosY = gRadioTextBoxPosY;
+    f32 textBoxScaleX = gRadioTextBoxScaleX;
+    f32 portraitPosX = gRadioPortraitPosX;
+    f32 portraitPosY = gRadioPortraitPosY;
+
+    if ((gPlayState == PLAY_PAUSE) && (gGameState != GSTATE_ENDING)) {
+        return;
+    }
+    Radio_CalculatePositions(); // the portrait is drawn before the text box works the layout out
+    Radio_DrawBox();
+
+    gRadioPrintPosX = printPosX;
+    gRadioPrintPosY = printPosY;
+    gRadioTextBoxPosX = textBoxPosX;
+    gRadioTextBoxPosY = textBoxPosY;
+    gRadioTextBoxScaleX = textBoxScaleX;
+    gRadioPortraitPosX = portraitPosX;
+    gRadioPortraitPosY = portraitPosY;
 }
 
 // Unused in VERSION_US and absent in VERSION_EU, probably a leftover from VERSION_JP ?

@@ -47,6 +47,35 @@ it retires the flick-to-answer gesture so a hard turn can't answer a call - Y st
 A regular gamepad or the keyboard keeps working alongside them; per axis the stronger source wins.
 Rumble from the game reaches both controllers.
 
+## VR co-op
+
+With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens:
+
+- Player 1 flies in the headset, in stereo, with everything one-player VR has: the view modes, the
+  head-locked HUD, the sky dome and the VR menus.
+- Player 2 plays on the monitor. The desktop window shows Player 2's own 16:9 view, as large as fits,
+  instead of a copy of the headset's picture. The Co-op menu's screen layout isn't used in VR; it's
+  for play without VR.
+- Controllers: Player 1 flies on the motion controllers. A single gamepad is then Player 2's. With two
+  or more gamepads, the first is Player 1's and the second Player 2's, as in flat co-op. With motion
+  controls switched off, a single gamepad stays Player 1's. Player 2's gamepad never reaches the VR
+  shortcuts (the stick clicks, the menus). If Player 2's controller port has no layout yet, co-op gives
+  it the default gamepad layout (saved, and changeable in the controller settings like port 1's).
+- The F1 menu shows only in the headset; the monitor keeps Player 2's view while it's open. It takes
+  only Player 1's controllers: Player 2 keeps flying, and Player 2's gamepad can't move around in it.
+  Player 1's ship flies straight on until the menu is closed, as in one-player VR.
+- Player 2's view has the radio, the boss health bar, the all-range countdown, the circular wipe and
+  the screen fades. The level start and level clear status screens show only in the headset.
+- Player 2's view is drawn once per game frame, without the frame smoothing the headset gets.
+
+How it works: Player 1's view goes into the frame the headset's eye passes render, just like a
+one-player VR frame. Player 2's view is built into a display list of its own while the game's VR
+touches are held off (vr_set_game_suppressed in src/port/vr/vr.cpp; Coop_DrawVrSplit in
+src/engine/fox_game.c). After the eye passes the renderer runs that list once, without any VR
+substitution, into Player 2's off-screen frame (Interpreter::RunVrOffscreen, from
+patches/libultraship-vr-coop.patch), and the desktop window shows that frame
+(vr_mirror_frame_desktop_fit).
+
 ## View modes
 
 Third Person (the chase cam in stereo, default), First Person (riding at the pilot's seat), Cockpit
