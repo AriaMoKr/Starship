@@ -7246,10 +7246,28 @@ static void Coop_HidePlayer2(Player* p2, s32 respawnDelay) {
                 gPlayer[0].state);
 }
 
+// @coop: say in the log, once per run each, when Player 2's controller port first sends anything: while Player 2 waits
+// to join, and while Player 2 flies. A report that Player 2's gamepad does nothing can then be split in two: with no
+// such line, no input reached Player 2's port at all.
+static void Coop_LogPlayer2Input(void) {
+    static bool sSeen[2] = { false, false }; // [0] waiting to join, [1] flying
+    OSContPad* pad = &gControllerHold[Coop_ControllerForPlayer(1)];
+    s32 flying = gCoopP2Hidden ? 0 : 1;
+
+    if (!sSeen[flying] && ((pad->button != 0) || (pad->stick_x != 0) || (pad->stick_y != 0))) {
+        sSeen[flying] = true;
+        LUSLOG_INFO("[coop] first input from Player 2's controller %s (buttons 0x%04X, stick %d,%d)",
+                    flying ? "while Player 2 flies" : "before Player 2 has joined", pad->button, pad->stick_x,
+                    pad->stick_y);
+    }
+}
+
 // @coop: Player 2 only flies while Player 1 is flying. During cutscenes, level clears and
 // Player 1's deaths, Player 2's half of the screen shows Player 1's view instead.
 static void Coop_UpdatePlayer2(Player* p2) {
     Player* p1 = &gPlayer[0];
+
+    Coop_LogPlayer2Input();
 
     if (gCoopP2Hidden) {
         p2->draw = false;

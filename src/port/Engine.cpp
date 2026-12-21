@@ -1288,6 +1288,15 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         return;
     }
 
+    // The controller library only gives port 1 a default layout (ControlDeck::Init), so Player 2's port has no buttons
+    // until someone maps them by hand in the controller settings, and the gamepad handed to Player 2 below would drive
+    // nothing. The first time co-op needs it, give port 2 the default gamepad layout: saved like a layout made by hand,
+    // so it can still be changed there. A layout the player made is kept.
+    if (auto p2Controller = deck->GetControllerByPort(1); (p2Controller != nullptr) && !p2Controller->HasConfig()) {
+        p2Controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
+        SPDLOG_INFO("Co-op gamepads: port 2 had no controls set up, so it got the default gamepad layout");
+    }
+
     struct Pad {
         int32_t id;
         int playerIndex;
