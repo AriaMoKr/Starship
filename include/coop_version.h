@@ -6,4 +6,6 @@
 #define COOP_SUBTITLE "Star Fox 64 - Two-Player Campaign Co-op"
 #define COOP_VERSION "0.9.0"
 #define COOP_VERSION_LABEL "v0.9.0 Public Beta"
-#define COOP_GITHUB_REPO "RionRage/starfox64-starship-coop"
+// @vrcoop: this fork checks its own releases. Co-op Unleashed's would offer its installer, which has no VR, and the
+// update installs it over this build (CoopUpdate.cpp starts it with /D= this game's folder).
+#define COOP_GITHUB_REPO "AriaMoKr/Starship"
