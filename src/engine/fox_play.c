@@ -822,6 +822,8 @@ void Play_ClearObjectData(void) {
     s16 i;
     s16 j;
 
+    gObjectLoadAheadIndex = -1; // @coop: the scenery look-ahead starts again with the loader
+
     for (i = 0; i < ARRAY_COUNT(gBonusText); i++) {
         BonusText_Initialize(&gBonusText[i]);
     }
@@ -8067,6 +8069,7 @@ void Play_Main(void) {
         gPlayer[0].zPath = gPlayer[0].zPathVel = gPathVelZ = gPathProgress = 0.0f;
     }
 
+    gSceneryFadeClock++; // @coop: Fade in scenery, which also runs in the pause menu
     if (gPlayState != PLAY_PAUSE) {
         PRINTF("play_time = %d\n", gGameFrameCount);
         gGameFrameCount++;
@@ -8131,6 +8134,7 @@ void Play_Main(void) {
             break;
 
         case PLAY_PAUSE:
+            Object_LoadLevelObjectsPaused(); // @coop: the scenery draw distance slider works in the pause menu
             if (!gVersusMode) {
                 if ((gControllerPress[gMainController].button & R_TRIG) && (gPlayer[0].form != FORM_BLUE_MARINE) &&
                     (gPlayer[0].state != PLAYERSTATE_STANDBY)) {

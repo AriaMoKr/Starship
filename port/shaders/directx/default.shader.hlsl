@@ -66,6 +66,7 @@ float4 grayscale : GRAYSCALE;
 cbuffer PerFrameCB : register(b0) {
     uint noise_frame;
     float noise_scale;
+    float screen_door; // @coop: share of pixels left out (G_SCREENDOOR)
 }
 
 float random(in float3 value) {
@@ -312,6 +313,16 @@ float4 PSMain(PSInput input, float4 screenSpace : SV_Position) : SV_TARGET {
     @if(o_alpha && o_noise)
         float2 coords = screenSpace.xy * noise_scale;
         texel.a *= round(saturate(random(float3(floor(coords), noise_frame)) + texel.a - 0.5));
+    @end
+
+    @if(o_screen_door)
+        // @coop: screen-door fade. Whole pixels are left out in an ordered 4x4 pattern, so nothing is blended and
+        // no object shows through another.
+        {
+            static const float kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            uint2 sd = uint2(screenSpace.xy) & 3;
+            if ((kBayer[sd.y * 4 + sd.x] + 0.5) / 16.0 < screen_door) discard;
+        }
     @end
 
     @if(o_alpha)

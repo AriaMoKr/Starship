@@ -384,6 +384,19 @@ void DrawSettingsMenu(){
         }
 #endif
 
+        UIWidgets::CVarSliderInt("Scenery draw distance: %d%%", "gSceneryDrawDistance", 100, 400, 100, {
+            .tooltip = "How far ahead buildings, trees, rocks, Meteo's asteroids and other scenery appear in on-rails "
+                       "levels, so they come into view in the distance instead of popping in. 100% is the original "
+                       "game. Enemies still appear exactly when they always do. Raising it works in the pause menu "
+                       "too; lowering it takes effect as you fly on."
+        });
+        UIWidgets::CVarCheckbox("Fade in scenery", "gSceneryFadeIn", {
+            .tooltip = "Buildings, trees, rocks, asteroids and other scenery fade in over a moment when they appear in the "
+                       "distance, instead of popping in. It's a fine dither pattern, not see-through blending, so "
+                       "nothing ever shows through anything else. Enemies and other objects are not faded. "
+                       "Direct3D 11 only."
+        });
+
         { // FPS Slider
             const int minFps = 30;
             static int maxFps = 360;

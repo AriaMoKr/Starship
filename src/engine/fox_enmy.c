@@ -434,6 +434,17 @@ void ActorEvent_Load(ActorEvent* this, ObjectInit* objInit, s32 index) {
     Actor_Update(this);
 }
 
+// @coop: "Fade in scenery" (gSceneryFadeIn): the gSceneryFadeClock time (+1) each scenery, sprite and environment actor
+// slot was loaded at by the level's own loader as you fly, or 0 when it shouldn't fade (loaded with a checkpoint, a
+// level start, by other code). The draw code fades those in with a screen door (Object_FadeInHide in fox_edisplay.c).
+// gSceneryFadeClock counts every frame, paused or not (gGameFrameCount stops in the pause menu), so what the scenery
+// draw distance slider brings in while paused fades in too.
+s32 gSceneryFadeStart[ARRAY_COUNT(gScenery)];
+s32 gSpriteFadeStart[ARRAY_COUNT(gSprites)];
+s32 gActorFadeStart[ARRAY_COUNT(gActors)];
+s32 gSceneryFadeClock;
+static bool sObjectLoadFade;
+
 void Object_Load(ObjectInit* objInit, f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
     s32 i;
 
@@ -443,6 +454,7 @@ void Object_Load(ObjectInit* objInit, f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
             for (i = 0; i < ARRAY_COUNT(gScenery); i++) {
                 if (gScenery[i].obj.status == OBJ_FREE) {
                     Scenery_Load(&gScenery[i], objInit);
+                    gSceneryFadeStart[i] = sObjectLoadFade ? (gSceneryFadeClock + 1) : 0;
                     break;
                 }
             }
@@ -451,6 +463,7 @@ void Object_Load(ObjectInit* objInit, f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
             for (i = 0; i < ARRAY_COUNT(gSprites); i++) {
                 if (gSprites[i].obj.status == OBJ_FREE) {
                     Sprite_Load(&gSprites[i], objInit);
+                    gSpriteFadeStart[i] = sObjectLoadFade ? (gSceneryFadeClock + 1) : 0;
                     break;
                 }
             }
@@ -474,6 +487,8 @@ void Object_Load(ObjectInit* objInit, f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
                 for (i = 4; i < ARRAY_COUNT(gActors); i++) {
                     if (gActors[i].obj.status == OBJ_FREE) {
                         Actor_Load(&gActors[i], objInit);
+                        // which actors fade is decided when drawn (scripted meteors only get their type then)
+                        gActorFadeStart[i] = sObjectLoadFade ? (gSceneryFadeClock + 1) : 0;
                         break;
                     }
                 }
@@ -524,6 +539,7 @@ void Object_Load(ObjectInit* objInit, f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
             for (i = 0; i < ARRAY_COUNT(gActors); i++) {
                 if (gActors[i].obj.status == OBJ_FREE) {
                     ActorEvent_Load(&gActors[i], objInit, i);
+                    gActorFadeStart[i] = sObjectLoadFade ? (gSceneryFadeClock + 1) : 0; // @coop: Fade in scenery
                     break;
                 }
             }
@@ -544,6 +560,142 @@ void func_enmy_80062568(void) {
     for (; i < gSavedObjectLoadIndex; i++, objInit++) {
         Object_Load(objInit, 4000.0f, -4000.0f, 4000.0f, -4000.0f);
     }
+}
+
+// @coop: "Scenery draw distance" (gSceneryDrawDistance, a percentage; 100 is the original game). Scenery and
+// sprites (buildings, trees, rocks, arches) are taken from the level's list further ahead, so they come into view in
+// the distance instead of popping in. Enemies and everything else still load exactly when the game loads them.
+// gObjectLoadAheadIndex is how far that look-ahead has got in gLevelObjects (-1: start again from gObjectLoadIndex).
+// Objects it can't take early (no spare slot, or outside the side-to-side window that Object_Load checks) wait and load
+// on time, so nothing is lost. These variables live with the game's own, so save states keep them.
+s32 gObjectLoadAheadIndex = -1;
+static ObjectInit* sObjectLoadAheadList;
+static s32 sObjectLoadAheadMain;
+
+// Scenery and sprites, plus the few actors that are only scenery you can shoot: Meteo's asteroids, which only spin
+// (Meteor 1) or do nothing at all (the molar rock). Loading those early or fading them in changes nothing in play.
+bool Object_IsEnvironmentId(s32 id) {
+    return ((id > OBJ_INVALID) && (id < OBJ_SPRITE_MAX)) || (id == OBJ_ACTOR_ME_MOLAR_ROCK) ||
+           (id == OBJ_ACTOR_ME_METEOR_1);
+}
+
+static bool Object_IsSceneryInit(ObjectInit* objInit) {
+    return Object_IsEnvironmentId(objInit->id);
+}
+
+static s32 Object_FreeSlotsFor(ObjectInit* objInit) {
+    s32 i;
+    s32 n = 0;
+
+    if (objInit->id >= OBJ_ACTOR_START) {
+        for (i = 4; i < ARRAY_COUNT(gActors); i++) { // what Object_Load can use
+            n += (gActors[i].obj.status == OBJ_FREE);
+        }
+        return n - 8; // enemies use these slots too: keep 20 free for them, not 12
+    } else if (objInit->id < OBJ_SCENERY_MAX) {
+        for (i = 0; i < ARRAY_COUNT(gScenery); i++) {
+            n += (gScenery[i].obj.status == OBJ_FREE);
+        }
+    } else {
+        for (i = 0; i < ARRAY_COUNT(gSprites); i++) {
+            n += (gSprites[i].obj.status == OBJ_FREE);
+        }
+    }
+    return n;
+}
+
+// Before the main loader: start the look-ahead again when the list changed or the loader went back (a restart).
+static void Object_LoadAheadSync(void) {
+    if ((gObjectLoadAheadIndex < gObjectLoadIndex) || (sObjectLoadAheadList != gLevelObjects) ||
+        (gObjectLoadIndex < sObjectLoadAheadMain)) {
+        gObjectLoadAheadIndex = gObjectLoadIndex;
+        sObjectLoadAheadList = gLevelObjects;
+    }
+}
+
+static void Object_LoadAhead(f32 xMax, f32 xMin, f32 yMax, f32 yMin) {
+    s32 percent = CVarGetInteger("gSceneryDrawDistance", 100);
+    ObjectInit* objInit;
+    f32 lead;
+
+    sObjectLoadAheadMain = gObjectLoadIndex;
+    if ((percent <= 100) || (gCurrentLevel == LEVEL_MACBETH)) { // Macbeth loads its train track its own way
+        return;
+    }
+    lead = (MIN(percent, 400) - 100) * 30.0f; // objects normally appear about 3000 ahead; 400% is about 12000
+
+    for (objInit = &gLevelObjects[gObjectLoadAheadIndex]; objInit->id > OBJ_INVALID;
+         gObjectLoadAheadIndex++, objInit++) {
+        if ((objInit->zPos1 < gPathProgress) || (objInit->zPos1 > gPathProgress + lead + 200.0f)) {
+            break;
+        }
+        if (!Object_IsSceneryInit(objInit)) {
+            continue; // the main loader loads it on time
+        }
+        if ((-objInit->zPos1 - 3000.0f + objInit->zPos2 + gPathProgress) < -14000.0f) {
+            break; // actors further than 15000 ahead are removed (Actor_Move): wait until it's closer
+        }
+        if (!((xMax > objInit->xPos - gPlayer[0].xPath) && (objInit->xPos - gPlayer[0].xPath > xMin) &&
+              (yMax > objInit->yPos - gPlayer[0].yPath) && (objInit->yPos - gPlayer[0].yPath > yMin))) {
+            break; // maybe on a path not taken yet: leave it to the main loader
+        }
+        if (Object_FreeSlotsFor(objInit) <= 12) {
+            break; // keep slots free for what loads on time
+        }
+        Object_Load(objInit, xMax, xMin, yMax, yMin);
+    }
+}
+
+// @coop: the side-to-side window Object_Load uses (taken out of Object_LoadLevelObjects so the pause menu can use it)
+static void Object_LoadWindow(f32* xMaxOut, f32* xMinOut, f32* yMaxOut, f32* yMinOut) {
+    f32 xMax;
+    f32 xMin;
+    f32 yMax;
+    f32 yMin;
+
+    if (gCurrentLevel == LEVEL_METEO) {
+        yMax = xMax = 10000.0f;
+        yMin = xMin = -10000.0f;
+    } else if (gCurrentLevel == LEVEL_SECTOR_Y) {
+        yMax = xMax = 6000.0f;
+        yMin = xMin = -6000.0f;
+    } else if (gCurrentLevel == LEVEL_VENOM_1) {
+        yMax = xMax = 3500.0f;
+        yMin = xMin = -3500.0f;
+    } else {
+        yMax = xMax = 4000.0f;
+        yMin = xMin = -4000.0f;
+    }
+
+    if ((gPlayer[0].pathChangeTimer != 0) && (gPlayer[0].pathChangeYaw < 0.0f)) {
+        xMax = 10000.0f;
+    }
+    if ((gPlayer[0].pathChangeTimer != 0) && (gPlayer[0].pathChangeYaw > 0.0f)) {
+        xMin = -10000.0f;
+    }
+    *xMaxOut = xMax;
+    *xMinOut = xMin;
+    *yMaxOut = yMax;
+    *yMinOut = yMin;
+}
+
+// @coop: in the pause menu the level doesn't move, but scenery the draw distance slider now reaches is loaded (and
+// fades in), so the slider shows its effect right away. Lowering it doesn't take away what is already loaded.
+void Object_LoadLevelObjectsPaused(void) {
+    f32 xMax;
+    f32 xMin;
+    f32 yMax;
+    f32 yMin;
+
+    if ((gLevelMode != LEVELMODE_ON_RAILS) || (gLoadLevelObjects == 0) || (gLevelObjects == NULL) ||
+        (gPlayer[0].state != PLAYERSTATE_ACTIVE) || gVersusMode) {
+        return;
+    }
+    Object_LoadWindow(&xMax, &xMin, &yMax, &yMin);
+    Object_LoadAheadSync();
+    sObjectLoadFade = true;
+    Object_LoadAhead(xMax, xMin, yMax, yMin);
+    sObjectLoadFade = false;
 }
 
 void Object_LoadLevelObjects(void) {
@@ -576,26 +728,7 @@ void Object_LoadLevelObjects(void) {
         }
     }
 
-    if (gCurrentLevel == LEVEL_METEO) {
-        yMax = xMax = 10000.0f;
-        yMin = xMin = -10000.0f;
-    } else if (gCurrentLevel == LEVEL_SECTOR_Y) {
-        yMax = xMax = 6000.0f;
-        yMin = xMin = -6000.0f;
-    } else if (gCurrentLevel == LEVEL_VENOM_1) {
-        yMax = xMax = 3500.0f;
-        yMin = xMin = -3500.0f;
-    } else {
-        yMax = xMax = 4000.0f;
-        yMin = xMin = -4000.0f;
-    }
-
-    if ((gPlayer[0].pathChangeTimer != 0) && (gPlayer[0].pathChangeYaw < 0.0f)) {
-        xMax = 10000.0f;
-    }
-    if ((gPlayer[0].pathChangeTimer != 0) && (gPlayer[0].pathChangeYaw > 0.0f)) {
-        xMin = -10000.0f;
-    }
+    Object_LoadWindow(&xMax, &xMin, &yMax, &yMin);
 
     gLastPathChange = 0;
 
@@ -624,12 +757,17 @@ void Object_LoadLevelObjects(void) {
     }
 #endif
 
+    Object_LoadAheadSync();
+    sObjectLoadFade = true; // what this loader brings in as you fly may fade in
+
     for (i = 0, objInit = &gLevelObjects[gObjectLoadIndex]; i < 10000; i++, gObjectLoadIndex++, objInit++) {
         if (objInit->id <= OBJ_INVALID) {
             break;
         }
         if ((gPathProgress <= objInit->zPos1) && (objInit->zPos1 <= gPathProgress + 200.0f)) {
-            if ((gCurrentLevel == LEVEL_VENOM_1) && (objInit->id >= ACTOR_EVENT_ID)) {
+            if ((gObjectLoadIndex < gObjectLoadAheadIndex) && Object_IsSceneryInit(objInit)) {
+                // @coop: already loaded early (Scenery draw distance)
+            } else if ((gCurrentLevel == LEVEL_VENOM_1) && (objInit->id >= ACTOR_EVENT_ID)) {
                 if (((objInit->rot.y < 180.0f) && (objInit->xPos < gPlayer[0].xPath)) ||
                     ((objInit->rot.y > 180.0f) && (gPlayer[0].xPath < objInit->xPos))) {
                     Object_Load(objInit, xMax, xMin, yMax, yMin);
@@ -641,6 +779,9 @@ void Object_LoadLevelObjects(void) {
             break;
         }
     }
+
+    Object_LoadAhead(xMax, xMin, yMax, yMin);
+    sObjectLoadFade = false;
 }
 
 void func_enmy_80062B60(f32 xPos, f32 zPos, s32 state, f32 scale) {

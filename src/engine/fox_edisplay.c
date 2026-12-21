@@ -1791,6 +1791,50 @@ bool func_edisplay_8005F9DC(Vec3f* arg0) {
     return false;
 }
 
+// @coop: "Fade in scenery" (gSceneryFadeIn). How much of a newly loaded scenery object or sprite to leave out (0-255,
+// G_SCREENDOOR): all of it on the frame it appears, none after SCENERY_FADE_FRAMES frames. Only scenery, sprites and
+// asteroids (Actor_IsEnvironment) the level loader brings in as you fly; enemies and the rest never fade.
+#define SCENERY_FADE_FRAMES 24
+
+static s32 Object_FadeInHide(s32 start) {
+    s32 age;
+
+    if ((start == 0) || (CVarGetInteger("gSceneryFadeIn", 0) == 0)) {
+        return 0;
+    }
+    age = gSceneryFadeClock + 1 - start;
+    if ((age < 0) || (age >= SCENERY_FADE_FRAMES)) {
+        return 0;
+    }
+    return 255 - (age * 255) / SCENERY_FADE_FRAMES;
+}
+
+// Actors that are only scenery: Meteo's plain asteroids, and the scripted meteors (they get their type on their first
+// update, before they are first drawn). Not the meteorite with a laser turret inside: that one is an enemy.
+static bool Actor_IsEnvironment(Actor* actor) {
+    if (Object_IsEnvironmentId(actor->obj.id)) {
+        return true;
+    }
+    if (actor->obj.id != OBJ_ACTOR_EVENT) {
+        return false;
+    }
+    switch (actor->eventType) {
+        case EVID_ME_METEOR_1:
+        case EVID_ME_METEOR_2:
+        case EVID_ME_METEOR_3:
+        case EVID_ME_METEOR_4:
+        case EVID_ME_METEOR_5:
+        case EVID_ME_METEOR_6:
+        case EVID_ME_METEOR_7:
+        case EVID_ME_BIG_METEOR:
+        case EVID_WZ_METEOR_1:
+        case EVID_WZ_METEOR_2:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void Object_DrawAll(s32 cullDirection) {
     Vec3f spAC;
     s32 i;
@@ -1801,6 +1845,7 @@ void Object_DrawAll(s32 cullDirection) {
     Scenery360* scenery360;
     Item* item;
     Scenery* scenery;
+    s32 hide; // @coop: Fade in scenery
 
     if ((gLevelMode == LEVELMODE_ALL_RANGE) && (gCurrentLevel != LEVEL_KATINA)) {
         RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
@@ -1836,9 +1881,16 @@ void Object_DrawAll(s32 cullDirection) {
                 if (cullDirection > 0) {
                     Display_SetSecondLight(&scenery->obj.pos);
                 }
+                hide = Object_FadeInHide(gSceneryFadeStart[i]);
+                if (hide != 0) {
+                    gSPScreenDoor(gMasterDisp++, hide);
+                }
                 Matrix_Push(&gGfxMatrix);
                 Scenery_Draw(scenery, cullDirection);
                 Matrix_Pop(&gGfxMatrix);
+                if (hide != 0) {
+                    gSPScreenDoor(gMasterDisp++, 0);
+                }
                 Object_UpdateSfxSource(scenery->sfxSource);
 
                 FrameInterpolation_RecordCloseChild();
@@ -1886,8 +1938,15 @@ void Object_DrawAll(s32 cullDirection) {
                 RCP_SetupDL_60(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             }
 
+            hide = Object_FadeInHide(gSpriteFadeStart[i]);
+            if (hide != 0) {
+                gSPScreenDoor(gMasterDisp++, hide);
+            }
             Sprite_Draw(sprite, cullDirection);
             Matrix_Pop(&gGfxMatrix);
+            if (hide != 0) {
+                gSPScreenDoor(gMasterDisp++, 0);
+            }
 
             FrameInterpolation_RecordCloseChild();
         }
@@ -1924,7 +1983,14 @@ void Object_DrawAll(s32 cullDirection) {
                     }
 
                     Object_SetCullDirection(cullDirection);
+                    hide = Actor_IsEnvironment(actor) ? Object_FadeInHide(gActorFadeStart[i]) : 0;
+                    if (hide != 0) {
+                        gSPScreenDoor(gMasterDisp++, hide);
+                    }
                     Actor_DrawOnRails(actor);
+                    if (hide != 0) {
+                        gSPScreenDoor(gMasterDisp++, 0);
+                    }
                     Matrix_Pop(&gGfxMatrix);
 
                     if (actor->drawShadow) {

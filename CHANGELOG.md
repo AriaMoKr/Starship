@@ -21,6 +21,13 @@ The last big step before 1.0: co-op for three and four players, plus a full QA p
   moves only you ahead and braking lets only you fall behind, within limits, and you glide back into formation
   afterwards. The level itself (enemies, scripted events, radio, bosses) still follows the team, so nobody misses an
   encounter or sets one off early. Takes effect right away, no restart needed.
+- **Scenery draw distance** slider (Graphics menu, 100% to 400%). Buildings, trees, rocks and other scenery
+  appear further ahead in on-rails levels, so they come into view in the distance instead of popping in. 100% is the
+  original game. Enemies still appear exactly when they always do. Raising it works in the pause menu too.
+- **Fade in scenery** option (Graphics menu). New scenery, and Meteo's asteroids, fade in over a moment instead of
+  popping in. It uses
+  a fine dither pattern (a "screen door"), not see-through blending, so nothing ever shows through anything else.
+  Enemies and other objects are not faded. Direct3D 11 only.
 
 ### Changed
 

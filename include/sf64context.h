@@ -76,6 +76,13 @@ extern UNK_TYPE F_80177D80;
 extern UNK_TYPE F_80177DE8;
 extern s32 gGameFrameCount;
 extern s32 gObjectLoadIndex;
+extern s32 gObjectLoadAheadIndex; // @coop: Scenery draw distance (fox_enmy.c)
+extern s32 gSceneryFadeStart[];   // @coop: Fade in scenery (fox_enmy.c)
+extern s32 gSpriteFadeStart[];
+extern s32 gActorFadeStart[];
+extern s32 gSceneryFadeClock;
+bool Object_IsEnvironmentId(s32 id);
+void Object_LoadLevelObjectsPaused(void);
 extern s32 gPrevEventActorIndex;
 extern s32 gFormationLeaderIndex;
 extern s32 gRingPassCount;

@@ -1,16 +1,17 @@
 diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
-index 915d19c5..cc095411 100644
+index 915d19c5..f36db859 100644
 --- a/include/libultraship/libultra/gbi.h
 +++ b/include/libultraship/libultra/gbi.h
-@@ -192,6 +192,7 @@
+@@ -192,6 +192,8 @@
  #define G_LOAD_SHADER 0x43
  #define G_SETTILESIZE_INTERP 0x44
  #define G_SETTARGETINTERPINDEX 0x45
 +#define G_POSTFX 0x46
++#define G_SCREENDOOR 0x47
  
  /*
   * The following commands are the "generated" RDP commands; the user
-@@ -2743,6 +2744,15 @@ typedef union Gfx {
+@@ -2743,6 +2745,25 @@ typedef union Gfx {
          _g->words.w1 = fb;                      \
      }
  
@@ -21,6 +22,16 @@ index 915d19c5..cc095411 100644
 +                                                                              \
 +        _g->words.w0 = _SHIFTL(G_POSTFX, 24, 8) | _SHIFTL((stage), 0, 8);     \
 +        _g->words.w1 = 0;                                                     \
++    }
++
++// @coop: screen-door fade for what is drawn next: hide (0-255) of the pixels are left out in an ordered 4x4 pattern,
++// so it fades without blending (nothing shows through anything else). 0 turns it off.
++#define gSPScreenDoor(pkt, hide)                                                 \
++    {                                                                            \
++        Gfx* _g = (Gfx*)(pkt);                                                   \
++                                                                                 \
++        _g->words.w0 = _SHIFTL(G_SCREENDOOR, 24, 8);                             \
++        _g->words.w1 = (unsigned int)(hide)&0xFF;                                \
 +    }
 +
  #define gsSPResetFB(pkt)                          \
@@ -43,7 +54,7 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..33950fd8 100644
+index 806a858e..0bdf16ee 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 @@ -5,6 +5,7 @@
@@ -382,7 +393,27 @@ index 806a858e..33950fd8 100644
          }
  
          tex.width = width;
-@@ -865,6 +1074,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -819,6 +1028,19 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+     fb.msaa_level = msaa_level;
+ }
+ 
++// @coop: G_SCREENDOOR. The interpreter has drawn what used the old value before this is called.
++void GfxRenderingAPIDX11::SetScreenDoor(float hide) {
++    if (mPerFrameCbData.screen_door == hide) {
++        return;
++    }
++    mPerFrameCbData.screen_door = hide;
++    D3D11_MAPPED_SUBRESOURCE ms;
++    ZeroMemory(&ms, sizeof(D3D11_MAPPED_SUBRESOURCE));
++    mContext->Map(mPerFrameCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms);
++    memcpy(ms.pData, &mPerFrameCbData, sizeof(PerFrameCB));
++    mContext->Unmap(mPerFrameCb.Get(), 0);
++}
++
+ void GfxRenderingAPIDX11::StartDrawToFramebuffer(int fb_id, float noise_scale) {
+     FramebufferDX11& fb = mFrameBuffers[fb_id];
+     mRenderTargetHeight = mTextures[fb.texture_id].height;
+@@ -865,6 +1087,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -390,7 +421,15 @@ index 806a858e..33950fd8 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1556,1310 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1308,6 +1531,7 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+         { "o_alpha_threshold", cc_features.opt_alpha_threshold },
+         { "o_invisible", cc_features.opt_invisible },
+         { "o_grayscale", cc_features.opt_grayscale },
++        { "o_screen_door", cc_features.opt_screen_door },
+         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
+         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
+         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
+@@ -1346,5 +1570,1310 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -1702,10 +1741,20 @@ index 806a858e..33950fd8 100644
  } // namespace Fast
  #endif
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-index bfe5f960..e9b2b566 100644
+index bfe5f960..d696f125 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-@@ -34,6 +34,9 @@ struct Coord {
+@@ -15,7 +15,8 @@ namespace Fast {
+ struct PerFrameCB {
+     uint32_t noise_frame;
+     float noise_scale;
+-    uint32_t padding[2]; // constant buffers must be multiples of 16 bytes in size
++    float screen_door;   // @coop: share of pixels left out by G_SCREENDOOR
++    uint32_t padding[1]; // constant buffers must be multiples of 16 bytes in size
+ };
+ 
+ struct PerDrawCB {
+@@ -34,6 +35,9 @@ struct Coord {
  struct TextureData {
      Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
      Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> resource_view;
@@ -1715,7 +1764,15 @@ index bfe5f960..e9b2b566 100644
      Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_state;
      uint32_t width;
      uint32_t height;
-@@ -110,6 +113,10 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -90,6 +94,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     void Init() override;
+     void OnResize() override;
+     void StartFrame() override;
++    void SetScreenDoor(float hide) override;
+     void EndFrame() override;
+     void FinishRender() override;
+     int CreateFramebuffer() override;
+@@ -110,6 +115,10 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      void SetTextureFilter(FilteringMode mode) override;
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
@@ -1726,7 +1783,7 @@ index bfe5f960..e9b2b566 100644
      ImTextureID GetTextureById(int id) override;
  
      PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
-@@ -156,6 +163,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -156,6 +165,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      std::vector<struct TextureData> mTextures;
      int mCurrentTile;
      uint32_t mCurrentTextureIds[SHADER_MAX_TEXTURES];
@@ -1734,7 +1791,7 @@ index bfe5f960..e9b2b566 100644
  
      std::vector<FramebufferDX11> mFrameBuffers;
  
-@@ -173,6 +181,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -173,6 +183,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      struct ShaderProgramD3D11* mLastShaderProgram = nullptr;
      uint32_t mLastVertexBufferStride = 0;
      Microsoft::WRL::ComPtr<ID3D11BlendState> mLastBlendState = nullptr;
@@ -1744,10 +1801,20 @@ index bfe5f960..e9b2b566 100644
      Microsoft::WRL::ComPtr<ID3D11SamplerState> mLastSamplerStates[SHADER_MAX_TEXTURES] = { nullptr, nullptr };
  
 diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-index d95bcc0d..9d9db7bf 100644
+index d95bcc0d..af683b91 100644
 --- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
 +++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-@@ -71,6 +71,20 @@ class GfxRenderingAPI {
+@@ -51,6 +51,9 @@ class GfxRenderingAPI {
+     virtual void Init() = 0;
+     virtual void OnResize() = 0;
+     virtual void StartFrame() = 0;
++    // @coop: share of pixels the SCREEN_DOOR shaders leave out (G_SCREENDOOR); only Direct3D 11 draws it
++    virtual void SetScreenDoor(float hide) {
++    }
+     virtual void EndFrame() = 0;
+     virtual void FinishRender() = 0;
+     virtual int CreateFramebuffer() = 0;
+@@ -71,6 +74,20 @@ class GfxRenderingAPI {
      virtual void SetTextureFilter(FilteringMode mode) = 0;
      virtual FilteringMode GetTextureFilter() = 0;
      virtual void SetSrgbMode() = 0;
@@ -1769,7 +1836,7 @@ index d95bcc0d..9d9db7bf 100644
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 607909ec..3147e477 100644
+index 607909ec..bc340734 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1132,6 +1132,12 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
@@ -1816,11 +1883,35 @@ index 607909ec..3147e477 100644
      bool zmode_decal = (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC;
      if (zmode_decal != mRenderingState.decal_mode) {
          Flush();
-@@ -3494,6 +3515,56 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+@@ -1481,6 +1502,9 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     if (use_grayscale) {
+         cc_options |= SHADER_OPT(GRAYSCALE);
+     }
++    if (mRdp->screen_door > 0.0f) {
++        cc_options |= SHADER_OPT(SCREEN_DOOR);
++    }
+     if (mRdp->loaded_texture[0].masked) {
+         cc_options |= SHADER_OPT(TEXEL0_MASK);
+     }
+@@ -3494,6 +3518,70 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
      return false;
  }
  
 +// @coop: post effects (bloom, colour grading, ...) on the framebuffer being drawn to
++// @coop: screen-door fade (G_SCREENDOOR). What was batched so far is drawn with the old value first.
++bool gfx_screen_door_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    float hide = (float)(cmd->words.w1 & 0xFF) / 255.0f;
++
++    if (hide != gfx->mRdp->screen_door) {
++        gfx->Flush();
++        gfx->mRdp->screen_door = hide;
++        gfx->mRapi->SetScreenDoor(hide);
++    }
++    return false;
++}
++
 +bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
 +    Interpreter* gfx = mInstance.lock().get();
 +    F3DGfx* cmd = *cmd0;
@@ -1873,15 +1964,25 @@ index 607909ec..3147e477 100644
  bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      F3DGfx* cmd = *cmd0;
-@@ -3967,6 +4038,7 @@ static constexpr UcodeHandler otrHandlers = {
+@@ -3967,6 +4055,8 @@ static constexpr UcodeHandler otrHandlers = {
      { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
      { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
      { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
 +    { OTR_G_POSTFX, { "G_POSTFX", gfx_postfx_handler_custom } },
++    { OTR_G_SCREENDOOR, { "G_SCREENDOOR", gfx_screen_door_handler_custom } },
  };
  
  static constexpr UcodeHandler f3dex2Handlers = {
-@@ -4356,7 +4428,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4306,6 +4396,8 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     mRapi->ClearFramebuffer(false, true);
+     mRdp->viewport_or_scissor_changed = true;
+     mRenderingState.viewport = {};
++    mRdp->screen_door = 0.0f; // @coop: every frame starts with no screen-door fade
++    mRapi->SetScreenDoor(0.0f);
+     mRenderingState.scissor = {};
+ 
+     auto dbg = Ship::Context::GetInstance()->GetGfxDebugger();
+@@ -4356,7 +4448,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
@@ -1904,7 +2005,15 @@ index 607909ec..3147e477 100644
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4631,6 +4718,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4559,6 +4666,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint32_t shader_id1, struct CCFeat
+     cc_features->opt_alpha_threshold = (shader_id1 & SHADER_OPT(ALPHA_THRESHOLD)) != 0;
+     cc_features->opt_invisible = (shader_id1 & SHADER_OPT(INVISIBLE)) != 0;
+     cc_features->opt_grayscale = (shader_id1 & SHADER_OPT(GRAYSCALE)) != 0;
++    cc_features->opt_screen_door = (shader_id1 & SHADER_OPT(SCREEN_DOOR)) != 0;
+ 
+     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
+     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);
+@@ -4631,6 +4739,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -1945,10 +2054,34 @@ index 607909ec..3147e477 100644
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index e9e3f3b4..c6b7f65f 100644
+index e9e3f3b4..d2ef506a 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
-@@ -333,6 +333,7 @@ struct ColorCombiner {
+@@ -77,6 +77,7 @@ enum class ShaderOpts {
+     TEXEL0_BLEND,
+     TEXEL1_BLEND,
+     USE_SHADER,
++    SCREEN_DOOR, // @coop: G_SCREENDOOR
+     MAX
+ };
+ 
+@@ -107,6 +108,7 @@ struct CCFeatures {
+     bool opt_alpha_threshold;
+     bool opt_invisible;
+     bool opt_grayscale;
++    bool opt_screen_door; // @coop
+     bool usedTextures[2];
+     bool used_masks[2];
+     bool used_blend[2];
+@@ -293,6 +295,7 @@ struct RDP {
+     uint32_t other_mode_l, other_mode_h;
+     uint64_t combine_mode;
+     bool grayscale;
++    float screen_door; // @coop: share of pixels hidden by G_SCREENDOOR (0 = off)
+     ShaderMod current_shader;
+ 
+     uint8_t prim_lod_fraction;
+@@ -333,6 +336,7 @@ struct ColorCombiner {
  
  struct RenderingState {
      uint8_t depth_test_and_mask; // 1: depth test, 2: depth mask
@@ -1956,7 +2089,7 @@ index e9e3f3b4..c6b7f65f 100644
      bool decal_mode;
      bool alpha_blend;
      struct XYWidthHeight viewport, scissor;
-@@ -345,6 +346,8 @@ struct FBInfo {
+@@ -345,6 +349,8 @@ struct FBInfo {
      uint32_t applied_width, applied_height; // Up-scaled for the viewport
      uint32_t native_width, native_height;   // Max "native" size of the screen, used for up-scaling
      bool resize;                            // Scale to match the viewport
@@ -1965,7 +2098,7 @@ index e9e3f3b4..c6b7f65f 100644
  };
  
  struct MaskedTextureEntry {
-@@ -499,6 +502,13 @@ class Interpreter {
+@@ -499,6 +505,13 @@ class Interpreter {
      uintptr_t mSegmentPointers[MAX_SEGMENT_POINTERS]{};
  
      bool mFbActive{};
@@ -1980,15 +2113,17 @@ index e9e3f3b4..c6b7f65f 100644
      std::map<int, FBInfo>::iterator mActiveFrameBuffer;
      std::map<int, FBInfo> mFrameBuffers;
 diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
-index d212d59a..0c7c0aa4 100644
+index d212d59a..5e9ab40e 100644
 --- a/src/graphic/Fast3D/lus_gbi.h
 +++ b/src/graphic/Fast3D/lus_gbi.h
-@@ -70,6 +70,8 @@ constexpr int8_t OTR_G_MOVEMEM_HASH = OPCODE(0x42);
+@@ -70,6 +70,10 @@ constexpr int8_t OTR_G_MOVEMEM_HASH = OPCODE(0x42);
  constexpr int8_t OTR_G_LOAD_SHADER = OPCODE(0x43);
  constexpr int8_t RDP_G_SETTILESIZE_INTERP = OPCODE(0x44);
  constexpr int8_t RDP_G_SETTARGETINTERPINDEX = OPCODE(0x45);
 +// @coop: post effects on the frame being drawn (w0 low byte: 1 = scene, before the HUD; 2 = final, whole picture)
 +constexpr int8_t OTR_G_POSTFX = OPCODE(0x46);
++// @coop: screen-door fade for what is drawn next (w1: 0-255 of the pixels left out in an ordered pattern; 0 = off)
++constexpr int8_t OTR_G_SCREENDOOR = OPCODE(0x47);
  
  /*
   * The following commands are the "generated" RDP commands; the user
