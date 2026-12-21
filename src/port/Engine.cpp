@@ -1020,6 +1020,17 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
         // can never reach it. With the flag off ImGui clamps tall popups into the window and
         // scrolls them, so they land on the head-locked panel like the rest of the menu.
         ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+        // @vrcoop: the headset starts with the F1 menu closed. libultraship saves whether the menu bar was open
+        // (gOpenMenuBar) and opens it again at the next start; in the headset that put the menu in front of
+        // Player 1, holding Player 1's controls, before the game had even started. Once, on the first frame here.
+        static bool sVrMenuClosedAtStart = false;
+        if (!sVrMenuClosedAtStart) {
+            sVrMenuClosedAtStart = true;
+            if (gui->GetMenuBar() != nullptr && gui->GetMenuBar()->IsVisible()) {
+                GameUI::CloseMenuBar();
+                SPDLOG_INFO("VR: the menu was left open last time; the headset starts with it closed");
+            }
+        }
         const bool menuOpen = gui->GetMenuOrMenubarVisible();
         {
             static bool sVrMenuWasOpen = false; // @vrcoop: so a headset run can be followed in the log

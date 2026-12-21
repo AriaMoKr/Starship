@@ -46,7 +46,9 @@ The VR controllers work as the first pad, in gameplay and in every menu:
 
 In the headset the F1 menu is worked with the flight controls (the stick click opens it, the stick
 moves around in it, A picks), so its Reset and Quit ask first, with Keep playing selected: a stray
-stick click and a burst of fire can't reset the game. Keep playing and B close the menu.
+stick click and a burst of fire can't reset the game. Keep playing and B close the menu. The game
+always starts in the headset with this menu closed, even if it was left open when the game was last
+closed.
 
 Right Stick Turning (off by default, in both option menus) adds steering on the right stick's X axis;
 it retires the flick-to-answer gesture so a hard turn can't answer a call - Y still answers.

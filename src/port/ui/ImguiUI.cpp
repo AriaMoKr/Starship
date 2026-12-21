@@ -580,7 +580,7 @@ static bool MenuIsInHeadset() {
 
 // Closes the F1 menu the way its toggle (F1, or the stick click in VR) does, so the game gets its
 // controls back.
-static void CloseMenuBar() {
+void GameUI::CloseMenuBar() {
     auto wnd = Ship::Context::GetInstance()->GetWindow();
     auto gui = wnd->GetGui();
     if (gui->GetMenuBar()) {
@@ -610,7 +610,7 @@ static void DrawHeadsetConfirm() {
     if (sCloseMenuWhenReleased && !ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) &&
         !ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         sCloseMenuWhenReleased = false;
-        CloseMenuBar();
+        GameUI::CloseMenuBar();
         return;
     }
     const bool asked = sHeadsetConfirmAsked;
