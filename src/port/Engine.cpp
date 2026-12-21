@@ -938,6 +938,17 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     if (!vrActive) {
         VrUnlistImGuiMenuGamepads(); // @vrcoop: the headset session ended (or never ran) with the menu open
     }
+    if (vr_exit_requested()) {
+        // @vrcoop: the player quit from the headset's own menu (Meta's Quit). The runtime stopped the
+        // session, and the game used to carry on flat on the monitor, unseen; close it instead, like
+        // the menu's Quit (in co-op that ends Player 2's game too).
+        static bool sVrQuitClosing = false;
+        if (!sVrQuitClosing) {
+            sVrQuitClosing = true;
+            SPDLOG_INFO("VR: quit from the headset's menu, closing the game");
+            wnd->Close();
+        }
+    }
     if (vr_is_requested() && !vrActive) {
         // Booting: advance the OpenXR session and close any frame it begins (safe no-op otherwise) so
         // the active loop starts clean next frame; then fall through to the flat render so the desktop

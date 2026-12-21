@@ -29,6 +29,12 @@ extern "C" bool vr_is_requested(void) { return sRequested; }
 static bool sGameSuppressed = false;
 extern "C" void vr_set_game_suppressed(bool suppressed) { sGameSuppressed = suppressed; }
 
+// --- quit from the headset (@vrcoop) ------------------------------------------------------------
+// Set when the runtime ends the XR experience for good (XR_SESSION_STATE_EXITING), which is what
+// quitting from the headset's own menu does (Meta's Quit). Engine.cpp closes the game on it.
+static bool sExitRequested = false;
+extern "C" bool vr_exit_requested(void) { return sExitRequested; }
+
 #if defined(_WIN32) || defined(__ANDROID__)
 
 #if defined(_WIN32)
@@ -1284,6 +1290,15 @@ static void vr_poll_events(void) {
                 xrEndSession(sSession);
                 sRunning = false;
                 printf("[VR] session stopped.\n");
+            } else if (e->state == XR_SESSION_STATE_EXITING) {
+                // @vrcoop: after the stop above, the runtime asks the app to end its XR experience
+                // and not restart it: the player quit from the headset's own menu (Meta's Quit), or
+                // the runtime is shutting down. The game used to carry on flat on the monitor,
+                // unseen; Engine.cpp closes it instead.
+                sExitRequested = true;
+                printf("[VR] session exiting: the headset asked the game to quit.\n");
+            } else if (e->state == XR_SESSION_STATE_LOSS_PENDING) {
+                printf("[VR] session lost (XR_SESSION_STATE_LOSS_PENDING).\n"); // @vrcoop: log only
             }
         } else if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED) {
             vr_log_active_profiles(); // which controller profile each hand actually bound to

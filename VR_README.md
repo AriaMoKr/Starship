@@ -20,6 +20,9 @@ Start your VR runtime first (Quest Link, Air Link, Virtual Desktop, or SteamVR) 
 Starship.exe (or play_vr.bat). On first launch, pick your Star Fox 64 US ROM so it can build sf64.o2r;
 there's no game data in the exe.
 
+Quitting from the headset's own menu (Meta's Quit, for example) closes the game, like Quit in the F1
+menu.
+
 ## Motion controllers
 
 The VR controllers work as the first pad, in gameplay and in every menu:
@@ -40,6 +43,10 @@ The VR controllers work as the first pad, in gameplay and in every menu:
 - menu button: pause (Start)
 - Y: answer ROB and incoming radio calls (C-Right)
 - X: pause - for controllers whose menu button belongs to the system (PSVR2)
+
+In the headset the F1 menu is worked with the flight controls (the stick click opens it, the stick
+moves around in it, A picks), so its Reset and Quit ask first, with Keep playing selected: a stray
+stick click and a burst of fire can't reset the game. Keep playing and B close the menu.
 
 Right Stick Turning (off by default, in both option menus) adds steering on the right stick's X axis;
 it retires the flick-to-answer gesture so a hard turn can't answer a call - Y still answers.
@@ -63,7 +70,8 @@ With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens
   it the default gamepad layout (saved, and changeable in the controller settings like port 1's).
 - The F1 menu shows only in the headset; the monitor keeps Player 2's view while it's open. It takes
   only Player 1's controllers: Player 2 keeps flying, and Player 2's gamepad can't move around in it.
-  Player 1's ship flies straight on until the menu is closed, as in one-player VR.
+  Player 1's ship flies straight on until the menu is closed, as in one-player VR. Reset and Quit ask
+  first and end the game for both players, as quitting from the headset's own menu does.
 - Player 2's view has the radio, the boss health bar, the all-range countdown, the circular wipe and
   the screen fades. The level start and level clear status screens show only in the headset.
 - Player 2's view is drawn once per game frame, without the frame smoothing the headset gets.

@@ -39,6 +39,10 @@ bool vr_is_active(void);
 // flat play). Set by the game only around building Player 2's flat view.
 void vr_set_game_suppressed(bool suppressed);
 
+// True once the runtime has ended the XR experience for good (XR_SESSION_STATE_EXITING): the player
+// quit from the headset's own menu (Meta's Quit). Engine.cpp then closes the game.
+bool vr_exit_requested(void);
+
 // Mixed Reality (XR_FB_passthrough). _supported: the runtime created a passthrough layer at boot.
 // _active: MR is toggled on this frame -> the eye background is transparent and the real room is
 // composited behind the game. Renderer/engine branch on _active (clear color, background suppression).

@@ -565,10 +565,106 @@ void DrawMenuBarIcon() {
     }
 }
 
+// @vrcoop: in the headset the menu is worked with the flight controls. The left stick click that
+// opens it is the flight stick's own click, the stick moves around in it, A (fire) picks, and it opens
+// on "Starship" - so a stray click and two shots picked Reset, the first item, and ended the game (for
+// both players in co-op). While the menu is in the headset, Reset and Quit ask first, with "Keep
+// playing" selected; that and B close the menu, so a burst of fire or bombs ends up back in the game.
+enum class HeadsetConfirm { Reset, Quit };
+static HeadsetConfirm sHeadsetConfirm = HeadsetConfirm::Reset;
+static bool sHeadsetConfirmAsked = false; // DrawHeadsetConfirm opens the question, this same frame
+
+static bool MenuIsInHeadset() {
+    return vr_is_requested() && vr_is_active();
+}
+
+// Closes the F1 menu the way its toggle (F1, or the stick click in VR) does, so the game gets its
+// controls back.
+static void CloseMenuBar() {
+    auto wnd = Ship::Context::GetInstance()->GetWindow();
+    auto gui = wnd->GetGui();
+    if (gui->GetMenuBar()) {
+        gui->GetMenuBar()->Hide();
+    }
+    if (wnd->IsFullscreen()) {
+        wnd->SetMouseCapture(!(gui->GetMenuOrMenubarVisible() || wnd->ShouldForceCursorVisibility()));
+    }
+    if (!gui->GetMenuOrMenubarVisible()) {
+        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    }
+}
+
+// The press that answers the question is still down when it's handled. Closing the menu at once would
+// pass it on to the game (B would fire a smart bomb), so the menu closes once it's let go.
+static bool sCloseMenuWhenReleased = false;
+
+// Called after the menu bar, in the same window, so OpenPopup and BeginPopupModal share one ID.
+static void DrawHeadsetConfirm() {
+    static const char* kPopupId = "##HeadsetConfirm";
+    static int sLastFrame = -1;
+    const int frame = ImGui::GetFrameCount();
+    if (frame != sLastFrame + 1) {
+        sCloseMenuWhenReleased = false; // the menu was closed in between (the stick click)
+    }
+    sLastFrame = frame;
+    if (sCloseMenuWhenReleased && !ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) &&
+        !ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        sCloseMenuWhenReleased = false;
+        CloseMenuBar();
+        return;
+    }
+    const bool asked = sHeadsetConfirmAsked;
+    if (asked) {
+        sHeadsetConfirmAsked = false;
+        ImGui::OpenPopup(kPopupId);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kPopupId, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
+                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+    if (ImGui::IsWindowAppearing() && !asked) {
+        // The menu was closed with the question up (the stick click) and is open again: drop it.
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    const bool reset = (sHeadsetConfirm == HeadsetConfirm::Reset);
+    ImGui::TextUnformatted(reset ? "Reset the game?" : "Quit the game?");
+    if (CVarGetInteger("gCoopSplitscreen", 0)) {
+        ImGui::TextUnformatted("This ends the game for both players.");
+    }
+    UIWidgets::Spacer(0);
+    bool keepPlaying = ImGui::Button("Keep playing");
+    ImGui::SetItemDefaultFocus();
+    ImGui::SameLine();
+    const bool confirmed = ImGui::Button(reset ? "Reset" : "Quit");
+    keepPlaying |= ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false); // B
+    if (confirmed) {
+        ImGui::CloseCurrentPopup();
+        if (reset) {
+            gNextGameState = GSTATE_BOOT;
+            sCloseMenuWhenReleased = true;
+        } else {
+            Ship::Context::GetInstance()->GetWindow()->Close();
+        }
+    } else if (keepPlaying) {
+        ImGui::CloseCurrentPopup();
+        sCloseMenuWhenReleased = true;
+    }
+    ImGui::EndPopup();
+}
+
 void DrawGameMenu() {
     if (UIWidgets::BeginMenu("Starship")) {
         if (UIWidgets::MenuItem("Reset", "F4")) {
-            gNextGameState = GSTATE_BOOT;
+            if (MenuIsInHeadset()) {
+                sHeadsetConfirm = HeadsetConfirm::Reset; // @vrcoop: ask first, see above
+                sHeadsetConfirmAsked = true;
+            } else {
+                gNextGameState = GSTATE_BOOT;
+            }
         }
 #if !defined(__SWITCH__) && !defined(__WIIU__)
 
@@ -578,7 +674,12 @@ void DrawGameMenu() {
 #endif
 
         if (UIWidgets::MenuItem("Quit")) {
-            Ship::Context::GetInstance()->GetWindow()->Close();
+            if (MenuIsInHeadset()) {
+                sHeadsetConfirm = HeadsetConfirm::Quit; // @vrcoop: ask first
+                sHeadsetConfirmAsked = true;
+            } else {
+                Ship::Context::GetInstance()->GetWindow()->Close();
+            }
         }
         ImGui::EndMenu();
     }
@@ -1287,4 +1388,5 @@ void GameMenuBar::DrawElement() {
 
         ImGui::EndMenuBar();
     }
+    DrawHeadsetConfirm(); // @vrcoop
 }
