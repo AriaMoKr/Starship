@@ -55,6 +55,7 @@
 #if defined(ENABLE_VR) && defined(_WIN32)
 #include <SDL2/SDL.h>
 #include <imgui_impl_sdl2.h> // ImGui_ImplSDL2_SetGamepadMode - force the menu pad nav to (re)open the device
+#include <imgui_internal.h>  // @vrcoop: ImGui::AddContextHook (VrKeepImGuiGamepadKeys)
 #endif
 
 #ifdef __SWITCH__
@@ -579,6 +580,32 @@ static void VrUnlistImGuiMenuGamepads() {
     sVrMenuPadsListed = false;
 }
 
+// @vrcoop: ImGui lets go of every gamepad key at the start of a frame unless its backend says a gamepad is there
+// (ImGuiBackendFlags_HasGamepad). ImGui's SDL backend sets that flag afresh in its own NewFrame, which runs after the
+// feeds below, and only when it reads a gamepad itself, so the feeds setting it themselves was undone. With co-op
+// on and Player 2's the only gamepad, the menu reads none once it's open (VrSetImGuiMenuGamepads), and the
+// headset's left stick click, A, B and stick were let go of before ImGui saw them: the menu opened (every gamepad was
+// still read then) but couldn't be used or closed. With no gamepad plugged in, the headset couldn't open it either.
+// So a hook at the very start of ImGui::NewFrame, after the backend's NewFrame, turns the flag back on in the game
+// frames these feeds send keys; RunCommands clears the mark at the start of each game frame.
+static bool sVrSentImGuiGamepadKeys = false;
+
+static void VrKeepImGuiGamepadKeys() {
+    static bool sHooked = false;
+    if (!sHooked) {
+        ImGuiContextHook hook;
+        hook.Type = ImGuiContextHookType_NewFramePre;
+        hook.Callback = [](ImGuiContext* ctx, ImGuiContextHook*) {
+            if (sVrSentImGuiGamepadKeys) {
+                ctx->IO.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            }
+        };
+        ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
+        sHooked = true;
+    }
+    sVrSentImGuiGamepadKeys = true;
+}
+
 // Feed ImGui's menu gamepad navigation directly from the SDL controllers, INDEPENDENT of OS window
 // focus. In VR the headset compositor holds focus, so the desktop SDL window is "background" and ImGui's
 // SDL2 backend auto-read (SDL_GameControllerGetButton) returns 0 for every button -> menu renders but
@@ -602,7 +629,7 @@ static void VrFeedImGuiGamepadNav() {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
-    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    VrKeepImGuiGamepadKeys(); // @vrcoop
     auto btn = [&](ImGuiKey key, SDL_GameControllerButton b) {
         bool down = false;
         for (int p = 0; p < padCount; p++) {
@@ -683,11 +710,11 @@ static void VrSdlPadStickClicks(bool menuOpen) {
     }
     if (l != sPrevL) {
         if (l && sLDebounce == 0) {
-            ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            VrKeepImGuiGamepadKeys(); // @vrcoop
             ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadBack, true);
             sLDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
         } else if (!l) {
-            ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            VrKeepImGuiGamepadKeys(); // @vrcoop
             ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadBack, false);
         }
     }
@@ -710,7 +737,6 @@ static void VrFeedImGuiFromVrControllers(bool menuOpen) {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
-    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     unsigned vb = vr_controller_buttons();
     // Menubar toggle (see Gui::StartFrame) - fires ON PRESS so the menu feels instant, edge-fed with
     // the chatter debounce (a bouncing stick-click switch can't strobe the menu). Recentering is the
@@ -725,9 +751,11 @@ static void VrFeedImGuiFromVrControllers(bool menuOpen) {
         if (back != sPrevBack) {
             if (back && sBackDebounce == 0) {
                 io.AddKeyEvent(ImGuiKey_GamepadBack, true);
+                VrKeepImGuiGamepadKeys(); // @vrcoop
                 sBackDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
             } else if (!back) {
                 io.AddKeyEvent(ImGuiKey_GamepadBack, false);
+                VrKeepImGuiGamepadKeys(); // @vrcoop
             }
             sPrevBack = back;
         }
@@ -735,6 +763,7 @@ static void VrFeedImGuiFromVrControllers(bool menuOpen) {
     if (!menuOpen) {
         return;
     }
+    VrKeepImGuiGamepadKeys(); // @vrcoop
     io.AddKeyEvent(ImGuiKey_GamepadFaceDown, (vb & VR_BTN_A) != 0);   // activate (right trigger = pointer click)
     io.AddKeyEvent(ImGuiKey_GamepadFaceRight, (vb & VR_BTN_B) != 0);  // cancel / back
     float ls[2];
@@ -935,6 +964,7 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
 
 #if defined(ENABLE_VR) && defined(_WIN32)
     const bool vrActive = vr_is_requested() && vr_is_active();
+    sVrSentImGuiGamepadKeys = false; // @vrcoop: the menu feeds below mark it again (VrKeepImGuiGamepadKeys)
     if (!vrActive) {
         VrUnlistImGuiMenuGamepads(); // @vrcoop: the headset session ended (or never ran) with the menu open
     }
@@ -1032,8 +1062,10 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
             }
             if (sNavKick == 2) {
                 ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadFaceLeft, true); // the "Menu" tap
+                VrKeepImGuiGamepadKeys(); // @vrcoop
             } else if (sNavKick == 1) {
                 ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadFaceLeft, false);
+                VrKeepImGuiGamepadKeys(); // @vrcoop
             }
         } else if (sVrMenuNavArmed) {
             ImGui::GetIO().MouseDrawCursor = false;
