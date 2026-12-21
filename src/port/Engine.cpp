@@ -597,6 +597,11 @@ static void VrKeepImGuiGamepadKeys() {
         hook.Type = ImGuiContextHookType_NewFramePre;
         hook.Callback = [](ImGuiContext* ctx, ImGuiContextHook*) {
             if (sVrSentImGuiGamepadKeys) {
+                static bool sSaid = false;
+                if (!sSaid && !(ctx->IO.BackendFlags & ImGuiBackendFlags_HasGamepad)) {
+                    SPDLOG_INFO("VR: the menu reads no gamepad, so the headset's buttons are kept for it");
+                    sSaid = true;
+                }
                 ctx->IO.BackendFlags |= ImGuiBackendFlags_HasGamepad;
             }
         };
@@ -753,6 +758,10 @@ static void VrFeedImGuiFromVrControllers(bool menuOpen) {
                 io.AddKeyEvent(ImGuiKey_GamepadBack, true);
                 VrKeepImGuiGamepadKeys(); // @vrcoop
                 sBackDebounce = VR_STICK_CLICK_DEBOUNCE_TICKS;
+                SPDLOG_INFO("VR: left stick click, sent to the menu as its toggle (menu {})", // @vrcoop
+                            menuOpen ? "open" : "closed");
+            } else if (back) {
+                SPDLOG_INFO("VR: left stick click ignored, too soon after the last one"); // @vrcoop
             } else if (!back) {
                 io.AddKeyEvent(ImGuiKey_GamepadBack, false);
                 VrKeepImGuiGamepadKeys(); // @vrcoop
@@ -1012,6 +1021,13 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
         // scrolls them, so they land on the head-locked panel like the rest of the menu.
         ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
         const bool menuOpen = gui->GetMenuOrMenubarVisible();
+        {
+            static bool sVrMenuWasOpen = false; // @vrcoop: so a headset run can be followed in the log
+            if (menuOpen != sVrMenuWasOpen) {
+                SPDLOG_INFO("VR: the headset menu {}", menuOpen ? "is open" : "closed");
+                sVrMenuWasOpen = menuOpen;
+            }
+        }
         float vrMouseX = 0.0f, vrMouseY = 0.0f;
         bool vrMouseValid = false;
         static bool sVrMenuNavArmed = false;

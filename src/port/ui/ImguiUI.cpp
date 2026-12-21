@@ -617,6 +617,8 @@ static void DrawHeadsetConfirm() {
     if (asked) {
         sHeadsetConfirmAsked = false;
         ImGui::OpenPopup(kPopupId);
+        SPDLOG_INFO("Headset menu: asking \"{}\"",
+                    sHeadsetConfirm == HeadsetConfirm::Reset ? "Reset the game?" : "Quit the game?");
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(kPopupId, nullptr,
@@ -643,6 +645,7 @@ static void DrawHeadsetConfirm() {
     keepPlaying |= ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false); // B
     if (confirmed) {
         ImGui::CloseCurrentPopup();
+        SPDLOG_INFO("Headset menu: {} chosen", reset ? "Reset" : "Quit");
         if (reset) {
             gNextGameState = GSTATE_BOOT;
             sCloseMenuWhenReleased = true;
@@ -651,6 +654,7 @@ static void DrawHeadsetConfirm() {
         }
     } else if (keepPlaying) {
         ImGui::CloseCurrentPopup();
+        SPDLOG_INFO("Headset menu: Keep playing chosen");
         sCloseMenuWhenReleased = true;
     }
     ImGui::EndPopup();
