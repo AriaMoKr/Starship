@@ -148,6 +148,45 @@ int main() {
         }
     }
 
+    // 16. A level started with one pad (number 1): a second pad with a lower number joins as Player 2
+    {
+        CoopPadMemory m;
+        auto o = CoopPlanGamepads({ { 10, 1 } }, true, 2, true, m);
+        Expect("alone", o, { { 10, 0 } });
+        o = CoopPlanGamepads({ { 10, 1 }, { 11, 0 } }, true, 2, true, m);
+        Expect("lower number joins mid-level", o, { { 10, 0 }, { 11, 1 } });
+        o = CoopPlanGamepads({ { 11, 0 } }, true, 2, true, m);
+        Expect("P1's pad gone", o, { { 11, 1 } });
+        o = CoopPlanGamepads({ { 11, 0 }, { 12, 1 } }, true, 2, true, m);
+        Expect("P1's pad back", o, { { 12, 0 }, { 11, 1 } });
+    }
+    // 17. Mixed brands: an Xbox pad takes number 0 mid-level and pushes a PlayStation pad to number 1
+    {
+        CoopPadMemory m;
+        CoopPlanGamepads({ { 20, 0 } }, true, 3, true, m);
+        auto o = CoopPlanGamepads({ { 20, 1 }, { 21, 0 } }, true, 3, true, m);
+        Expect("number taken over", o, { { 20, 0 }, { 21, 1 } });
+        o = CoopPlanGamepads({ { 20, 1 }, { 21, 0 }, { 22, 2 } }, true, 3, true, m);
+        Expect("third joins", o, { { 20, 0 }, { 21, 1 }, { 22, 2 } });
+    }
+    // 18. Two pads drop out together and come back in the other order: each gets its own player back
+    {
+        CoopPadMemory m;
+        CoopPlanGamepads({ { 10, 0 }, { 11, 1 }, { 12, 2 }, { 13, 3 } }, true, 4, true, m);
+        CoopPlanGamepads({ { 10, 0 }, { 12, 2 } }, true, 4, true, m);
+        CoopPlanGamepads({ { 10, 0 }, { 12, 2 }, { 14, 3 } }, true, 4, true, m);
+        auto o = CoopPlanGamepads({ { 10, 0 }, { 12, 2 }, { 14, 3 }, { 15, 1 } }, true, 4, true, m);
+        Expect("two back", o, { { 10, 0 }, { 15, 1 }, { 12, 2 }, { 14, 3 } });
+    }
+    // 19. Every pad off and on again mid-level
+    {
+        CoopPadMemory m;
+        CoopPlanGamepads({ { 10, 1 }, { 11, 0 } }, true, 2, true, m);
+        CoopPlanGamepads({}, true, 2, true, m);
+        auto o = CoopPlanGamepads({ { 12, 0 }, { 13, 1 } }, true, 2, true, m);
+        Expect("all back", o, { { 12, 0 }, { 13, 1 } });
+    }
+
     std::printf("%d checks, %d failures\n", sChecks, sFailures);
     return (sFailures == 0) ? 0 : 1;
 }

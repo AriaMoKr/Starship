@@ -37,6 +37,65 @@ index 915d19c5..f36db859 100644
  #define gsSPResetFB(pkt)                          \
      {                                             \
          Gfx* _g = (Gfx*)(pkt);                    \
+diff --git a/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp b/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
+index 51e2efa6..37410268 100644
+--- a/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
++++ b/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
+@@ -1,4 +1,6 @@
+ #include "ConnectedPhysicalDeviceManager.h"
++#include <spdlog/spdlog.h>
++#include <utility>
+ 
+ namespace Ship {
+ ConnectedPhysicalDeviceManager::ConnectedPhysicalDeviceManager() {
+@@ -49,6 +51,9 @@ void ConnectedPhysicalDeviceManager::HandlePhysicalDeviceDisconnect(int32_t sdlJ
+ }
+ 
+ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
++    // The previous handles are closed at the end, once every pad that's still here has been opened again (SDL counts
++    // the opens), so unplugged pads are let go and the others are never interrupted
++    auto previousGamepads = std::move(mConnectedSDLGamepads);
+     mConnectedSDLGamepads.clear();
+     mConnectedSDLGamepadNames.clear();
+ 
+@@ -58,16 +63,33 @@ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
+             continue;
+         }
+ 
++        // The pad may be gone again already, or be held by another program
+         auto gamepad = SDL_GameControllerOpen(i);
++        if (gamepad == nullptr) {
++            SPDLOG_WARN("Couldn't open gamepad {}: {}", i, SDL_GetError());
++            continue;
++        }
+         auto instanceId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gamepad));
++        if (mConnectedSDLGamepads.contains(instanceId)) {
++            SDL_GameControllerClose(gamepad);
++            continue;
++        }
+         auto name = SDL_GameControllerName(gamepad);
+ 
+         mConnectedSDLGamepads[instanceId] = gamepad;
+-        mConnectedSDLGamepadNames[instanceId] = name;
+-
+-        for (uint8_t port = 1; port < 4; port++) {
+-            mIgnoredInstanceIds[port].insert(instanceId);
++        mConnectedSDLGamepadNames[instanceId] = (name != nullptr) ? name : "Controller";
++
++        // Only new pads start out on port 1 alone. A pad that was already here keeps its ports: this also runs when
++        // another device comes or goes, and must not take pads away from the other players
++        if (!previousGamepads.contains(instanceId)) {
++            for (uint8_t port = 1; port < 4; port++) {
++                mIgnoredInstanceIds[port].insert(instanceId);
++            }
+         }
+     }
++
++    for (const auto& [instanceId, gamepad] : previousGamepads) {
++        SDL_GameControllerClose(gamepad);
++    }
+ }
+ } // namespace Ship
 diff --git a/src/graphic/Fast3D/Fast3dWindow.cpp b/src/graphic/Fast3D/Fast3dWindow.cpp
 index ca3abf0a..54f2eb98 100644
 --- a/src/graphic/Fast3D/Fast3dWindow.cpp

@@ -37,6 +37,15 @@ Everything since v0.9.5 first came out on 20 December.
   dark strip where a wall meets the edge of the picture.
 - **Lights hit the right side of walls and floors that run along your line of sight.** Some were lit as if they faced
   away, differently for each player.
+- **Controllers for Players 2, 3 and 4 no longer go dead.** When Windows announced the connected controllers again (when
+  another one was switched on or off at a bad moment, for example), those players' controllers could stop controlling
+  anything until they were reconnected.
+- **Whoever is flying keeps their ship when another controller joins.** If a level was started with one controller,
+  switching on a second one could hand Player 1's ship to the newcomer. New controllers now always get a free player.
+- A controller that can't be opened, or has no name, can't crash the game any more, and controllers that are switched
+  off are let go properly.
+- These controller fixes were added to the v0.9.6 download late on 21 December, a few hours after it came out. The game
+  won't offer them as an update, so if you installed v0.9.6 before that, download and run the installer again.
 
 ## v0.9.5 Public Beta (20 December 2026)
 

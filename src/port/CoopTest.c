@@ -11,6 +11,7 @@
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
+//   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
 //
 // The test log lines all start with "[cooptest]" in logs/Starship.log.
 
@@ -429,6 +430,21 @@ void CoopTest_Monitor(void) {
                     gPlayer[i].shields = 255;
                 }
             }
+        }
+    }
+
+    // STARSHIP_COOP_PADLOG=1: which player each controller really drives
+    if (CoopTest_Env("STARSHIP_COOP_PADLOG") != NULL) {
+        static bool sPushed[4];
+        for (i = 0; i < 4; i++) {
+            bool pushed = (abs(gControllerHold[i].stick_x) > 40) || (abs(gControllerHold[i].stick_y) > 40);
+            if ((gControllerPress[i].button != 0) || (pushed && !sPushed[i])) {
+                char pl[96];
+                snprintf(pl, sizeof(pl), "pad t=%.1f P%d press %04X stick %d,%d state %d", now - sStart, i + 1,
+                         gControllerPress[i].button, gControllerHold[i].stick_x, gControllerHold[i].stick_y, gGameState);
+                CoopTest_File(pl);
+            }
+            sPushed[i] = pushed;
         }
     }
 
