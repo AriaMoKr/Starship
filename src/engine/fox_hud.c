@@ -1542,6 +1542,13 @@ void HUD_PauseScreen_Update(void) {
                     gLastGameState = GSTATE_PLAY;
                     gStarCount = 0;
                     break;
+                } else if (gCoopMode && ((gCurrentLevel == LEVEL_VENOM_1) || (gCurrentLevel == LEVEL_VENOM_2) ||
+                                         (gCurrentLevel == LEVEL_VENOM_ANDROSS))) {
+                    // @coop: the world map can only start Venom's easy route, from its first level. So on Venom, Retry
+                    // restarts the level you're in on the spot (no life lost either). From Aria's co-op fork (f0a130ab)
+                    Audio_PlayDeathSequence(); // the usual Retry sound; it also ends the silence of the pause
+                    sPauseScreenIwork[0] = 5;
+                    break;
                 } else if (gCoopMode) {
                     // @coop: Retry goes back to the world map (no life lost), where the level can be picked again
                     Coop_ReturnToMap();

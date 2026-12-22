@@ -1619,6 +1619,11 @@ void Map_Setup_Retry(void) {
     D_menu_801CDA18 = 0.0f;
     D_menu_801CDA1C = 0.0f;
 
+    // This level wasn't finished, so there's nothing to choose: A starts it. Without this, A or START could open the
+    // menu for a finished level, where "Retry course" costs a life and "Change course" skips the level. From Aria's
+    // co-op fork (f0a130ab)
+    D_menu_801CEFD0 = true;
+
     D_menu_801CD974 = 1;
     D_menu_801CD97C = 1;
     D_menu_801CD94C = 0;
