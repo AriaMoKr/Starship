@@ -309,6 +309,19 @@ typedef enum PfxBloomKind {
     PFX_BLOOM_HULL = 5, // the players' ships and the Great Fox
     PFX_BLOOM_GLOW = 6, // engine glows, lasers, explosions (full bloom)
 } PfxBloomKind;
+// @coop: stereo 3D (see Stereo_Mark in fox_game.c): how what's drawn next gets its depth
+typedef enum StereoKind {
+    STEREO_FLAT = 0,  // at the screen: HUD, menus
+    STEREO_SCENE = 1, // by its distance
+    STEREO_SKY = 2,   // as far away as it gets
+    STEREO_HUD = 3,   // at the HUD's own depth
+    STEREO_BEGIN = 4  // a view begins (with its sky)
+} StereoKind;
+#define STEREO_COCKPIT_DISTANCE 120.0f // in the cockpit view, what's outside sits at the screen at this distance
+void Stereo_Mark(s32 mode);
+void Stereo_MarkConsole(f32 nearness); // the same, for something solid right at the eyes (the cockpit's console)
+void Stereo_MarkScene(f32 nearness); // the scene, but further away than drawn (0: infinitely far, 1: as drawn)
+void Stereo_BeginCutscene(void);     // a scene seen by the cutscene camera (title, ending)
 // @coop: Aquas per-player submarine state (lock-on, torpedo); returns false (nothing swapped) for Player 1
 bool Coop_AquasSwapIn(Player* player);
 void Coop_AquasSwapOut(Player* player);

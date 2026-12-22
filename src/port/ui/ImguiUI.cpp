@@ -745,6 +745,7 @@ static const char* coopLayouts[] = {
     "Over and under (widescreen)",
     "Over and under (16:9 each)",
     "Separate window for Player 2 (16:9 each)",
+    "Side by side (16:9 each)",
 };
 static const char* coopPlayerCounts[] = { "2 players", "3 players", "4 players" };
 static const char* coopLayouts3[] = {
@@ -795,8 +796,13 @@ struct PfxLightDef {
     const char* ownColour;      // the game picks the colour (described here); null: a colour picker
 };
 static const PfxLightDef sPfxLightDefs[] = {
-    { "Laser", "Player lasers", "Every player's lasers and charge shots. Each lights things in the same colour as that "
-      "player's shots (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
+    { "Laser", "Player lasers", "Every player's lasers. Each lights things in the same colour as that player's shots: "
+      "in co-op their engine colour, in single player green (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
+      "each player's shot colour" },
+    { "Charge", "Charge shots", "A charge shot on its way, in its player's shot colour", 0.35f, 1.0f, 0.45f, 2.4f,
+      300.0f, 30.0f, 4000.0f, nullptr, "each player's shot colour" },
+    { "ChargeBurst", "Charge shot bursts", "A charge shot bursting: grows with the burst, then fades with it, in its "
+      "player's shot colour", 0.35f, 1.0f, 0.45f, 3.0f, 700.0f, 30.0f, 10000.0f, nullptr,
       "each player's shot colour" },
     { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr,
       nullptr },
@@ -858,6 +864,9 @@ static void PfxRecommendedLook() {
         { "gPfxLBlastBright", 16.83f },      { "gPfxLBlastSpread", 10000.0f },   { "gPfxLExplosionR", 1.0f },
         { "gPfxLExplosionG", 0.74f },        { "gPfxLExplosionB", 0.3f },        { "gPfxLExplosionBright", 6.76f },
         { "gPfxLExplosionSpread", 2674.0f }, { "gPfxLBoosterBright", 6.54f },
+        // Charge shots as they looked when they shared the laser and explosion lights
+        { "gPfxLChargeBright", 8.75f },      { "gPfxLChargeSpread", 550.0f },    { "gPfxLChargeBurstBright", 6.76f },
+        { "gPfxLChargeBurstSpread", 2674.0f },
     };
     PfxResetAll();
     for (auto c : sOn) {
@@ -1098,6 +1107,87 @@ void DrawPostFxMenu() {
     }
 }
 
+static const char* stereoFormats[] = { "Side by side", "Top and bottom" };
+static const char* groundFlickerModes[] = { "Off", "On (N64-like)", "On (no vanishing)" };
+
+// Two players' screen layout: in the Co-op menu, and in the 3D menu
+static void CoopLayoutCombo(const char* label) {
+    UIWidgets::CVarCombobox(label, "gCoopLayout", coopLayouts, {
+            .tooltip = "Side by side (4:3): two 4:3 screens next to each other.\n"
+                       "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
+                       "window.\n"
+                       "Over and under (16:9 each): Player 1 on top, Player 2 below, each a 16:9 picture, "
+                       "centered with black bars at the sides.\n"
+                       "Separate window: Player 1 stays in this window and Player 2 gets a window of its own "
+                       "that you can drag to another monitor. Both are 16:9. Double-click the Player 2 window "
+                       "(or press F11 in it) for full screen; closing it goes back to side by side. "
+                       "DirectX only.\n"
+                       "Side by side (16:9 each): two 16:9 pictures next to each other, with black bars above and "
+                       "below.",
+            .defaultIndex = 0,
+        });
+}
+
+void DrawStereoMenu() {
+    if (UIWidgets::BeginMenu("3D")) {
+        ImGui::Dummy(ImVec2(300, 0.0f));
+        UIWidgets::CVarCheckbox("Stereo 3D", "gStereo3D", {
+                .tooltip = "For 3D TVs and projectors: draws the game once for each eye and packs both into one "
+                           "picture. Put the game in full screen, then switch your TV to the same 3D format with its "
+                           "remote. This menu shows in both halves; the mouse works in either. For two players, the "
+                           "over and under layouts suit 3D best (pick one below). DirectX 11 only, and it takes "
+                           "about twice the work to draw."
+            });
+        const bool on = CVarGetInteger("gStereo3D", 0) != 0;
+        UIWidgets::CVarCombobox("3D format", "gStereoFormat", stereoFormats, {
+                .tooltip = "Match it to your TV's 3D mode. Side by side suits active glasses (powered, they need "
+                           "charging). Top and bottom suits passive glasses (light, like in a cinema).",
+                .defaultIndex = 0,
+            });
+        UIWidgets::CVarCheckbox("Swap eyes", "gStereoSwap",
+                                { .tooltip = "Tick this if near things look far away and far things look near" });
+        if (CVarGetInteger("gCoopPlayers", 2) == 2) {
+            CoopLayoutCombo("Two-player screens");
+        }
+        UIWidgets::Spacer(0);
+        const char* strengthTip = "How deep the picture goes. Turn it down if your eyes get tired or far things look "
+                                  "doubled";
+        PfxSlider("Flying: 3D strength", "gStereoStrength", 0.0f, 1.0f, 0.4f, on, strengthTip);
+        PfxSlider("Flying: screen distance", "gStereoScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. 1 is your own ship. Lower: everything goes deeper into the TV. "
+                  "Higher: your ship and nearby things come out of it");
+        PfxSlider("Cockpit: 3D strength", "gStereoCockpitStrength", 0.0f, 1.0f, 0.4f, on, strengthTip);
+        PfxSlider("Cockpit: screen distance", "gStereoCockpitScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. At 1 nearly everything outside is behind the cockpit's frame. "
+                  "Higher: near things come out of the screen");
+        PfxSlider("Cutscenes: 3D strength", "gStereoCutsceneStrength", 0.0f, 1.0f, 0.25f, on, strengthTip);
+        PfxSlider("Cutscenes: screen distance", "gStereoCutsceneScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. 1 is what the camera looks at. Lower: everything goes deeper into "
+                  "the TV. Higher: more of it comes out");
+        UIWidgets::Spacer(0);
+        PfxSlider("HUD depth", "gStereoHud", 0.5f, 3.0f, 0.8f, on,
+                  "Where the shield, bombs, radio and other displays float. 1 is at the screen, lower in front of it, "
+                  "higher behind it");
+        UIWidgets::CVarCombobox("Ground flicker fix", "gZFightingMode", groundFlickerModes, {
+                .tooltip = "Keeps flat details on the ground (roads, markings) from flickering against it. On by "
+                           "itself in 3D",
+                .defaultIndex = on ? 1u : 0u,
+            });
+        if (UIWidgets::Button("Recommended 3D settings", { .tooltip = "Puts the sliders above back" })) {
+            for (const char* name : { "gStereoStrength", "gStereoScreen", "gStereoCockpitStrength",
+                                      "gStereoCockpitScreen", "gStereoCutsceneStrength", "gStereoCutsceneScreen",
+                                      "gStereoHud", "gZFightingMode" }) {
+                CVarClear(name);
+            }
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        UIWidgets::Spacer(0);
+        ImGui::TextDisabled("Post effects work in 3D. Menus and the map stay at the screen");
+        ImGui::TextDisabled("Extra player windows (separate monitors) aren't in 3D");
+        ImGui::EndMenu();
+    }
+}
+
 extern "C" void SaveState_Request(int what);
 extern "C" bool SaveState_Have(void);
 
@@ -1150,18 +1240,7 @@ void DrawCoopMenu() {
                 .defaultIndex = 0,
             });
         } else
-        UIWidgets::CVarCombobox("Screen layout", "gCoopLayout", coopLayouts, {
-                .tooltip = "Side by side: two 4:3 screens next to each other.\n"
-                           "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
-                           "window.\n"
-                           "Over and under (16:9 each): Player 1 on top, Player 2 below, each a 16:9 picture, "
-                           "centered with black bars at the sides.\n"
-                           "Separate window: Player 1 stays in this window and Player 2 gets a window of its own "
-                           "that you can drag to another monitor. Both are 16:9. Double-click the Player 2 window "
-                           "(or press F11 in it) for full screen; closing it goes back to side by side. "
-                           "DirectX only.",
-                .defaultIndex = 0,
-            });
+            CoopLayoutCombo("Screen layout");
         UIWidgets::Spacer(0);
         UIWidgets::CVarCombobox("Enemy health", "gCoopEnemyHealth", coopEnemyHealth, {
                 .tooltip = "Makes enemies and bosses tougher for a bigger team. Health bars look the same; they "
@@ -1421,6 +1500,10 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawPostFxMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawStereoMenu();
 
         ImGui::SetCursorPosY(0.0f);
 

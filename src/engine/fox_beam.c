@@ -155,6 +155,8 @@ void PlayerShot_Impact(PlayerShot* shot) {
         } else {
             if (gVersusMode) {
                 var_v0_2 = shot->sourceId + 10;
+            } else if ((shot->sourceId >= 0) && (shot->sourceId < 4)) {
+                var_v0_2 = 20 + shot->sourceId; // @coop: the burst in its player's laser colour
             } else {
                 var_v0_2 = 12;
             }
@@ -1101,17 +1103,25 @@ void PlayerShot_DrawHitmark(PlayerShot* shot) {
     }
 }
 
-// @coop: each player's laser colour (Player 1 keeps the stock green); the hyper laser is purple for everyone.
-// Returns false for the stock look (no tint). The light a laser gives off uses the same colour
+// @coop: each player's shot colour. In co-op every shot (lasers at any strength, charge shots, Landmaster shots,
+// muzzle flashes) is a lighter version of that player's engine colour: Player 1 blue, Player 2 red, Player 3 green,
+// Player 4 gold. In single player the shots keep the stock look, with the hyper laser purple.
+// Returns false for the stock look (no tint; r, g, b still hold the stock green, for the light a shot gives off)
 bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b) {
     static const u8 sColors[4][3] = {
-        { 90, 255, 110 },  // Player 1: green (stock)
+        { 70, 140, 255 },  // Player 1: blue
         { 255, 70, 60 },   // Player 2: red
-        { 60, 210, 255 },  // Player 3: cyan (like their radar colour)
-        { 255, 195, 50 },  // Player 4: gold (like their engine)
+        { 90, 255, 110 },  // Player 3: green
+        { 255, 185, 40 },  // Player 4: gold
     };
     if ((player < 0) || (player >= 4)) {
         return false;
+    }
+    if (gCoopMode && !gVersusMode) {
+        *r = sColors[player][0];
+        *g = sColors[player][1];
+        *b = sColors[player][2];
+        return true;
     }
     if (gLaserStrength[player] == LASERS_HYPER) {
         *r = 190;
@@ -1119,10 +1129,10 @@ bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b) {
         *b = 255;
         return true;
     }
-    *r = sColors[player][0];
-    *g = sColors[player][1];
-    *b = sColors[player][2];
-    return gCoopMode && (player != 0);
+    *r = 90;
+    *g = 255;
+    *b = 110;
+    return false;
 }
 
 static void PlayerShot_DrawLaserStock(PlayerShot* shot);
@@ -1452,7 +1462,16 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
                     Matrix_SetGfxMtx(&gMasterDisp);
                     RCP_SetupDL_68();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
-                    gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 0);
+                    {
+                        // @coop: a Landmaster's shot in its player's colour
+                        u8 cr, cg, cb;
+
+                        if (gCoopMode && Coop_ShotColor(shot->sourceId, &cr, &cg, &cb)) {
+                            gDPSetEnvColor(gMasterDisp++, cr, cg, cb, 0);
+                        } else {
+                            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 0);
+                        }
+                    }
                     gSPClearGeometryMode(gMasterDisp++, G_CULL_BACK);
                     gSPDisplayList(gMasterDisp++, D_landmaster_3006940);
                 }
@@ -1525,7 +1544,15 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
                                 break;
                         }
                     } else {
-                        gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+                        // @coop: the charge shot is drawn in its player's laser colour, like their lasers
+                        u8 cr, cg, cb;
+
+                        if ((shot->sourceId >= 0) && (shot->sourceId < 4) &&
+                            Coop_ShotColor(shot->sourceId, &cr, &cg, &cb)) {
+                            gDPSetEnvColor(gMasterDisp++, cr, cg, cb, 255);
+                        } else {
+                            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+                        }
                     }
                     Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
                     Matrix_SetGfxMtx(&gMasterDisp);

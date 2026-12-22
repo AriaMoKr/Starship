@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.9.6 Public Beta (21 December 2026)
+
+Everything since v0.9.5 first came out on 20 December.
+
+### New
+- **Every shot in its player's engine colour.** In co-op, each player's lasers (at every strength, the hyper laser
+  included), muzzle flashes, Landmaster shots, the charge building up on the nose, the charge shot and its burst are
+  all a lighter version of that player's engine colour: Player 1 blue, Player 2 red, Player 3 green, Player 4 gold.
+  Their lights use the same colour. Single player keeps the stock green.
+- **Charge shot lights of their own** (Post Effects > Dynamic lights > Shots): "Charge shots" and "Charge shot
+  bursts" each have their own brightness and spread, apart from the lasers. A burst's light grows with the burst and
+  fades with it.
+- **Stereo 3D for 3D TVs and projectors** (3D menu, off by default, DirectX 11). Side by side or top and bottom, with
+  a switch to swap the eyes. Works with one to four players in one window. The two-player layout can be picked in the
+  3D menu too.
+  - Flying, the cockpit view and cutscenes each have their own 3D strength and screen distance.
+  - The HUD floats at its own depth. Stars, planets and the sun are far away, with the lens flares between the sun and
+    you. The title and ending scenes are in 3D too; menus and the map stay at the screen.
+  - Post effects are worked out for each eye, so ambient occlusion and lights stay on the surfaces they belong to.
+  - The menus show in both eyes, and the mouse works in either half. Extra player windows aren't in 3D.
+  - Ground flicker fix for roads and markings, on by itself in 3D.
+  - Checked by comparing the two eyes' pictures on a normal screen, not yet on a real 3D TV.
+- **Side by side (16:9 each)**: a new two-player layout with two 16:9 pictures next to each other. Over and under
+  (16:9 each) is still there. Pick it in the Co-op menu or the 3D menu.
+- **Scenery draw distance** slider (Graphics menu, 100% to 400%) and **Fade in scenery** option, for less pop-in in
+  on-rails levels. Both were added to the v0.9.5 download on 21 December, a day after it came out, so anyone who
+  installed v0.9.5 on the first day gets them now. They're described in full under v0.9.5 below.
+
+### Changed
+- **Player lasers in co-op have new colours.** They were green, red, cyan and gold, and purple for everyone with the
+  hyper laser. Now they're blue, red, green and gold, like the engines, and the hyper laser keeps its player's colour.
+
+### Fixed
+- **Ambient occlusion no longer puts a mottled grey over big flat walls** (the battleships in Sector Y, for one), or a
+  dark strip where a wall meets the edge of the picture.
+- **Lights hit the right side of walls and floors that run along your line of sight.** Some were lit as if they faced
+  away, differently for each player.
+
 ## v0.9.5 Public Beta (20 December 2026)
 
 The last big step before 1.0: co-op for three and four players, plus a full QA pass.

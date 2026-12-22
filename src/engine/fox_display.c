@@ -9,6 +9,22 @@
 #include "port/hooks/list/EngineEvent.h"
 #include "port/mods/PortEnhancements.h"
 
+extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
+
+// @coop: in co-op a muzzle flash is in its player's shot colour: a pale core over the full colour. Returns false
+// outside co-op (the caller sets the stock colours)
+static bool Display_CoopMuzzleColor(s32 player, s32 alpha) {
+    u8 r, g, b;
+
+    if (!gCoopMode || !Coop_ShotColor(player, &r, &g, &b)) {
+        return false;
+    }
+    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, r + (255 - r) * 3 / 4, g + (255 - g) * 3 / 4, b + (255 - b) * 3 / 4,
+                    alpha);
+    gDPSetEnvColor(gMasterDisp++, r, g, b, alpha);
+    return true;
+}
+
 // f32 path1 = 0.0f;
 // f32 path2 = 0.0f;
 
@@ -399,8 +415,10 @@ void Display_LandmasterMuzzleFlash(Player* player) {
             Matrix_Scale(gGfxMatrix, 0.5f, 0.5f, 0.5f, MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
             RCP_SetupDL(&gMasterDisp, SETUPDL_67);
-            gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+            if (!Display_CoopMuzzleColor(player->num, 255)) {
+                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
+                gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+            }
             gSPDisplayList(gMasterDisp++, aOrbDL);
         }
     }
@@ -759,7 +777,10 @@ void Display_Arwing(Player* player, s32 reflectY) {
             Matrix_Translate(gGfxMatrix, 0.0f, -8.0f, 5.0f, MTXF_APPLY);
             Matrix_RotateY(gGfxMatrix, M_PI, MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
+            // @coop: stereo 3D: the console is about 20 units away, right at the eyes. Around the screen instead
+            Stereo_MarkConsole(20.0f / STEREO_COCKPIT_DISTANCE);
             gSPDisplayList(gMasterDisp++, aAwCockpitViewDL);
+            Stereo_Mark(STEREO_SCENE);
             Matrix_Pop(&gGfxMatrix);
         }
     } else {
@@ -1054,6 +1075,17 @@ void Display_UnusedShield(Player* player) {
     }
 }
 
+// @coop: the charge building up on the nose is in that player's laser colour, like the charge shot it becomes
+static void Display_ChargeGlowColor(s32 player) {
+    u8 r, g, b;
+
+    if (Coop_ShotColor(player, &r, &g, &b)) {
+        gDPSetEnvColor(gMasterDisp++, r, g, b, 128);
+    } else {
+        gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+    }
+}
+
 void Display_ArwingLaserCharge(Player* player) {
     Vec3f spC4 = { 0.0f, -5.0f, 60.0f };
     Vec3f spB8 = { 0.0f, -14.0f, 60.0f };
@@ -1109,7 +1141,7 @@ void Display_ArwingLaserCharge(Player* player) {
                     break;
             }
         } else {
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+            Display_ChargeGlowColor(player->num);
         }
 
         Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
@@ -1153,8 +1185,10 @@ void Display_ArwingLaserCharge(Player* player) {
 
         switch (laserStrength) {
             case LASERS_SINGLE:
-                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
-                gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
+                if (!Display_CoopMuzzleColor(player->num, 128)) {
+                    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
+                    gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
+                }
                 if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
                     Matrix_MultVec3f(gCalcMatrix, &spB8, &sp94);
                 } else {
@@ -1180,7 +1214,8 @@ void Display_ArwingLaserCharge(Player* player) {
 
             case LASERS_TWIN:
             case LASERS_HYPER:
-                if (laserStrength == LASERS_TWIN) {
+                if (Display_CoopMuzzleColor(player->num, (laserStrength == LASERS_TWIN) ? 128 : 160)) {
+                } else if (laserStrength == LASERS_TWIN) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
                     gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
                 } else {
@@ -1263,7 +1298,7 @@ void Display_LandmasterLaserCharge(Player* player) {
                     break;
             }
         } else {
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+            Display_ChargeGlowColor(player->num);
         }
 
         Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
@@ -1959,6 +1994,7 @@ void Display_Update(void) {
     Matrix_MultVec3f(gCalcMatrix, &tempVec, &playerCamUp);
     // @coop: selective bloom weights from here until the scene's post effects
     Pfx_BloomBegin();
+    Stereo_Mark(STEREO_BEGIN); // @coop: stars, sky and sun are infinitely far away
     if (gStarCount != 0) {
         gStarfieldRoll = DEG_TO_RAD(gPlayer[0].camRoll);
         Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z);
@@ -1969,7 +2005,8 @@ void Display_Update(void) {
     Background_DrawBackdrop();
     Pfx_BloomTag(PFX_BLOOM_AUTO);
     Background_DrawSun();
-    
+    Stereo_Mark(STEREO_SCENE);
+
     Matrix_Push(&gGfxMatrix);
     Matrix_LookAt(gGfxMatrix, gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z,
                   playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
@@ -2096,14 +2133,18 @@ void Display_Update(void) {
 
     // @port: post effects stop here, so the lens flare is part of the scene but the reticles, lock-on and wingman
     // markers stay crisp and true to colour
+    Stereo_Mark(STEREO_SKY);
     Background_DrawLensFlare();
     Pfx_MarkSceneEarly();
+    Stereo_Mark(STEREO_SCENE);
 
     Display_ActorMarks();
     Display_LockOnIndicator();
 
     if (sDrawCockpit) {
+        Stereo_Mark(STEREO_FLAT); // (so close to the eye that it would tear apart in 3D)
         Display_CockpitGlass();
+        Stereo_Mark(STEREO_SCENE);
     }
 
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
@@ -2123,9 +2164,11 @@ void Display_Update(void) {
         Turret_Draw(gPlayer);
     }
 
+    Stereo_Mark(gVersusMode ? STEREO_HUD : STEREO_FLAT);
     if (gVersusMode && ((camPlayer->state == PLAYERSTATE_ACTIVE) || (camPlayer->state == PLAYERSTATE_U_TURN))) {
         HUD_Draw();
         HUD_EdgeArrows_Update();
+        Stereo_Mark(STEREO_FLAT);
     }
 
     if (bigJump) {

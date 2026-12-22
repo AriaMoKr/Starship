@@ -1149,6 +1149,7 @@ void Ending_Draw(void) {
     Matrix_Push(&gGfxMatrix);
     Matrix_LookAt(gGfxMatrix, gCsCamEyeX, gCsCamEyeY, gCsCamEyeZ, gCsCamAtX, gCsCamAtY, gCsCamAtZ, 0.0f, 100.0f, 0.0f,
                   MTXF_NEW);
+    Stereo_BeginCutscene(); // @coop
 
     switch (D_ending_80196D00) {
         case 1:
@@ -1170,7 +1171,9 @@ void Ending_Draw(void) {
 
     Ending_8018CE20(D_ending_80196D04);
     D_ending_80196D04++;
+    Stereo_Mark(STEREO_HUD); // @coop
     Radio_Draw();
+    Stereo_Mark(STEREO_FLAT);
 
     if (gGameState == GSTATE_ENDING) {
         DrawBorders();

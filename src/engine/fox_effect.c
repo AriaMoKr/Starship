@@ -5,6 +5,8 @@
  */
 
 #include "global.h"
+
+extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
 #include "assets/ast_blue_marine.h"
 #include "assets/ast_arwing.h"
 #include "assets/ast_bg_space.h"
@@ -306,6 +308,19 @@ void Effect_Effect384_Draw(Effect384* this) {
         case 13:
             gDPSetEnvColor(gMasterDisp++, 32, 32, 255, this->unk_44);
             break;
+        case 20: // @coop: a charge shot's burst, in its player's laser colour (20 + player)
+        case 21:
+        case 22:
+        case 23: {
+            u8 r, g, b;
+
+            if (Coop_ShotColor(this->unk_4C - 20, &r, &g, &b)) {
+                gDPSetEnvColor(gMasterDisp++, r, g, b, this->unk_44);
+            } else {
+                gDPSetEnvColor(gMasterDisp++, 32, 255, 32, this->unk_44);
+            }
+            break;
+        }
     }
 
     gSPDisplayList(gMasterDisp++, aOrbDL);

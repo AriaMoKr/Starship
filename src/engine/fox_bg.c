@@ -1196,6 +1196,8 @@ void Background_DrawLensFlare(void) {
             Matrix_RotateX(gGfxMatrix, M_PI / 2, MTXF_APPLY);
         }
         Matrix_SetGfxMtx(&gMasterDisp);
+        // @coop: stereo 3D: the flares sit between the sun (infinitely far) and the lens, as in the VR version
+        Stereo_MarkScene(0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f));
         alpha = *lensFlareAlpha;
         if (i >= 5) {
             alpha *= alphaMod;

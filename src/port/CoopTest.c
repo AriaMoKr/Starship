@@ -9,6 +9,8 @@
 //                                    ships at full shields; otherwise they can die, and Player 1 never runs out of lives.
 //   STARSHIP_COOP_TEST_SECONDS=<n>   quit after n seconds (without saving settings)
 //   STARSHIP_COOP_SEED=<n>           bot random seed
+//   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
+//                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
 //
 // The test log lines all start with "[cooptest]" in logs/Starship.log.
 
@@ -185,6 +187,30 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
     if ((port == 0) && (gPlayer != NULL) && (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO)) {
         pad->button = ((sBotFrame % 20) == 0) ? START_BUTTON : 0;
         pad->stick_x = pad->stick_y = 0;
+        pad->err_no = 0;
+        return true;
+    }
+
+    // STARSHIP_COOP_BOT_CALM=1: a tidy formation for screenshots
+    if (playing && (gPlayer != NULL) && (gPlayer[port].state == PLAYERSTATE_ACTIVE) && !gVersusMode &&
+        (gLevelMode == LEVELMODE_ON_RAILS) &&
+        (CoopTest_Env("STARSHIP_COOP_BOT_CALM") != NULL)) {
+        static const f32 sLaneX[4] = { -90.0f, 230.0f, -400.0f, 540.0f };
+        static const f32 sLaneY[4] = { 60.0f, 130.0f, 170.0f, 40.0f };
+        Player* player = &gPlayer[port];
+        f32 wave = sBotFrame * 0.03f + port * 1.7f;
+        f32 dx = player->xPath + sLaneX[port] + SIN_DEG(wave * 57.3f) * 90.0f - player->pos.x;
+        f32 dy = player->yPath + sLaneY[port] + SIN_DEG(wave * 40.0f) * 60.0f - player->pos.y;
+        s32 step = (sBotFrame + port * 45) % 180;
+
+        if (step < 90) {
+            buttons |= ((step % 5) == 0) ? gShootButton[port] : 0;
+        } else if (step < 160) {
+            buttons |= gShootButton[port];
+        }
+        pad->button = buttons;
+        pad->stick_x = (s8) CLAMP(dx * 0.25f, -45.0f, 45.0f);
+        pad->stick_y = (s8) CLAMP(-dy * 0.25f, -45.0f, 45.0f);
         pad->err_no = 0;
         return true;
     }
@@ -386,6 +412,11 @@ void CoopTest_Monitor(void) {
                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 40.0f, 1.0f);
             LUSLOG_INFO("[cooptest] %s", "enemy laser fired at Player 2");
         }
+    }
+    // STARSHIP_COOP_COCKPIT=1: Player 1 flies in the cockpit view, the others don't
+    if ((CoopTest_Env("STARSHIP_COOP_COCKPIT") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
+        (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
+        gPlayer[0].alternateView = true;
     }
     // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
     if (gGameState == GSTATE_PLAY) {

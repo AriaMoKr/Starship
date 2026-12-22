@@ -8,7 +8,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-public%20beta-orange">
 </p>
 
-<p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying through Corneria, a 2x2 grid of 16:9 views" width="900"></p>
+<p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour lighting up the water" width="900"></p>
 
 **Starship: Co-op Unleashed** lets you play **Star Fox 64 co-op on PC**: local split screen for two, three or four
 players through the whole campaign, free, on Windows, Steam Deck and Linux. Your friends fly the entire game with you,
@@ -25,7 +25,7 @@ modded by **RionRage**.
 | | Download | How to install |
 |---|---|---|
 | **Windows 10 / 11** | [**Starship-Coop-Unleashed-Setup.exe**](https://github.com/RionRage/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-Setup.exe) | Run it, pick your ROM, click **Install**. It can add the game to Steam for you. No admin rights needed. |
-| **Steam Deck / Linux** | [**Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz**](https://github.com/RionRage/starfox64-starship-coop/releases/download/v0.9.0/Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz) | In Desktop Mode, extract it and double-click `install.sh`. It adds the game to Steam (with Proton) so you can play from Game Mode. (This is still v0.9.0; the v0.9.5 Steam Deck package is coming.) |
+| **Steam Deck / Linux** | [**Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz**](https://github.com/RionRage/starfox64-starship-coop/releases/download/v0.9.0/Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz) | In Desktop Mode, extract it and double-click `install.sh`. It adds the game to Steam (with Proton) so you can play from Game Mode. (This is still v0.9.0; a newer Steam Deck package is coming.) |
 
 1. **Install** with the download for your system.
 2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
@@ -51,8 +51,8 @@ page instead.
   your best score for each planet, even when you replay it.
 - **All-range battles your way.** In all-range mode, players can shoot each other for half damage, but can't lock on
   to each other. Each player has their own radar: Player 2 is purple on it, Player 3 cyan and Player 4 orange.
-- **Color-coded engines.** Player 1's engine burns blue, Player 2's red, Player 3's green and Player 4's gold, so you
-  can always tell who's who.
+- **Color-coded engines and shots.** Player 1's engine burns blue, Player 2's red, Player 3's green and Player 4's
+  gold. Lasers and charge shots match, and so does the light they throw, so you can always tell who's who.
 - **Retry the smart way.** Choosing **Retry** from the pause menu takes everyone back to the world map, without losing
   a life.
 - **Tougher enemies, if you want them.** The **Enemy health** option makes enemies and bosses take 2, 3 or 4 times as
@@ -74,6 +74,7 @@ level starts.
 | Layout | Best for |
 |---|---|
 | **Side by side (4:3)** | The classic look: two full 4:3 screens next to each other. |
+| **Side by side (16:9 each)** | Two 16:9 pictures next to each other. |
 | **Over and under (widescreen)** | Big TVs: Player 1 on top, Player 2 below, each as wide as the screen. |
 | **Over and under (16:9 each)** | Two proper 16:9 pictures, one above the other. |
 | **Separate window for Player 2** | Two monitors: drag Player 2's 16:9 window to the second screen. Double-click it, or press F11 in it, for full screen. |
@@ -93,6 +94,23 @@ level starts.
   <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
 </p>
 <p align="center"><img src="docs/screenshots/two-windows.png" alt="The separate Player 2 window, ready to drag to a second monitor" width="900"></p>
+
+## Looks: post effects, lights and stereo 3D
+
+All optional, off by default, and for DirectX 11. Press **F1** to find them.
+
+- **Post Effects menu.** Bloom, ambient occlusion, smoothing, sharpening, color grading and more. **Recommended look**
+  turns on a tuned set in one click. None of it touches the HUD.
+- **Dynamic lights.** Lasers, charge shots, bombs, explosions, engines and rings light up the ground, walls and ships
+  around them.
+- **Less pop-in.** In the Graphics menu, **Scenery draw distance** makes scenery appear further ahead, and **Fade in
+  scenery** fades it in.
+- **Stereo 3D for 3D TVs and projectors.** Side by side or top and bottom, for one to four players in one window, with
+  separate depth settings for flying, the cockpit and cutscenes. It's in the **3D** menu. It has only been checked on
+  a normal screen so far, not on a real 3D TV, so please
+  [report anything that looks wrong](https://github.com/RionRage/starfox64-starship-coop/issues).
+
+<p align="center"><img src="docs/screenshots/four-players-city.png" alt="Four players over Corneria City with ambient occlusion, bloom and dynamic lights on" width="900"></p>
 
 Everything else from Starship is still here: high frame rates with smooth interpolation, widescreen, custom mods,
 enhancements and cheats.
@@ -157,7 +175,7 @@ To make the release downloads, build the Release configuration, then run:
 powershell -ExecutionPolicy Bypass -File packaging\make-release.ps1
 ```
 
-The version comes from `include/coop_version.h`. Tag the GitHub release `v<version>` (for example `v0.9.5`) and attach
+The version comes from `include/coop_version.h`. Tag the GitHub release `v<version>` (for example `v0.9.6`) and attach
 both files from `dist\`. The in-game update check looks for the newest tag.
 
 ## Credits

@@ -276,15 +276,21 @@ void Game_Draw(s32 playerNum) {
         case DRAW_NONE:
             break;
         case DRAW_TITLE:
+            Stereo_Mark(STEREO_SKY); // @coop: stereo 3D: behind the menus and planets, the stars are far away
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_TITLE_DRAW, NULL);
             break;
         case DRAW_OPTION:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_OPTION_DRAW, NULL);
             break;
         case DRAW_MAP:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_MAP_DRAW, NULL);
             break;
         case DRAW_PLAY:
@@ -303,6 +309,7 @@ void Game_Draw(s32 playerNum) {
             func_pause_800A3CA0();
             break;
         case DRAW_ENDING:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
             gPlayerNum = playerNum;
             Ending_Draw();
@@ -387,7 +394,9 @@ typedef enum {
     PFX_LIGHT_EXPLOSION,
     PFX_LIGHT_BOOSTER,
     PFX_LIGHT_RING,
-    PFX_LIGHT_BOSS
+    PFX_LIGHT_BOSS,
+    PFX_LIGHT_CHARGE,      // a charge shot on its way
+    PFX_LIGHT_CHARGE_BURST // a charge shot bursting
 } PfxLightKind;
 #define PFX_MAX_LIGHTS 32
 #define PFX_LIGHT_FLOATS 9 // view-space x, y, z, kind, size (scales reach), fade (scales brightness), r, g, b (r < 0:
@@ -710,6 +719,124 @@ void Pfx_BloomTag(s32 kind) {
     }
 }
 
+// Stereo 3D (3D menu). Flying, the cockpit view and cutscenes each have their own 3D, as in the VR version
+typedef struct {
+    const char* strengthVar;
+    f32 strength;
+    const char* screenVar;
+} StereoSet;
+static const StereoSet sStereoSets[3] = {
+    { "gStereoStrength", 0.4f, "gStereoScreen" },
+    { "gStereoCockpitStrength", 0.4f, "gStereoCockpitScreen" },
+    { "gStereoCutsceneStrength", 0.25f, "gStereoCutsceneScreen" },
+};
+#define STEREO_CS_SLOT 4 // (0-3 are the players' views)
+static f32 sStereoScreen[5];
+static f32 sStereoStrength[5];
+static Vec3f sStereoEye[5];
+static s32 sStereoSlot;
+
+// 0 flying, 1 inside the cockpit, 2 a cutscene
+static s32 Stereo_PlayerSet(Player* player) {
+    switch (player->state) {
+        case PLAYERSTATE_LEVEL_INTRO:
+        case PLAYERSTATE_NEXT:
+        case PLAYERSTATE_LEVEL_COMPLETE:
+        case PLAYERSTATE_ENTER_WARP_ZONE:
+        case PLAYERSTATE_START_360:
+            return 2;
+        case PLAYERSTATE_ACTIVE:
+            return (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) ? 1 : 0;
+        default:
+            return 0;
+    }
+}
+
+static void Stereo_Emit(s32 mode, f32 nearness) {
+    gsSPPostFx(gMasterDisp++, 12);
+    (gMasterDisp - 1)->words.w0 |= (u32) (CLAMP(nearness, 0.0f, 1.0f) * 255.0f) << 8;
+    (gMasterDisp - 1)->words.w1 = ((u32) (mode & 3) << 8) | ((u32) sStereoScreen[sStereoSlot] << 16);
+}
+
+// A view begins: how strong its 3D is, and how far away the things are that sit exactly at the screen (what the
+// view is about, moved by the 3D menu's "Screen distance"). Both ease over when they change, except at a camera cut
+static void Stereo_Begin(s32 slot, s32 set, Vec3f* eye, f32 dist) {
+    f32 strength = CLAMP(CVarGetFloat(sStereoSets[set].strengthVar, sStereoSets[set].strength), 0.0f, 1.0f);
+    f32 screen = CLAMP(dist, 60.0f, 500.0f) * CLAMP(CVarGetFloat(sStereoSets[set].screenVar, 1.0f), 0.2f, 4.0f);
+    f32 moved = sqrtf(SQ(eye->x - sStereoEye[slot].x) + SQ(eye->y - sStereoEye[slot].y) +
+                      SQ(eye->z - sStereoEye[slot].z));
+
+    if ((sStereoScreen[slot] <= 0.0f) || (moved > 250.0f)) {
+        sStereoScreen[slot] = screen;
+        sStereoStrength[slot] = strength;
+    } else {
+        // (quicker towards something near, so it doesn't jump out of the screen meanwhile)
+        sStereoScreen[slot] += (screen - sStereoScreen[slot]) * ((screen < sStereoScreen[slot]) ? 0.2f : 0.08f);
+        sStereoStrength[slot] += (strength - sStereoStrength[slot]) * 0.08f;
+    }
+    sStereoEye[slot] = *eye;
+    sStereoSlot = slot;
+    gsSPPostFx(gMasterDisp++, 13);
+    (gMasterDisp - 1)->words.w1 = (u32) (sStereoStrength[slot] * 65535.0f);
+}
+
+static bool Stereo_On(void) {
+    if (CVarGetInteger("gStereo3D", 0)) {
+        return true;
+    }
+    sStereoScreen[sPfxSlot & 3] = sStereoScreen[STEREO_CS_SLOT] = 0.0f;
+    return false;
+}
+
+// What's drawn next is flat (STEREO_FLAT: menus, fades), the 3D scene (STEREO_SCENE), the sky (STEREO_SKY) or the HUD
+void Stereo_Mark(s32 mode) {
+    if (!Stereo_On()) {
+        return;
+    }
+    if (mode == STEREO_BEGIN) {
+        Player* player = &gPlayer[gPlayerNum];
+        s32 set = Stereo_PlayerSet(player);
+        f32 fx = gPlayCamAt.x - gPlayCamEye.x;
+        f32 fy = gPlayCamAt.y - gPlayCamEye.y;
+        f32 fz = gPlayCamAt.z - gPlayCamEye.z;
+        f32 dist = sqrtf(SQ(fx) + SQ(fy) + SQ(fz)); // in cutscenes: what the camera looks at
+
+        if (set == 1) {
+            dist = STEREO_COCKPIT_DISTANCE; // the cockpit's frame is the screen; what's outside is behind it
+        } else if ((player->state == PLAYERSTATE_ACTIVE) && (dist > 1.0f)) {
+            // The view's own ship (the submarine's camera is much closer than the Arwing's)
+            dist = ((player->pos.x - gPlayCamEye.x) * fx + (player->pos.y - gPlayCamEye.y) * fy +
+                    (player->trueZpos + player->zPath - gPlayCamEye.z) * fz) / dist;
+        }
+        Stereo_Begin(sPfxSlot & 3, set, &gPlayCamEye, dist);
+        mode = STEREO_SKY;
+    }
+    Stereo_Emit(mode, 1.0f);
+}
+
+void Stereo_MarkScene(f32 nearness) {
+    if (Stereo_On()) {
+        Stereo_Emit(STEREO_SCENE, nearness);
+    }
+}
+
+void Stereo_MarkConsole(f32 nearness) {
+    if (Stereo_On()) {
+        Stereo_Emit(STEREO_SCENE, nearness);
+        (gMasterDisp - 1)->words.w1 |= 1 << 10; // (so AO and lights know that what's this close is drawn this way)
+    }
+}
+
+void Stereo_BeginCutscene(void) {
+    if (Stereo_On()) {
+        Vec3f eye = { gCsCamEyeX, gCsCamEyeY, gCsCamEyeZ };
+
+        Stereo_Begin(STEREO_CS_SLOT, 2, &eye,
+                     sqrtf(SQ(gCsCamAtX - gCsCamEyeX) + SQ(gCsCamAtY - gCsCamEyeY) + SQ(gCsCamAtZ - gCsCamEyeZ)));
+        Stereo_Emit(STEREO_SCENE, 1.0f);
+    }
+}
+
 // Post effects on the 3D scene drawn so far, before the HUD. Tells the renderer this view's camera, the sun's
 // direction and where the lasers, bombs and explosions are
 static void Pfx_MarkScene(void) {
@@ -781,17 +908,22 @@ static void Pfx_MarkScene(void) {
                 case PLAYERSHOT_TANK:
                 case PLAYERSHOT_ON_FOOT:
                 case PLAYERSHOT_GFOX_LASER:
-                case PLAYERSHOT_LOCK_ON:
-                    // A player's laser lights things in that player's shot colour
+                case PLAYERSHOT_LOCK_ON: {
+                    // A player's laser or charge shot lights things in that player's shot colour. A charge shot has
+                    // its own light (Charge shots), and its burst too (the burst effect below)
+                    s32 kind = (shot->obj.id == PLAYERSHOT_LOCK_ON) ? PFX_LIGHT_CHARGE : PFX_LIGHT_LASER;
+
+                    if ((shot->obj.id == PLAYERSHOT_LOCK_ON) && (shot->scale > 1.5f)) {
+                        break; // bursting: the burst lights it
+                    }
                     if ((shot->sourceId >= 0) && (shot->sourceId < 4)) {
                         Coop_ShotColor(shot->sourceId, &r, &g, &b);
-                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_LASER,
-                                 (shot->obj.id == PLAYERSHOT_LOCK_ON) ? 1.6f : 1.0f, 1.0f, r / 255.0f, g / 255.0f,
-                                 b / 255.0f);
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, kind, 1.0f, 1.0f, r / 255.0f, g / 255.0f, b / 255.0f);
                     } else {
-                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_LASER, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, kind, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
                     }
                     break;
+                }
                 case PLAYERSHOT_BOMB:
                     if (shot->unk_5C == 0) {
                         Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
@@ -841,6 +973,19 @@ static void Pfx_MarkScene(void) {
                     Pfx_BossExplosion(cur, &n, i, effect, x, y, z);
                     break;
                 case OBJ_EFFECT_384:
+                    // A charge shot's burst (colour 20 + player): grows with the burst, fades with it, in that
+                    // player's shot colour
+                    if ((effect->unk_4C >= 20) && (effect->unk_4C <= 23)) {
+                        u8 r, g, b;
+                        f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.25f, 1.0f) : 1.0f;
+
+                        Coop_ShotColor(effect->unk_4C - 20, &r, &g, &b);
+                        Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_CHARGE_BURST, grow,
+                                 CLAMP(effect->unk_44 / 255.0f, 0.0f, 1.0f), r / 255.0f, g / 255.0f, b / 255.0f);
+                        break;
+                    }
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    break;
                 case OBJ_EFFECT_385:
                 case OBJ_EFFECT_386:
                     Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
@@ -1000,6 +1145,7 @@ static void Coop_DrawView(s32 view) {
         // were blended with unrelated ones and flickered
         wasRecording = FrameInterpolation_PauseRecord();
         // (no HUD for a player being repaired inside the Great Fox)
+        Stereo_Mark(STEREO_HUD);
         if (gShowHud && (gPlayer[camPlayer].state != PLAYERSTATE_GFOX_REPAIR)) {
             if (view == 0) {
                 gPlayerNum = 0;
@@ -1012,6 +1158,7 @@ static void Coop_DrawView(s32 view) {
             }
         }
         FrameInterpolation_ResumeRecord(wasRecording);
+        Stereo_Mark(STEREO_FLAT);
 
         // Fades and flashes for everyone (level fades, bomb strobe, boss flashes) on every view, so views in their
         // own windows get them too (Game_Draw no longer draws them once over the combined picture)
@@ -1050,6 +1197,7 @@ extern void FrameInterpolation_SetPathDepth(int depth);
 #define COOP_LAYOUT_OVER_UNDER 1   // Player 1 on top, Player 2 below, each the full window width
 #define COOP_LAYOUT_OVER_UNDER_169 2 // Player 1 on top, Player 2 below, each 16:9, pillarboxed
 #define COOP_LAYOUT_TWO_WINDOWS 3    // Player 1 in this window, Player 2 in a window of its own, both 16:9
+#define COOP_LAYOUT_SIDE_BY_SIDE_169 4 // two 16:9 views side by side, letterboxed
 // @coop: gCoopLayoutMulti values (3 or 4 players)
 #define COOP_MULTI_ONE_SCREEN 0 // 4: a 2x2 grid of 16:9 views. 3: Player 1 on top (16:9), Players 2 and 3 below (4:3)
 #define COOP_MULTI_OWN_WINDOWS 1 // every player in a window of their own, 16:9
@@ -1129,7 +1277,7 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
     if (players == 2) {
         s32 layout = CVarGetInteger("gCoopLayout", COOP_LAYOUT_SIDE_BY_SIDE);
 
-        if ((layout < COOP_LAYOUT_SIDE_BY_SIDE) || (layout > COOP_LAYOUT_TWO_WINDOWS)) {
+        if ((layout < COOP_LAYOUT_SIDE_BY_SIDE) || (layout > COOP_LAYOUT_SIDE_BY_SIDE_169)) {
             layout = COOP_LAYOUT_SIDE_BY_SIDE;
         }
         *layoutKey = 20 + layout;
@@ -1146,6 +1294,12 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
             case COOP_LAYOUT_TWO_WINDOWS:
                 Coop_PlanFull169(&plan[0], aspect, 0);
                 Coop_PlanFull169(&plan[1], aspect, 1);
+                break;
+            case COOP_LAYOUT_SIDE_BY_SIDE_169:
+                w = MIN(120.0f * aspect, SCREEN_HEIGHT * (16.0f / 9.0f));
+                h = w * (9.0f / 16.0f);
+                Coop_PlanSet(&plan[0], 160.0f - w, 120.0f - h / 2.0f, w, h, 0);
+                Coop_PlanSet(&plan[1], 160.0f, 120.0f - h / 2.0f, w, h, 0);
                 break;
             default:
                 Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
@@ -1699,6 +1853,7 @@ void Game_Update(void) {
         if (coopSplit) {
             // @coop: the radio and boss health are shared, drawn once across the middle of the screen.
             // Each player's own HUD was drawn inside their view.
+            Stereo_Mark(STEREO_HUD);
             Radio_Draw();
             HUD_RadioDamage_DrawShared();
             CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
@@ -1710,6 +1865,7 @@ void Game_Update(void) {
                                    gPlayerGlareReds[0], gPlayerGlareGreens[0], gPlayerGlareBlues[0],
                                    gPlayerGlareAlphas[0]);
             if ((gDrawMode == DRAW_PLAY) || (gDrawMode == DRAW_ENDING)) {
+                Stereo_Mark(STEREO_HUD);
                 Radio_Draw();
                 if (gShowHud) {
                     HUD_Draw();
@@ -1740,6 +1896,7 @@ void Game_Update(void) {
         Background_dummy_80040CDC();
         HUD_DrawStatusScreens();
         AllRange_DrawCountdown();
+        Stereo_Mark(STEREO_FLAT);
 
         if ((gGameState == GSTATE_PLAY) && gVersusMode) {
             Versus_Draw();
