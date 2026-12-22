@@ -31,8 +31,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Star Fox 64 - 2 to 4 Player Campaign Co-op (built on Starship) - modded by RionRage")]
 [assembly: AssemblyCompany("RionRage")]
 [assembly: AssemblyProduct("Starship: Co-op Unleashed")]
-[assembly: AssemblyVersion(Info.Version + ".0")]
-[assembly: AssemblyFileVersion(Info.Version + ".0")]
+[assembly: AssemblyVersion(BuildInfo.FileVersion)]
+[assembly: AssemblyFileVersion(BuildInfo.FileVersion)]
 [assembly: AssemblyInformationalVersion(Info.VersionLabel)]
 
 static class Info {

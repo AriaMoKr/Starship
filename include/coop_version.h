@@ -4,6 +4,6 @@
 // release's tag must be "v" + this number (for example v0.9.0) for the in-game update check to compare them.
 #define COOP_PRODUCT_NAME "Starship: Co-op Unleashed"
 #define COOP_SUBTITLE "Star Fox 64 - 2 to 4 Player Campaign Co-op"
-#define COOP_VERSION "0.9.6"
-#define COOP_VERSION_LABEL "v0.9.6 Public Beta"
+#define COOP_VERSION "0.9.6.1"
+#define COOP_VERSION_LABEL "v0.9.6.1 Public Beta"
 #define COOP_GITHUB_REPO "RionRage/starfox64-starship-coop"

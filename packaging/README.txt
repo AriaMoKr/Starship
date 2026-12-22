@@ -1,4 +1,4 @@
-STARSHIP: CO-OP UNLEASHED  -  v0.9.6 Public Beta
+STARSHIP: CO-OP UNLEASHED  -  v0.9.6.1 Public Beta
 Star Fox 64 - 2 to 4 Player Campaign Co-op
 Up to four pilots. One epic campaign.
 
