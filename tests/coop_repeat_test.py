@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Flies every level twice and checks that both flights are the same, step by step and value by value.
+
+Online co-op depends on this: every PC runs the whole game by itself, and only the players' button presses travel. So
+the same presses have to give the same game, whatever graphics card, sound card and settings a PC has. The game's test
+pilots fly (src/port/CoopTest.c), src/port/CoopRecord.cpp records everything the game works with after every step, and
+this script compares. The second flight gets another renderer, window, picture rate, look and sound on purpose.
+
+  python tests/coop_repeat_test.py                          every level
+  python tests/coop_repeat_test.py fortuna katina           only these levels
+  python tests/coop_repeat_test.py --players 4 --seed 7     four players who fly in another way
+  python tests/coop_repeat_test.py --compare a.rec b.rec    two recordings, such as two PCs' (see --keep)
+
+It needs a built game that has its game data already (sf64.o2r), and Python 3.8 or newer. On Windows nothing shows or
+sounds, and other work on the PC can go on. On Linux the game's windows do show; "xvfb-run -a python3 tests/..." should
+keep them off the screen. The result is 0 if all flights are the same, 1 if any differ, 2 if a flight didn't work.
+"""
+import argparse
+import concurrent.futures
+import ctypes
+import json
+import mmap
+import ntpath
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WINDOWS = os.name == "nt"
+STEPS_A_SECOND = 30
+
+# The names CoopTest.c knows. "+2" starts in the level's second part, which the pilots don't get to by themselves
+LEVELS = ["corneria", "meteo", "meteo+2", "sectorx", "sectorx+2", "sectory", "fortuna", "katina", "aquas", "zoness",
+          "solar", "titania", "macbeth", "sectorz", "bolse", "area6", "venom1", "venom2", "andross", "andross+2"]
+
+# These go by the clock and end by themselves. In the others, the pilots end the level after a while (see --minutes)
+TIMED = ("fortuna", "katina", "sectorz")
+
+TITLE = b"Star Fox 64 co-op flight 1\n"
+END = 0xFFFFFFFF
+ADDRESS = 0xADD2E55  # stands for an address in an actor's work values
+FORMATS = {"f": "<f", "i": "<i", "u": "<I"}  # the kinds of values
+
+
+class Problem(Exception):
+    """Something that keeps the test from working. Differences between flights aren't one."""
+
+
+# ---- Recordings ------------------------------------------------------------------------------------------------------
+
+
+class Recording:
+    """A recorded flight. CoopRecord.cpp describes the file."""
+
+    def __init__(self, path):
+        try:
+            with open(path, "rb") as file:
+                self.data = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError) as error:
+            raise Problem(f"can't read the recording {path}: {error}") from None
+        end = self.data.find(b"\n\n")
+        if self.data[: len(TITLE)] != TITLE or end < 0:
+            self.data.close()
+            raise Problem(f"{path} isn't a recorded flight of this version")
+        self.names = self.data[len(TITLE) : end].decode("ascii").split("\n")
+        self.start = end + 2
+        self.level_left = None  # True or False once all steps are read, None if the recording breaks off
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.data.close()
+
+    def steps(self):
+        """What changed in each step, as it is in the file"""
+        at, size = self.start, len(self.data)
+        while at + 8 <= size:
+            count, reason = struct.unpack_from("<II", self.data, at)
+            if count == END:
+                self.level_left = reason == 1
+                return
+            end = at + 4 + 6 * count
+            if end > size:
+                return
+            yield self.data[at:end]
+            at = end
+
+
+def changes(step):
+    return dict(struct.iter_unpack("<HI", step[4:]))
+
+
+def show(kind, *values):
+    """Both flights' values as text, with as many digits as it takes to tell them apart"""
+
+    def text(value, digits):
+        if value == ADDRESS:
+            return "an address"
+        number = struct.unpack(FORMATS[kind], struct.pack("<I", value))[0]
+        return f"{number:.{digits}g}" if kind == "f" else str(number)
+
+    short = [text(value, 6) for value in values]
+    return short if len(set(short)) == len(set(values)) else [text(value, 9) for value in values]
+
+
+def compare(path_a, path_b):
+    """Returns how many steps are the same, whether the level was left, and the first differences as (name, a, b).
+    A flight that ends before the other one is a difference too."""
+    with Recording(path_a) as a, Recording(path_b) as b:
+        if a.names != b.names:
+            raise Problem("the two flights were recorded by different versions of the game")
+        same = 0
+        steps_a, steps_b = a.steps(), b.steps()
+        while True:
+            step_a, step_b = next(steps_a, None), next(steps_b, None)
+            if step_a is None or step_b is None or step_a != step_b:
+                break
+            same += 1
+        for step, flight, path in ((step_a, a, path_a), (step_b, b, path_b)):
+            if step is None and flight.level_left is None:
+                raise Problem(f"{path} breaks off after step {same}")
+        if step_a is None and step_b is None:
+            return same, a.level_left, []
+        if step_a is None or step_b is None:
+            goes_on = ("is over", "goes on") if step_a is None else ("goes on", "is over")
+            return same, False, [("the flight", *goes_on)]
+
+        now_a, now_b = changes(step_a), changes(step_b)
+        numbers = sorted(n for n in now_a.keys() | now_b.keys() if now_a.get(n) != now_b.get(n))
+        # What kind of thing an object is, is one of its values (see ObjectId in include/sf64object.h)
+        ids = {name[2:-3]: n for n, name in enumerate(a.names) if name.endswith(" id")}
+        # Where only one flight's value changed, the other one's is what both had before
+        before = dict.fromkeys([*numbers, *ids.values()], 0)
+        for _, step in zip(range(same), a.steps()):
+            before.update((n, value) for n, value in changes(step).items() if n in before)
+        found = []
+        for n in numbers:
+            value_a, value_b = now_a.get(n, before[n]), now_b.get(n, before[n])
+            if value_a != value_b:
+                kind, name = a.names[n].split(" ", 1)
+                thing, _, value = name.rpartition(" ")
+                if thing in ids and value != "id":
+                    known = before[ids[thing]] or now_a.get(ids[thing], 0) or now_b.get(ids[thing], 0)
+                    name = f"{thing} (id {known}) {value}"
+                found.append((name, *show(kind, value_a, value_b)))
+        return same, False, found
+
+
+def clock(steps):
+    seconds = round(steps / STEPS_A_SECOND)
+    return f"{seconds // 60}:{seconds % 60:02}"
+
+
+def describe(same, differences, most=8):
+    """The lines that tell where two flights part"""
+    lines = [f"DIFFERENT after {same} equal steps, {clock(same)} into the level"]
+    width = max(len(name) for name, _, _ in differences[:most])
+    lines += [f"    {name:{width}}  first flight: {a}, second: {b}" for name, a, b in differences[:most]]
+    if len(differences) > most:
+        lines.append(f"    and {len(differences) - most} more values in the same step")
+    return lines
+
+
+# ---- Flights ---------------------------------------------------------------------------------------------------------
+
+
+def find_game(folder):
+    """The game's program and its data, in the given folder or where the build puts them"""
+    name = "Starship.exe" if WINDOWS else "Starship"
+    places = [folder] if folder else [os.path.join(ROOT, *p.split("/")) for p in (
+        "build/x64/Release", "build/x64/Debug", "build-cmake", "build-cmake/Release", "build", "build/Release", ".")]
+    for place in places:
+        if os.path.isfile(os.path.join(place, name)):
+            data = [os.path.join(place, file) for file in ("sf64.o2r", "starship.o2r")]
+            for file in data:
+                if not os.path.isfile(file):
+                    raise Problem(f"{file} is missing: start the game once, so that it takes its data from your ROM")
+            return os.path.abspath(os.path.join(place, name)), data
+    raise Problem(f"no {name} in {' or '.join(places)}: build the game first, or name its folder with --game")
+
+
+def settings(second, players):
+    """The game's settings. The second flight's are different in everything that may differ between two players' PCs."""
+    cvars = {"gCoopSplitscreen": 1, "gCoopPlayers": players, "gCoopCheckUpdates": 0, "gCoopAutoRestart": 0,
+             "gVsyncEnabled": 0, "gMatchRefreshRate": 0}
+    window = {"AudioBackend": "sdl", "Fullscreen": {"Enabled": False}, "PositionX": 100, "PositionY": 100}
+    if second:
+        # One smoothed picture for a step, then two, in a very wide window. The radio's voices are off
+        cvars.update({"gInterpolationFPS": 45, "gGameMasterVolume": 0.5, "gVoiceVolume": 0.0, "gMainMusicVolume": 0.2})
+        window.update({"Width": 800, "Height": 250})
+    else:
+        # One picture for a step as in the original, with all the effects that the renderer has
+        cvars.update({"gInterpolationFPS": 30, "gMSAAValue": 4, "gPostFx": 1, "gPfxBloom": 1, "gPfxLights": 1,
+                      "gPfxAO": 1})
+        window.update({"Width": 640, "Height": 480})
+    if WINDOWS:
+        window["Backend"] = {"Id": 1, "Name": "OpenGL"} if second else {"Id": 0, "Name": "DirectX 11"}
+    return {"CVars": cvars, "Window": window}
+
+
+def make_job():
+    """Windows: the games in a "job" end as soon as this script ends, even if only its terminal was closed. Nobody would
+    notice them flying on without windows."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))
+    limits = ctypes.create_string_buffer(144)  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, information class 9
+    struct.pack_into("<I", limits, 16, 0x2000)  # its LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel.SetInformationJobObject(job, 9, limits, len(limits))
+    return lambda process: kernel.AssignProcessToJobObject(job, ctypes.c_void_p(int(process._handle)))
+
+
+class Flights:
+    """Runs the game, and stops what is still running when the test is interrupted"""
+
+    def __init__(self, options):
+        self.options = options
+        self.program, self.data = find_game(options.game)
+        self.running = set()
+        self.lock = threading.Lock()
+        self.stopped = False
+        self.add_to_job = make_job() if WINDOWS else lambda process: None
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            for process in self.running:
+                process.kill()
+
+    def start(self, folder, level, second):
+        """Starts one flight in a folder of its own"""
+        os.makedirs(folder)
+        for file in self.data:
+            shutil.copy(file, folder)
+        with open(os.path.join(folder, "starship.cfg.json"), "w", encoding="utf-8") as file:
+            json.dump(settings(second, self.options.players), file, indent=4)
+
+        env = {name: value for name, value in os.environ.items() if not name.startswith("STARSHIP_")}
+        env.update({
+            "SHIP_HOME": folder,  # where the game looks for its files on Linux and macOS
+            "SDL_AUDIODRIVER": "dummy",
+            "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0x0001/0x0001",  # no real gamepads
+            "STARSHIP_COOP_AUTOTEST": level,
+            "STARSHIP_COOP_BOT": "1" if self.options.mortal else "god",
+            "STARSHIP_COOP_SEED": str(self.options.seed),
+            "STARSHIP_COOP_RECORD": "flight.rec",
+            "STARSHIP_COOP_RECORD_STEPS": str(round((self.options.minutes + 4) * 60 * STEPS_A_SECOND)),
+        })
+        if level not in TIMED:
+            env["STARSHIP_COOP_BOT_FINISH"] = str(round(self.options.minutes * 60))
+        if second:
+            env["STARSHIP_COOP_RECORD_OTHER_SOUND"] = "1"
+        if not self.options.real_time:
+            env["STARSHIP_COOP_FAST"] = "1"
+
+        extra = {}
+        if WINDOWS:
+            extra["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS
+            if not self.options.show:
+                extra["startupinfo"] = subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE)
+        with self.lock, open(os.path.join(folder, "output.txt"), "wb") as output:
+            if self.stopped:
+                raise Problem("interrupted")
+            process = subprocess.Popen([self.program, "--novr"], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                                       stdout=output, stderr=output, **extra)
+            self.add_to_job(process)
+            self.running.add(process)
+        return process
+
+    def wait(self, process, folder):
+        """Waits until a flight is over, and returns its recording"""
+        path = os.path.join(folder, "flight.rec")
+        size, since = -1, time.monotonic()
+        try:
+            while process.poll() is None:
+                time.sleep(0.1)
+                now = os.path.getsize(path) if os.path.exists(path) else 0
+                if now != size:
+                    size, since = now, time.monotonic()
+                elif time.monotonic() - since > 60:
+                    raise Problem("the game hangs: nothing recorded for a minute" + self.last_words(folder))
+        finally:
+            process.kill()
+            process.wait()
+            with self.lock:
+                self.running.discard(process)
+        if self.stopped:
+            raise Problem("interrupted")
+        if process.returncode == 4:
+            raise Problem("the game crashed" + self.crash_report(folder))
+        if process.returncode != 0:
+            raise Problem(f"the game ended with code {process.returncode}" + self.last_words(folder))
+        if not os.path.exists(path):
+            raise Problem("the game recorded nothing: is it built with src/port/CoopRecord.cpp?")
+        return path
+
+    @staticmethod
+    def last_words(folder):
+        text = []
+        for name in ("output.txt", "cooptest.log"):
+            path = os.path.join(folder, name)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8", errors="replace") as file:
+                    text += [line.strip() for line in file if line.strip()][-3:]
+        return "".join("\n    " + line[:200] for line in text)
+
+    @staticmethod
+    def crash_report(folder):
+        """What CoopRecord.cpp left in the log: the places in the code (Windows), or all lines but the registers"""
+        with open(os.path.join(folder, "cooptest.log"), encoding="utf-8", errors="replace") as file:
+            report = file.read().rpartition("crash: ")[2]
+        calls = re.findall(r"(\S+) in (\S[^\n]*?)Line: (\d+)", report)
+        lines = [f"{name} ({ntpath.basename(path)}:{line})" for name, path, line in calls]
+        if not lines:
+            lines = [line for line in report.splitlines() if not re.match(r"(\w{2,3}|EFLAGS): +0x", line)]
+        return "".join("\n    " + line[:200] for line in lines[:8])
+
+    def fly_twice(self, level, folder):
+        """Flies a level twice, both flights at the same time, and compares them"""
+        folders = [os.path.join(folder, level, name) for name in ("first", "second")]
+        processes = []
+        try:
+            for second, each in enumerate(folders):
+                processes.append(self.start(each, level, second == 1))
+            paths = [self.wait(process, each) for process, each in zip(processes, folders)]
+            result = compare(*paths)
+            if self.options.keep:
+                for path, name in zip(paths, ("first", "second")):
+                    shutil.move(path, os.path.join(self.options.keep, f"{level}-{name}.rec"))
+            return result
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+            shutil.rmtree(os.path.join(folder, level), ignore_errors=True)
+
+
+def run(options):
+    flights = Flights(options)
+    levels = options.levels or LEVELS
+    for level in levels:
+        if level not in LEVELS:
+            raise Problem(f"there is no level {level}. The levels: {' '.join(LEVELS)}")
+    options.jobs = min(options.jobs, len(levels))
+    if options.keep:
+        os.makedirs(options.keep, exist_ok=True)
+    if not WINDOWS and hasattr(os, "nice"):
+        os.nice(5)
+
+    print(f"Flying {len(levels)} level{'s' if len(levels) > 1 else ''} twice with {options.players} players, "
+          f"{options.minutes:g} minutes and then to the end, {options.jobs} at a time:\n{flights.program}", flush=True)
+    began = time.monotonic()
+    different, failed = [], []
+    folder = tempfile.mkdtemp(prefix="coop-repeat-")
+    pool = concurrent.futures.ThreadPoolExecutor(options.jobs)
+    try:
+        tasks = {pool.submit(flights.fly_twice, level, folder): level for level in levels}
+        for task in concurrent.futures.as_completed(tasks):
+            level = tasks[task]
+            try:
+                same, level_left, differences = task.result()
+            except Problem as problem:
+                failed.append(level)
+                print(f"{level:10} DIDN'T WORK: {problem}", flush=True)
+                continue
+            if differences:
+                different.append(level)
+                print(f"{level:10} " + "\n".join(describe(same, differences)), flush=True)
+            else:
+                print(f"{level:10} the same, all {same} steps ({clock(same)}, "
+                      f"{'to the end of the level' if level_left else 'the level went on'})", flush=True)
+    finally:
+        flights.stop()
+        pool.shutdown(wait=True)
+        shutil.rmtree(folder, ignore_errors=True)
+
+    took = clock((time.monotonic() - began) * STEPS_A_SECOND)
+    print(f"{len(levels) - len(different) - len(failed)} of {len(levels)} the same, in {took} minutes.", end="")
+    print(f" Different: {', '.join(sorted(different))}." if different else "", end="")
+    print(f" Didn't work: {', '.join(sorted(failed))}." if failed else "")
+    return 2 if failed else 1 if different else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("levels", nargs="*", metavar="level", help=f"one or more of: {' '.join(LEVELS)} (default: all)")
+    parser.add_argument("--compare", nargs=2, metavar="FILE", help="compare two recordings, fly nothing")
+    parser.add_argument("--game", metavar="FOLDER", help="where the built game and its data are")
+    parser.add_argument("--players", type=int, choices=(2, 3, 4), default=2, help="how many fly (default: 2)")
+    parser.add_argument("--minutes", type=float, default=5.5,
+                        help="how long the pilots fly before they end a level (default: %(default)s)")
+    parser.add_argument("--seed", type=int, default=12345, help="another number: the pilots fly in another way")
+    parser.add_argument("--mortal", action="store_true", help="the pilots can be shot down (default: they can't)")
+    parser.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 5)),
+                        help="levels at the same time, two flights each (default here: %(default)s)")
+    parser.add_argument("--real-time", action="store_true", help="fly at the normal speed, not as fast as the PC can")
+    parser.add_argument("--show", action="store_true", help="show the windows on Windows too")
+    parser.add_argument("--keep", metavar="FOLDER", help="keep the recordings there (about 5 MB a minute)")
+    options = parser.parse_args()
+    try:
+        if options.compare:
+            same, _, differences = compare(*options.compare)
+            print("\n".join(describe(same, differences)) if differences else f"The same, all {same} steps")
+            return 1 if differences else 0
+        return run(options)
+    except Problem as problem:
+        print(problem, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("Interrupted", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

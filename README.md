@@ -188,6 +188,9 @@ Build it the same way as Starship: see [docs/BUILDING.md](docs/BUILDING.md). The
 libultraship are kept in `patches/libultraship-coop-unleashed.patch`. CMake applies it automatically to the
 `libultraship` submodule when you configure.
 
+[tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
+second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.
+
 To make the release downloads, build the Release configuration, then run:
 
 ```powershell

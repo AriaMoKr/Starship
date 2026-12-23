@@ -4,7 +4,7 @@
 //   STARSHIP_COOP_AUTOTEST=<level>   skip the menus and start that level: corneria, meteo, sectorx, area6, sectory,
 //                                    venom1, solar, zoness, andross, macbeth, titania, aquas, fortuna, katina, bolse,
 //                                    sectorz, venom2 (or "1" for Corneria). Add "+2" for the second phase / warp
-//                                    (meteo+2, sectorx+2, venom2+2).
+//                                    (meteo+2, sectorx+2, andross+2).
 //   STARSHIP_COOP_BOT=1|god          every co-op player (and Player 1) is flown by a random bot. "god" keeps all the
 //                                    ships at full shields; otherwise they can die, and Player 1 never runs out of lives.
 //   STARSHIP_COOP_TEST_SECONDS=<n>   quit after n seconds (without saving settings)
@@ -13,6 +13,8 @@
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
 //   STARSHIP_COOP_BOT_SPREAD=1       like CALM, but the bots hold lanes far out to the sides (Player 1 far right,
 //                                    Player 2 far left, Players 3 and 4 in between), to test culling for side players
+//   STARSHIP_COOP_BOT_FINISH=<n>     after n seconds in the level, it ends as if its boss was beaten (the bots hardly
+//                                    ever manage to beat one)
 //   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
 //   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
 //                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
@@ -47,6 +49,11 @@ static const CoopTestLevel sTestLevels[] = {
     { "sectorz", LEVEL_SECTOR_Z },  { "venom2", LEVEL_VENOM_2 },
 };
 
+// @vrcoop: records a flight, to compare it with another one (CoopRecord.cpp)
+bool CoopRecord_Start(void);
+void CoopRecord_Step(void);
+static void CoopTest_ResetBots(void);
+
 static const char* CoopTest_Env(const char* name) {
     const char* v = getenv(name);
     return ((v != NULL) && (v[0] != '\0')) ? v : NULL;
@@ -79,7 +86,6 @@ void CoopTest_StartLevel(void) {
     Memory_FreeAll();
     Play_ClearObjectData();
     gCurrentLevel = level;
-    gLevelPhase = phase;
     gGameState = GSTATE_PLAY;
     gNextGameStateTimer = 2;
     gPlayState = PLAY_STANDBY;
@@ -90,6 +96,14 @@ void CoopTest_StartLevel(void) {
         gSaveFile.save.data.planet[i].normalClear = 1;
     }
     Play_Setup();
+    // @vrcoop: the part comes after the setup, which goes back to the first one (as in Game_SetGameState)
+    gLevelPhase = phase;
+    if ((phase != 0) && (level != LEVEL_VENOM_ANDROSS)) {
+        D_ctx_8017782C = false;
+    }
+    if (CoopRecord_Start()) {
+        CoopTest_ResetBots();
+    }
     LUSLOG_INFO("[cooptest] start level %d phase %d (%s), players %d", level, phase, want,
                 CVarGetInteger("gCoopPlayers", 2));
 }
@@ -124,6 +138,16 @@ static s32 sSyncTimer = 0;
 static s32 sPauseStep = 0;
 static s32 sPauseCount = 0;
 static u32 sBotFrame = 0;
+
+// @vrcoop: a recorded flight has to be the same every time, however long the title screen took
+static void CoopTest_ResetBots(void) {
+    sBotMode = -1;
+    sSyncEvent = sSyncTimer = 0;
+    sPauseStep = sPauseCount = 0;
+    sBotFrame = 0;
+    memset(gControllerHold, 0, sizeof(gControllerHold));
+    memset(gControllerPress, 0, sizeof(gControllerPress));
+}
 
 static s32 CoopTest_BotMode(void) {
     if (sBotMode < 0) {
@@ -364,6 +388,24 @@ static f64 CoopTest_Now(void) {
     return (f64) clock() / (f64) CLOCKS_PER_SEC;
 }
 
+// @vrcoop: STARSHIP_COOP_BOT_FINISH, in game steps like all that the bots do
+static void CoopTest_FinishLevel(void) {
+    const char* seconds = CoopTest_Env("STARSHIP_COOP_BOT_FINISH");
+
+    if ((seconds == NULL) || ((s32) (sBotFrame / 30) < atoi(seconds)) || (gGameState != GSTATE_PLAY) ||
+        (gPlayState != PLAY_UPDATE) || (gPlayer == NULL) || (gPlayer[0].state != PLAYERSTATE_ACTIVE)) {
+        return;
+    }
+    // The end of Sector Y needs the open space around its boss
+    if ((gCurrentLevel == LEVEL_SECTOR_Y) && (gLevelMode != LEVELMODE_ALL_RANGE)) {
+        return;
+    }
+    gMissionStatus = MISSION_ACCOMPLISHED;
+    gCsFrameCount = 0;
+    gPlayer[0].csState = gPlayer[0].csTimer = 0;
+    gPlayer[0].state = PLAYERSTATE_LEVEL_COMPLETE;
+}
+
 // Called once per game update
 void CoopTest_Monitor(void) {
     static bool sInit = false;
@@ -390,6 +432,8 @@ void CoopTest_Monitor(void) {
     if (!sActive) {
         return;
     }
+    CoopRecord_Step();
+    CoopTest_FinishLevel();
     sUpdates++;
     now = CoopTest_Now();
 

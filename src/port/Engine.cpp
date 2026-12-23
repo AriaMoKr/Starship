@@ -739,6 +739,8 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     }
 }
 
+extern "C" bool CoopRecord_IsFast(void);
+
 void GameEngine::ProcessGfxCommands(Gfx* commands) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -791,7 +793,8 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     time -= fps;
 
     if (wnd != nullptr) {
-        wnd->SetTargetFps(fps);
+        // @vrcoop: test flights can run as fast as the PC can (CoopRecord.cpp)
+        wnd->SetTargetFps(CoopRecord_IsFast() ? 100000 : fps);
         wnd->SetMaximumFrameLatency(CVarGetInteger("gRenderParallelization", 1) ? 2 : 1);
     }
 
