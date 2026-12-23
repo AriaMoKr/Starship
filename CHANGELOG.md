@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.0 - 2D/3D/VR Combo (23 December 2026)
+
+**VR and split screen at the same time, on one PC.** One pilot flies Star Fox 64 in a VR headset while up to three
+friends fly with them on the monitor. Everything since v0.9.6.1.
+
+### New
+- **VR + co-op on one PC** (Windows, OpenXR / SteamVR). The headset player is Player 1 and flies with the VR
+  controllers; gamepads are Players 2 to 4 on the monitor, laid out with the co-op layouts for one fewer player.
+  With nobody else playing, the monitor shows the headset's view.
+  - Real 3D in the headset, ported from the Starship-VR Frame edition by SgtBilko76 and RionRage: the whole game is
+    3D with the headset's own field of view, the HUD, menus and briefings sit on a virtual screen, and the stars, the
+    sun, the backdrops and the planet in the title intro are infinitely far away.
+  - The same picture as the monitor: lights, fog, clouds, ambient occlusion and the other post effects are worked out
+    for each eye.
+  - Hand-tuned 3D for flying, the cockpit view and cutscenes, with a deeper setting for the Great Fox shot in the title
+    intro. Keep the horizon level, see-through cockpit glass, and a menu panel in the headset (left stick click).
+  - Steam Frame controllers (Meta Touch and Pico too): A laser, B bomb, triggers or bumpers roll, right grip boost,
+    left grip brake, right stick click for the cockpit view.
+  - VR menu: start mode, HUD size, refresh rate (72 to 144 Hz), level horizon, cockpit glass, resolution scale.
+  - Starts by itself: with SteamVR running and a headset on, the game goes into VR; otherwise it stays on the monitor
+    and never starts SteamVR. "Start in VR" (Auto / Always / Never) and the --vr / --novr options choose for you.
+  - The monitor gets frame smoothing while the headset is in use.
+- **Auto resolution** (Graphics menu, on by default): if the game window drops below 60 frames a second, its resolution
+  goes down a little at a time until it's back at 60, no lower than 720p. Your Internal Resolution setting isn't
+  changed. In VR the headset stays sharp and smooth; its resolution only goes down if the monitor is already at 720p.
+- **Every view 16:9** (Co-op menu, off by default): every player gets a 16:9 view in any layout, including three players
+  in one window.
+
+### Fixed
+- Buildings and scenery no longer vanish early for players flying far out to the sides; the culling now goes by the
+  nearest player, not just Player 1.
+- Retry on the world map can restart Venom's levels on the spot, and A on the Retry map no longer opens the menu for a
+  finished level (from Aria's co-op fork).
+- The uninstaller only removes what the installer and the game put there, not other files in the folder, and the Steam
+  Deck uninstaller keeps your saves unless you clearly say otherwise (Aria).
+- Downloaded updates are checked against GitHub's checksum before they run, and a release without a title no longer
+  crashes the update check (Aria).
+
 ## v0.9.6.1 Public Beta (22 December 2026)
 
 Controller fixes. Everything else is the same as v0.9.6.

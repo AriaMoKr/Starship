@@ -28,7 +28,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Starship: Co-op Unleashed Setup")]
-[assembly: AssemblyDescription("Star Fox 64 - 2 to 4 Player Campaign Co-op (built on Starship) - modded by RionRage")]
+[assembly: AssemblyDescription("Star Fox 64 - 2D / 3D / VR Combo, up to 4 players on one PC (built on Starship) - modded by RionRage")]
 [assembly: AssemblyCompany("RionRage")]
 [assembly: AssemblyProduct("Starship: Co-op Unleashed")]
 [assembly: AssemblyVersion(BuildInfo.FileVersion)]
@@ -38,7 +38,7 @@ using Microsoft.Win32;
 static class Info {
     public const string AppName = "Starship: Co-op Unleashed";
     public const string ShortName = "Starship Co-op Unleashed";
-    public const string Subtitle = "Star Fox 64 \u2014 2 to 4 Player Campaign Co-op";
+    public const string Subtitle = "Star Fox 64 \u2014 2D / 3D / VR Combo: up to 4 players on one PC";
     public const string Tagline = "Up to four pilots. One epic campaign.";
     public const string Credit = "Split-screen co-op mod by RionRage";
     public const string Version = BuildInfo.Version;       // BuildInfo.cs is written by make-release.ps1

@@ -1,11 +1,11 @@
 <h1 align="center">Starship: Co-op Unleashed</h1>
-<p align="center"><b>Star Fox 64 split-screen co-op for PC and Steam Deck: 2 to 4 players through the whole campaign</b></p>
-<p align="center"><i>Up to four pilots. One epic campaign.</i></p>
+<p align="center"><b>Star Fox 64 co-op for PC: VR + split screen + 3D at the same time, up to 4 players on ONE PC</b></p>
+<p align="center"><i>Up to four pilots. One epic campaign. One PC.</i></p>
 
 <p align="center">
   <a href="https://github.com/RionRage/starfox64-starship-coop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RionRage/starfox64-starship-coop?include_prereleases&label=download&color=4c8bf5"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Steam%20Deck%20%7C%20Linux-555">
-  <img alt="Status" src="https://img.shields.io/badge/status-public%20beta-orange">
+  <img alt="Version" src="https://img.shields.io/badge/v1.0-2D%20%2F%203D%20%2F%20VR%20combo-orange">
 </p>
 
 <p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour lighting up the water" width="900"></p>
@@ -19,6 +19,25 @@ modded by **RionRage**.
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
 
 **Project page:** [rionrage.github.io/starfox64-starship-coop](https://rionrage.github.io/starfox64-starship-coop/)
+
+## NEW in v1.0: VR and split screen at the same time
+
+**One pilot in a VR headset, up to three more on the monitor, all on one PC, all in the same mission.**
+
+- **Real VR, not a flat screen in a headset.** The whole game is 3D with the headset's own field of view, hand-tuned
+  depth for flying, the cockpit and cutscenes, the HUD on a virtual screen, and the stars and sun infinitely far away.
+  Ported from the [Starship-VR](https://github.com/RionRage/Starship-VR-RionRage) Frame edition by SgtBilko76 and
+  RionRage.
+- **The same gorgeous picture in both.** Lights, fog, clouds, ambient occlusion and every post effect are worked out for
+  each eye, so the headset looks exactly like the monitor.
+- **Everyone has their own controller.** The VR controllers are Player 1 (Steam Frame, Meta Touch or Pico: right grip
+  boosts, left grip brakes); gamepads are Players 2 to 4 on the monitor, in any co-op layout.
+- **It just works.** Start SteamVR with your headset on, then the game: it goes into VR by itself. Without SteamVR it's
+  plain co-op on the monitor, and it never starts SteamVR on its own.
+- **Stays smooth.** Auto resolution lowers the monitor's resolution if it drops below 60 frames a second, and leaves the
+  headset alone. Frame smoothing runs on the monitor too.
+- **Every view 16:9** if you like: any layout, even three players in one window.
+- **Stereo 3D for 3D TVs** is still in the 3D menu, for the monitor without a headset.
 
 ## Download and play
 
@@ -181,6 +200,11 @@ both files from `dist\`. The in-game update check looks for the newest tag.
 ## Credits
 
 **Starship: Co-op Unleashed** is modded by **RionRage**.
+
+The VR mode is ported from **Starship-VR** by **SgtBilko76** (the Quest/Frame VR port of Starship), in RionRage's
+edition ([Starship-VR-RionRage](https://github.com/RionRage/Starship-VR-RionRage)). Thanks to **Aria**
+([AriaMoKr](https://github.com/AriaMoKr)) for co-op fixes (Retry, the uninstaller, safe updates and more) and for
+pairing VR with co-op first.
 
 It stands entirely on the work of the Starship team and the Star Fox 64 decompilation. Huge thanks to everyone listed
 below. The original Starship README is kept at [docs/STARSHIP_README.md](docs/STARSHIP_README.md), and this
