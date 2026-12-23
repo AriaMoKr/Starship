@@ -1,5 +1,8 @@
 name: GenerateBuilds
 
+# @vrcoop: this fork builds for Windows and Linux only. The Switch build swaps in another libultraship, which this
+# fork's patches aren't made for, and GitHub no longer offers the machine type the macOS build asked for (macos-14).
+
 on:
   push:
 
@@ -72,41 +75,6 @@ jobs:
         with:
           name: starship-windows
           path: starship-release
-
-  build-macos:
-    needs: generate-port-o2r
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - uses: melusina-org/setup-macports@v1
-        with:
-          parameters: '.github/macports.yml'
-      - uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: macos # ccache-macos
-      - name: Build
-        run: |
-          cmake -H. -Bbuild-cmake -GNinja -DCMAKE_BUILD_TYPE=Release -D CMAKE_C_COMPILER_LAUNCHER=ccache -D CMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
-          cmake --build build-cmake -j
-      - name: Download starship.o2r
-        uses: actions/download-artifact@v4
-        with:
-          name: starship.o2r
-          path: ./build-cmake
-      - name: Create Package
-        run: |
-          (cd build-cmake && cpack)
-          mv _packages/*.dmg Starship.dmg
-          mv README.md readme.txt
-      - name: Publish packaged artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: Starship-mac
-          path: |
-            Starship.dmg
-            readme.txt
 
   build-linux:
     needs: generate-port-o2r
@@ -193,40 +161,6 @@ jobs:
           name: Starship-linux
           path: |
             starship.appimage
-            config.yml
-            assets
-            gamecontrollerdb.txt
-
-  build-switch:
-    needs: generate-port-o2r
-    runs-on: ubuntu-latest
-    container:
-      image: devkitpro/devkita64:20241023
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build
-          sudo apt-get remove -y cmake
-          git -C libultraship remote add nx https://github.com/Net64DD/libultraship.git
-          git -C libultraship fetch nx
-          git -C libultraship checkout 09dfab5fb2a9a047a6e268dc9db2daad9b2ce5f0
-          wget https://github.com/Kitware/CMake/releases/download/v3.28.3/cmake-3.28.3-linux-x86_64.sh -O /tmp/cmake.sh
-          sudo sh /tmp/cmake.sh --prefix=/usr/local/ --exclude-subdir
-          cmake -H. -Bbuild-switch -GNinja -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake
-          cmake --build build-switch --config Release -j3
-          wget -O gamecontrollerdb.txt https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt
-          mv README.md readme.txt
-          mv build-switch/*.nro Starship.nro
-      - name: Upload build
-        uses: actions/upload-artifact@v4
-        with:
-          name: Starship-switch
-          path: |
-            Starship.nro
             config.yml
             assets
             gamecontrollerdb.txt
