@@ -378,6 +378,12 @@ void DrawSettingsMenu(){
         // Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(CVarGetFloat("gInternalResolution", 1));
         // UIWidgets::Tooltip("Multiplies your output resolution by the value inputted, as a more intensive but effective form of anti-aliasing");
 #ifndef __WIIU__
+        UIWidgets::CVarCheckbox("Auto resolution (keep 60 FPS)", "gAutoResolution", {
+            .tooltip = "When the game window drops below 60 frames a second, its resolution goes down a little at a "
+                       "time until it's back at 60 (no lower than 720p). Your Internal Resolution setting isn't "
+                       "changed. In VR the headset keeps its resolution unless the window is already at 720p",
+            .defaultValue = true,
+        });
         if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 8, 1, {
             .tooltip = "Activates multi-sample anti-aliasing when above 1x up to 8x for 8 samples for every pixel"
         })) {

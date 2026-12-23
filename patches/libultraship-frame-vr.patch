@@ -708,10 +708,22 @@ index 5e9ab40e..553fc275 100644
  /*
   * The following commands are the "generated" RDP commands; the user
 diff --git a/src/window/gui/Gui.cpp b/src/window/gui/Gui.cpp
-index 4c94ee14..e4ab0792 100644
+index 4c94ee14..105367dc 100644
 --- a/src/window/gui/Gui.cpp
 +++ b/src/window/gui/Gui.cpp
-@@ -508,7 +508,7 @@ void Gui::DrawMenu() {
+@@ -53,6 +53,11 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARA
+ 
+ #endif
+ 
++// @vrcoop: Auto resolution (the game lowers this when the monitor drops below 60 fps)
++extern "C" {
++float gLusAutoResolutionScale = 1.0f;
++}
++
+ namespace Ship {
+ #define TOGGLE_BTN ImGuiKey_F1
+ #define TOGGLE_PAD_BTN ImGuiKey_GamepadBack
+@@ -508,7 +513,7 @@ void Gui::DrawMenu() {
  
      const ImGuiViewport* viewport = ImGui::GetMainViewport();
      ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -720,7 +732,20 @@ index 4c94ee14..e4ab0792 100644
      ImGui::SetNextWindowViewport(viewport->ID);
      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
      ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-@@ -822,6 +822,29 @@ void Gui::EndDraw() {
+@@ -668,8 +673,10 @@ void Gui::CalculateGameViewport() {
+     mainPos.x -= mTemporaryWindowPos.x;
+     mainPos.y -= mTemporaryWindowPos.y;
+     ImVec2 size = ImGui::GetContentRegionAvail();
+-    mInterpreter.lock()->mCurDimensions.width = (uint32_t)(size.x * mInterpreter.lock()->mCurDimensions.internal_mul);
+-    mInterpreter.lock()->mCurDimensions.height = (uint32_t)(size.y * mInterpreter.lock()->mCurDimensions.internal_mul);
++    // @vrcoop: Auto resolution's share of the internal resolution (set by the game, 1 = as set)
++    const float renderScale = mInterpreter.lock()->mCurDimensions.internal_mul * gLusAutoResolutionScale;
++    mInterpreter.lock()->mCurDimensions.width = (uint32_t)(size.x * renderScale);
++    mInterpreter.lock()->mCurDimensions.height = (uint32_t)(size.y * renderScale);
+     mInterpreter.lock()->mGameWindowViewport.x = (int16_t)mainPos.x;
+     mInterpreter.lock()->mGameWindowViewport.y = (int16_t)mainPos.y;
+     mInterpreter.lock()->mGameWindowViewport.width = (int16_t)size.x;
+@@ -822,6 +829,29 @@ void Gui::EndDraw() {
      CheckSaveCvars();
  }
  

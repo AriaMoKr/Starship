@@ -21,6 +21,8 @@ void Shutdown();
 bool IsActive();
 // The headset's refresh rate (Hz)
 uint32_t GetRefreshRate();
+// @vrcoop: Auto resolution: the share (0.5-1) of the headset's resolution the game renders at (scaled up to the full size)
+void SetAutoResolutionScale(float scale);
 // One headset frame: both eyes run commands (with the given frame smoothing). Returns false if the headset showed
 // nothing (not worn, paused).
 bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);

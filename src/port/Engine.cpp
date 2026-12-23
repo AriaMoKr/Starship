@@ -544,6 +544,10 @@ void GameEngine::AudioExit() {
     audio.thread.join();
 }
 
+// @vrcoop: frames really shown on the monitor (for the automatic resolution)
+static int sMonitorFrames = 0;
+static int sHeadsetFrames = 0; // (VR: headset frames, for the log)
+
 void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -559,7 +563,9 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     interpreter->mInterpolationIndex = 0;
 
     for (const auto& m : mtx_replacements) {
-        wnd->DrawAndRunGraphicsCommands(Commands, m);
+        if (wnd->DrawAndRunGraphicsCommands(Commands, m)) {
+            sMonitorFrames++;
+        }
         interpreter->mInterpolationIndex++;
     }
 
@@ -580,6 +586,7 @@ extern "C" bool gLusPresentImmediately;
 // In VR the headset's refresh rate paces rendering. Game ticks are scheduled by the clock instead of by a fixed number
 // of rendered frames, so the game (and the audio it produces each tick) keeps its native rate even when the headset
 // drops a frame. (Starship-VR's RunVRFrames)
+static void RunVRMonitor(Fast::Fast3dWindow* wnd, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
 static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point sTickStart = Clock::now();
@@ -595,26 +602,45 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
     }
     const auto tickEnd = sTickStart + tickDuration;
 
+    // @vrcoop: the monitor gets frame smoothing too, at the frame smoothing rate (but never more often than the headset)
+    static Clock::time_point sLastMonitor = Clock::now();
+    const auto monitorDuration = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / (std::max)(30u, GameEngine::Instance->GetInterpolationFPS())));
+    bool monitorDrawn = false;
+
     interpreter->mInterpolationIndex = 0;
     do {
         // Show the state at the time this frame reaches the display, between the previous tick and this one
         const double step = std::chrono::duration<double>(Clock::now() + frameDuration - sTickStart) / tickDuration;
-        if (step >= 1.0 || GfxDebuggerIsDebugging()) {
-            VR::RenderFrame(interpreter, commands, {});
-        } else {
-            VR::RenderFrame(interpreter, commands, FrameInterpolation_Interpolate((float) step));
+        std::unordered_map<Mtx*, MtxF> replacements;
+        if (!(step >= 1.0 || GfxDebuggerIsDebugging())) {
+            replacements = FrameInterpolation_Interpolate((float) step);
+        }
+        VR::RenderFrame(interpreter, commands, replacements);
+        sHeadsetFrames++;
+        if (Clock::now() - sLastMonitor >= monitorDuration * 0.9) {
+            sLastMonitor = Clock::now();
+            RunVRMonitor(wnd, replacements);
+            monitorDrawn = true;
         }
         interpreter->mInterpolationIndex++;
     } while (Clock::now() + frameDuration / 2 < tickEnd);
+    if (!monitorDrawn) {
+        // (at least one monitor frame per game tick)
+        sLastMonitor = Clock::now();
+        RunVRMonitor(wnd, {});
+    }
 
     sTickStart = tickEnd;
 }
 
 // The monitor while the headset is in use: the other players' list, or the middle of the headset's left eye
-static void RunVRMonitor(Fast::Fast3dWindow* wnd) {
+static void RunVRMonitor(Fast::Fast3dWindow* wnd, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
     auto interpreter = wnd->GetInterpreterWeak().lock().get();
     if (gVrMonitorDisp != nullptr) {
-        wnd->DrawAndRunGraphicsCommands(gVrMonitorDisp, {});
+        if (wnd->DrawAndRunGraphicsCommands(gVrMonitorDisp, mtxReplacements)) {
+            sMonitorFrames++;
+        }
         return;
     }
     static Gfx sNothing[1];
@@ -623,6 +649,7 @@ static void RunVRMonitor(Fast::Fast3dWindow* wnd) {
     if (!wnd->IsFrameReady()) {
         return;
     }
+    sMonitorFrames++;
     auto gui = wnd->GetGui();
     gui->StartDraw();
     interpreter->StartFrame();
@@ -631,6 +658,81 @@ static void RunVRMonitor(Fast::Fast3dWindow* wnd) {
     interpreter->mGfxFrameBuffer = (uintptr_t)VR::GetMirrorTexture(&w, &h);
     gui->EndDraw();
     interpreter->EndFrame();
+}
+
+// @vrcoop: "Auto resolution" (gAutoResolution, on by default). When the monitor shows fewer than 60 frames a second,
+// its resolution goes down a little at a time (starting from the Internal Resolution setting, which is left as it is)
+// until it's back at 60. The headset keeps its resolution unless the monitor would have to go below 720p.
+extern "C" float gLusAutoResolutionScale;
+static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
+    using Clock = std::chrono::steady_clock;
+    constexpr double kWindow = 2.0;   // seconds per measurement
+    // (60, with a little room for timing jitter; STARSHIP_COOP_AUTORES_TARGET=<fps> changes it, for tests)
+    static const double kTarget = getenv("STARSHIP_COOP_AUTORES_TARGET") ? atof(getenv("STARSHIP_COOP_AUTORES_TARGET")) : 58.0;
+    static int sWindows = 0;
+    constexpr float kStep = 0.05f;
+    static Clock::time_point sStart = Clock::now();
+    static Clock::time_point sLast = Clock::now();
+    static double sLongestGap = 0.0;
+    static int sSlowWindows = 0;
+    static float sVrScale = 1.0f;
+
+    const auto now = Clock::now();
+    sLongestGap = (std::max)(sLongestGap, std::chrono::duration<double>(now - sLast).count());
+    sLast = now;
+    if (!CVarGetInteger("gAutoResolution", 1)) {
+        if ((gLusAutoResolutionScale != 1.0f) || (sVrScale != 1.0f)) {
+            gLusAutoResolutionScale = sVrScale = 1.0f;
+            VR::SetAutoResolutionScale(1.0f);
+            SPDLOG_INFO("Auto resolution off: back to full resolution");
+        }
+        sStart = now;
+        sLongestGap = 0.0;
+        sMonitorFrames = sHeadsetFrames = 0;
+        return;
+    }
+    const double secs = std::chrono::duration<double>(now - sStart).count();
+    if (secs < kWindow) {
+        return;
+    }
+    const double fps = sMonitorFrames / secs;
+    const bool hitch = sLongestGap > 0.25; // loading or a pause in the game: not a measure of the frame rate
+    sStart = now;
+    sLongestGap = 0.0;
+    sMonitorFrames = 0;
+    if ((++sWindows % 15) == 1) {
+        SPDLOG_INFO("Auto resolution: monitor {:.0f} fps at {:.0f}%{}", fps, gLusAutoResolutionScale * 100.0f,
+                    VR::IsActive() ? fmt::format(", headset {:.0f} fps at {:.0f}%", sHeadsetFrames / secs, sVrScale * 100.0f)
+                                   : std::string());
+    }
+    sHeadsetFrames = 0;
+    if (hitch) {
+        sSlowWindows = 0;
+        return;
+    }
+    // Two slow measurements in a row before stepping down; then wait for a fresh measurement at the new size
+    sSlowWindows = (fps < kTarget) ? (sSlowWindows + 1) : 0;
+    if (sSlowWindows < 2) {
+        return;
+    }
+    sSlowWindows = 0;
+
+    const float userScale = CVarGetFloat("gInternalResolution", 1.0f);
+    const float windowHeight = (float)(std::max)(1u, wnd->GetHeight());
+    const float floor = (std::min)(1.0f, 720.0f / (windowHeight * userScale)); // no lower than 720p
+    if (gLusAutoResolutionScale - kStep >= floor - 0.001f) {
+        gLusAutoResolutionScale -= kStep;
+        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps, its resolution down to {:.0f}% ({} lines)", fps,
+                    gLusAutoResolutionScale * 100.0f, (int)(windowHeight * userScale * gLusAutoResolutionScale));
+    } else if (gLusAutoResolutionScale > floor + 0.001f) {
+        gLusAutoResolutionScale = floor;
+        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps, its resolution down to 720p", fps);
+    } else if (VR::IsActive() && (sVrScale - kStep >= 0.5f - 0.001f)) {
+        sVrScale -= kStep;
+        VR::SetAutoResolutionScale(sVrScale);
+        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps and already at 720p; headset resolution down to {:.0f}%",
+                    fps, sVrScale * 100.0f);
+    }
 }
 
 void GameEngine::ProcessGfxCommands(Gfx* commands) {
@@ -649,8 +751,8 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     if (VR::IsActive()) {
         wnd->HandleEvents();
         RunVRFrames(wnd.get(), commands);
-        RunVRMonitor(wnd.get());
         VR::EndGameFrame();
+        AutoResolution_Update(wnd.get());
         return;
     }
 
@@ -696,6 +798,7 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     }
 
     RunCommands(commands, mtx_replacements);
+    AutoResolution_Update(wnd.get());
 
     last_fps = fps;
     last_update_rate = gVIsPerFrame;

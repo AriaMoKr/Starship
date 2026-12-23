@@ -75,6 +75,8 @@ constexpr Stereo3DSet kStereo3DSets[4] = {
     // @vrcoop: the title intro's Great Fox shot: the cutscene depth with more eye spacing
     { "title Great Fox", 32.4f, 1.6f },
 };
+// @vrcoop: Auto resolution's share of the headset resolution
+float sAutoResolutionScale = 1.0f;
 // The 3D in use: eases towards the settings of the current mode (flying, cockpit, cutscene)
 float sCurWorldScale = 0.0f;
 float sCurEyeSpacing = 0.0f;
@@ -1249,6 +1251,10 @@ int32_t VirtualGamepadId() {
     return sState.initialized ? (int32_t)sState.virtualJoystickId : -1;
 }
 
+void SetAutoResolutionScale(float scale) {
+    sAutoResolutionScale = (std::clamp)(scale, 0.5f, 1.0f);
+}
+
 void* GetMirrorTexture(int* width, int* height) {
     if (!sState.mirrorValid || (sState.mirror.srv == nullptr)) {
         return nullptr;
@@ -1315,8 +1321,9 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
             // Render the eye through the interpreter's offscreen game framebuffer
             interpreter->SetVREye(&params);
             interpreter->mGameWindowViewport = { 0, 0, 1, 1 };
-            interpreter->mCurDimensions.width = sc.width;
-            interpreter->mCurDimensions.height = sc.height;
+            // (@vrcoop: Auto resolution can render the eyes smaller; the copy to the headset scales them up)
+            interpreter->mCurDimensions.width = (std::max)(16u, (uint32_t)(sc.width * sAutoResolutionScale));
+            interpreter->mCurDimensions.height = (std::max)(16u, (uint32_t)(sc.height * sAutoResolutionScale));
             interpreter->mCurDimensions.internal_mul = 1.0f;
             interpreter->StartFrame();
             interpreter->Run(commands, mtxReplacements);
@@ -1455,6 +1462,9 @@ bool MenuOpen() {
 }
 int32_t VirtualGamepadId() {
     return -1;
+}
+
+void SetAutoResolutionScale(float) {
 }
 } // namespace VR
 
