@@ -629,7 +629,7 @@ void Zoness_ZoBird_Update(ZoBird* this) {
         this->dmgType = DMG_NONE;
         if (this->state > 0) {
             this->timer_0C6 = 15;
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
             AUDIO_PLAY_SFX(NA_SE_EN_BIRD_DAMAGE, this->sfxSource, 4);
             if (this->health <= 0) {
                 this->health = 0;
@@ -891,7 +891,7 @@ void Zoness_ZoFish_Update(ZoFish* this) {
     if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
         this->dmgType = DMG_NONE;
         this->timer_0C6 = 15;
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmg(this->damage);
         if (this->health <= 0) {
             this->health = 0;
             this->state = 3;
@@ -952,7 +952,7 @@ void Zoness_ZGull_Update(ZGull* this) {
     if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
         this->dmgType = DMG_NONE;
         this->timer_0C6 = 15;
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmg(this->damage);
         AUDIO_PLAY_SFX(NA_SE_EN_BIRD_DAMAGE, this->sfxSource, 4);
         if (this->health <= 0) {
             this->health = this->itemDrop = 0;
@@ -1337,7 +1337,7 @@ void Zoness_ZoShrimp_Update(ZoShrimp* this) {
 
             if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
                 this->dmgType = DMG_NONE;
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 if (this->health <= 0) {
                     this->health = 0;
                     this->state++;
@@ -2875,7 +2875,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                 if ((sZoSwork[ZO_BSS_8] != 0) && (dmgType == DMG_BOMB) && ((this->state == 3) || (this->state == 8))) {
                     sZoLimbTimers[ZO_LIMB_1] = sZoLimbTimers[ZO_LIMB_14] = sZoLimbTimers[ZO_LIMB_15] = 15;
                     sZoSwork[ZO_BSS_49] = 60;
-                    sZoSwork[ZO_BSS_8] -= this->damage;
+                    sZoSwork[ZO_BSS_8] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_8] <= 0) {
                         sZoSwork[ZO_BSS_49] = sZoSwork[ZO_BSS_8] = 0;
                         this->swork[ZO_SWK_5] = 30;
@@ -2888,7 +2888,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     (sZoSwork[ZO_BSS_50] == 0)) {
                     sZoLimbTimers[ZO_LIMB_10] = 15;
                     sZoSwork[ZO_BSS_50] = 50;
-                    sZoSwork[ZO_BSS_9] -= this->damage;
+                    sZoSwork[ZO_BSS_9] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_9] <= 0) {
                         sZoSwork[ZO_BSS_50] = sZoSwork[ZO_BSS_9] = 0;
                         spD8.x = sZoFwork[ZO_BSF_29_X];
@@ -2904,7 +2904,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     (sZoSwork[ZO_BSS_51] == 0)) {
                     sZoLimbTimers[ZO_LIMB_2] = 15;
                     sZoSwork[ZO_BSS_51] = 50;
-                    sZoSwork[ZO_BSS_10] -= this->damage;
+                    sZoSwork[ZO_BSS_10] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_10] <= 0) {
                         sZoSwork[ZO_BSS_51] = sZoSwork[ZO_BSS_10] = 0;
                         spD8.x = sZoFwork[ZO_BSF_32_X];
@@ -2921,7 +2921,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     sZoLimbTimers[ZO_LIMB_10] = 15;
                     sZoSwork[ZO_BSS_50] = 50;
 
-                    sZoSwork[ZO_BSS_9] -= this->damage;
+                    sZoSwork[ZO_BSS_9] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_9] <= 0) {
                         sZoSwork[ZO_BSS_50] = sZoSwork[ZO_BSS_9] = 0;
                         spD8.x = sZoFwork[ZO_BSF_29_X];
@@ -2935,7 +2935,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     (sZoSwork[ZO_BSS_51] == 0)) {
                     sZoLimbTimers[ZO_LIMB_2] = 15;
                     sZoSwork[ZO_BSS_51] = 50;
-                    sZoSwork[ZO_BSS_10] -= this->damage;
+                    sZoSwork[ZO_BSS_10] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_10] <= 0) {
                         sZoSwork[ZO_BSS_51] = sZoSwork[ZO_BSS_10] = 0;
                         spD8.x = sZoFwork[ZO_BSF_32_X];
@@ -2951,7 +2951,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     (this->state == 3)) {
                     sZoLimbTimers[ZO_LIMB_25] = sZoLimbTimers[ZO_LIMB_36] = 15;
 
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
                     if (this->health < 150) {
                         AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
                     } else {
@@ -2981,7 +2981,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     sZoLimbTimers[ZO_LIMB_5] = sZoLimbTimers[ZO_LIMB_6] = 15;
                     sZoSwork[ZO_BSS_52] = 30;
 
-                    sZoSwork[ZO_BSS_13] -= this->damage;
+                    sZoSwork[ZO_BSS_13] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_13] < 2) {
                         this->swork[ZO_SWK_14] = 30;
                         sZoSwork[ZO_BSS_13] = 1;
@@ -3001,7 +3001,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     sZoLimbTimers[ZO_LIMB_7] = sZoLimbTimers[ZO_LIMB_21] = sZoLimbTimers[ZO_LIMB_22] = 15;
                     sZoSwork[ZO_BSS_53] = 50;
 
-                    sZoSwork[ZO_BSS_11] -= this->damage;
+                    sZoSwork[ZO_BSS_11] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_11] <= 0) {
                         sZoSwork[ZO_BSS_11] = 0;
                         gCameraShake = 30;
@@ -3034,7 +3034,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                     sZoLimbTimers[ZO_LIMB_11] = sZoLimbTimers[ZO_LIMB_23] = sZoLimbTimers[ZO_LIMB_24] = 15;
                     sZoSwork[ZO_BSS_54] = 50;
 
-                    sZoSwork[ZO_BSS_12] -= this->damage;
+                    sZoSwork[ZO_BSS_12] -= Coop_EnemyDmg(this->damage);
                     if (sZoSwork[ZO_BSS_12] <= 0) {
                         sZoSwork[ZO_BSS_12] = 0;
                         gCameraShake = 30;
@@ -3509,7 +3509,7 @@ void Zoness_ZoBall_Update(ZoBall* this) {
     s32 i;
 
     if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmg(this->damage);
         if (this->health <= 0) {
             this->health = 0;
             for (i = 0; i < 5; i++) {
@@ -4168,7 +4168,7 @@ void Zoness_ZoContainer_Update(ZoContainer* this) {
     if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
         this->dmgType = DMG_NONE;
         this->timer_0C6 = 15;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
     }
 
@@ -4306,7 +4306,7 @@ void Zoness_ZoRadarBuoy_Update(ZoRadarBuoy* this) {
             if ((this->dmgType != DMG_NONE) && (this->health != 0)) {
                 this->dmgType = DMG_NONE;
                 this->timer_0C6 = 15;
-                this->health -= this->damage;
+                this->health -= this->damage; // @coop: obstacles are not made tougher
                 if (this->health <= 0) {
                     if (!gMissedZoSearchlight) {
                         BonusText_Display(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z + 200.0f, 2);

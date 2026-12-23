@@ -2894,10 +2894,12 @@ void ActorCutscene_Draw(ActorCutscene* this) {
             Matrix_SetGfxMtx(&gMasterDisp);
             gSPDisplayList(gMasterDisp++, aOrbDL);
 
-            if (this->iwork[0] != 0) {
-                this->iwork[0] -= 7;
+            if (Coop_FirstDraw(this)) { // @coop: fade and grow once per frame, not once per player view
+                if (this->iwork[0] != 0) {
+                    this->iwork[0] -= 7;
+                }
+                this->fwork[0] += 0.2f;
             }
-            this->fwork[0] += 0.2f;
             break;
 
         case ACTOR_CS_AQ_SEAWEED:
@@ -2949,11 +2951,13 @@ void Cutscene_DrawGreatFox(void) {
     // @port: Tag the transform.
     FrameInterpolation_RecordOpenChild("Cutscene_DrawGreatFox", 0);
 
+    Pfx_BloomTag(PFX_BLOOM_HULL); // @coop: the hull blooms less; its lights (below) in full
     if (gGreatFoxIntact) {
         gSPDisplayList(gMasterDisp++, aGreatFoxIntactDL);
     } else {
         gSPDisplayList(gMasterDisp++, aGreatFoxDamagedDL);
     }
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
 
     if ((gCurrentLevel != LEVEL_AQUAS) &&
         ((gCurrentLevel != LEVEL_SECTOR_Z) || (gPlayer[0].state == PLAYERSTATE_LEVEL_COMPLETE))) {

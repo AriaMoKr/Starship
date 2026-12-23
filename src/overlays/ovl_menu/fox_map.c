@@ -1585,7 +1585,18 @@ void Map_Setup_Retry(void) {
 
     Map_Level_CamSetup();
     Map_PathStatus_Setup();
-    Map_CurrentPlanet_SetAlpha();
+
+    // The whole Lylat system is shown, as on the map's idle screen (flying into the level faded the other planets out,
+    // and the usual way back to the map fades them in again; this one goes straight to the idle screen)
+    for (path = 0; path < PLANET_MAX; path++) {
+        if ((path == PLANET_SECTOR_Z) || (path == PLANET_SECTOR_X) || (path == PLANET_SECTOR_Y)) {
+            sPlanets[path].alpha = 144;
+        } else {
+            sPlanets[path].alpha = 255;
+        }
+        D_menu_801CD900[path] = 255;
+    }
+    D_menu_801CD970 = 255;
 
     if (sPlanets[sCurrentPlanetId].dest1 != PLANET_NONE) {
         path = Map_GetPathId(sCurrentPlanetId, sPlanets[sCurrentPlanetId].dest1);
@@ -1602,6 +1613,14 @@ void Map_Setup_Retry(void) {
     // This level wasn't finished, so there's nothing to choose: A starts it. Without this, A or START could open the
     // menu for a finished level, where "Retry course" costs a life and "Change course" skips the level.
     D_menu_801CEFD0 = true;
+    // The idle screen turns the camera round its aim point: aim at the middle of the system (as when the map first
+    // opens), not at the planet just left, so the whole map is in view
+    sMapCamAtX = -150.55215f;
+    sMapCamAtY = -489.68f;
+    sMapCamAtZ = 0.0f;
+    D_menu_801CDA14 = 3375.0f;
+    D_menu_801CDA18 = 0.0f;
+    D_menu_801CDA1C = 0.0f;
 
     D_menu_801CD974 = 1;
     D_menu_801CD97C = 1;

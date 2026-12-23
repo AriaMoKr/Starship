@@ -449,6 +449,16 @@ void FrameInterpolation_StopRecord(void) {
     is_recording = false;
 }
 
+bool FrameInterpolation_PauseRecord(void) {
+    bool was = is_recording;
+    is_recording = false;
+    return was;
+}
+
+void FrameInterpolation_ResumeRecord(bool wasRecording) {
+    is_recording = wasRecording;
+}
+
 void FrameInterpolation_RecordOpenChild(const void* a, int b) {
     if (!is_recording)
         return;

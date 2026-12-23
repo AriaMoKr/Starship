@@ -19,6 +19,8 @@ $header = Get-Content "include\coop_version.h" -Raw
 $version = [regex]::Match($header, '#define COOP_VERSION "([^"]+)"').Groups[1].Value
 $label = [regex]::Match($header, '#define COOP_VERSION_LABEL "([^"]+)"').Groups[1].Value
 if (-not $version) { throw "COOP_VERSION not found in include\coop_version.h" }
+# Windows file versions always have four numbers: 0.9.6 -> 0.9.6.0, 0.9.6.1 stays
+$fileVersion = ((@($version.Split(".")) + "0", "0", "0", "0")[0..3]) -join "."
 Write-Host "Version $version ($label)"
 
 $stage = Join-Path $OutDir "stage"
@@ -48,6 +50,7 @@ $zip = Join-Path $stage "payload.zip"
 static class BuildInfo {
     public const string Version = "$version";
     public const string VersionLabel = "$label";
+    public const string FileVersion = "$fileVersion";
 }
 "@ | Set-Content (Join-Path $stage "BuildInfo.cs") -Encoding UTF8
 

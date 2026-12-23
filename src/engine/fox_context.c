@@ -283,9 +283,9 @@ Actor gActors[60];
 Boss gBosses[4];
 Effect gEffects[100];
 Item gItems[20];
-PlayerShot gPlayerShots[16];
+PlayerShot gPlayerShots[19]; // @coop: one bomb slot per player (see PLAYERSHOT_BOMB_SLOT)
 TexturedLine gTexturedLines[100];
-RadarMark gRadarMarks[65];
+RadarMark gRadarMarks[68];
 BonusText gBonusText[10];
 s32 gMeMoraStatus[2];
 f32 gMeMoraXpos[2][100];
@@ -310,7 +310,7 @@ s32 gVsMatchType;
 s32 gVsTimeTrialLimit;
 bool gVersusMode;
 bool gCoopMode = false;
-bool gCoopP2Hidden = true;
+bool gCoopHidden[4] = { true, true, true, true };
 bool gCoopForce43 = false; // true while a co-op view is drawn into its own frame
 float gCoopViewAspect = 0.0f;
 bool gCoopRetryToMap = false;

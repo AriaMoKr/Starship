@@ -2,6 +2,7 @@
 #include "global.h"
 #include "sf64dma.h"
 #include "assets/ast_logo.h"
+#include "assets/ast_common.h"
 #include "mods.h"
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/hooks/list/EngineEvent.h"
@@ -277,15 +278,21 @@ void Game_Draw(s32 playerNum) {
         case DRAW_NONE:
             break;
         case DRAW_TITLE:
+            Stereo_Mark(STEREO_SKY); // @coop: stereo 3D: behind the menus and planets, the stars are far away
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_TITLE_DRAW, NULL);
             break;
         case DRAW_OPTION:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_OPTION_DRAW, NULL);
             break;
         case DRAW_MAP:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
+            Stereo_Mark(STEREO_FLAT);
             OvlMenu_CallFunction(OVLCALL_MAP_DRAW, NULL);
             break;
         case DRAW_PLAY:
@@ -304,6 +311,7 @@ void Game_Draw(s32 playerNum) {
             func_pause_800A3CA0();
             break;
         case DRAW_ENDING:
+            Stereo_Mark(STEREO_SKY);
             Background_DrawStarfield();
             gPlayerNum = playerNum;
             Ending_Draw();
@@ -353,30 +361,756 @@ extern int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t nati
                                   uint8_t resize);
 extern float GameEngine_GetAspectRatio(void);
 extern bool gCoopNoInterpolation;
-void HUD_CoopPlayer2_Draw(void);
+void HUD_CoopPlayer_Draw(s32 n);
+void HUD_RadioDamage_DrawShared(void);
+void CoopTest_StartLevel(void);
+void CoopTest_Monitor(void);
 
-static s32 sCoopFb[2] = { -1, -1 };
+#define COOP_MAX_VIEWS 4
+static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
+// The view being drawn is shown in a window of its own (it gets the final post effects itself)
+static bool sCoopViewOwnWindow = false;
+static bool sCoopVrFrame = false; // @vrcoop: VR co-op's views are being drawn (Coop_DrawVrSplit), Player 2's included
+// A 3D scene got its post effects this frame (otherwise the screen gets the menu-screen ones)
+static bool sPfxSceneMarked = false;
+// Which player's view is being drawn (0 without split screen)
+static s32 sPfxSlot = 0;
+extern void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
+                                const float* lights, const float* ground);
+
+// The flat ground drawn in this view and its height (see Background_GroundDepth): it has no depth, so the lights
+// are told where it is
+static bool sPfxGround = false;
+static f32 sPfxGroundY = 0.0f;
+
+void Pfx_GroundDrawn(f32 y) {
+    sPfxGround = true;
+    sPfxGroundY = y;
+}
+
+// Light kinds the renderer knows (colour, brightness and reach are set in the Post Effects menu)
+typedef enum {
+    PFX_LIGHT_LASER,
+    PFX_LIGHT_BOMB,
+    PFX_LIGHT_BLAST,
+    PFX_LIGHT_ENEMY,
+    PFX_LIGHT_EXPLOSION,
+    PFX_LIGHT_BOOSTER,
+    PFX_LIGHT_RING,
+    PFX_LIGHT_BOSS,
+    PFX_LIGHT_CHARGE,      // a charge shot on its way
+    PFX_LIGHT_CHARGE_BURST // a charge shot bursting
+} PfxLightKind;
+#define PFX_MAX_LIGHTS 32
+#define PFX_LIGHT_FLOATS 9 // view-space x, y, z, kind, size (scales reach), fade (scales brightness), r, g, b (r < 0:
+                           // the kind's colour from the menu)
+extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
+
+typedef struct {
+    Vec3f eye, right, up, fwd;
+} PfxCamera;
+
+static Vec3f Pfx_ToView(PfxCamera* cam, f32 x, f32 y, f32 z) {
+    Vec3f v = { x - cam->eye.x, y - cam->eye.y, z - cam->eye.z };
+    Vec3f out;
+    out.x = v.x * cam->right.x + v.y * cam->right.y + v.z * cam->right.z;
+    out.y = v.x * cam->up.x + v.y * cam->up.y + v.z * cam->up.z;
+    out.z = v.x * cam->fwd.x + v.y * cam->fwd.y + v.z * cam->fwd.z;
+    return out;
+}
+
+static void Pfx_Normalize(Vec3f* v) {
+    f32 len = sqrtf(SQ(v->x) + SQ(v->y) + SQ(v->z));
+    if (len > 0.0001f) {
+        v->x /= len;
+        v->y /= len;
+        v->z /= len;
+    }
+}
+
+// A light this frame: where (world), what kind, its size and brightness, its colour (r < 0: the kind's colour
+// from the menu), and which shot or effect it belongs to (key)
+typedef struct {
+    s32 key;
+    f32 x, y, z;
+    s32 kind;
+    f32 size, fade;
+    f32 r, g, b;
+    f32 life; // fades in when it appears, out after its shot or blast is gone
+    f32 outTime; // seconds to fade out once gone (0: the Fade time setting)
+    bool seen;
+} PfxSource;
+
+// Lights remembered from earlier frames, per player's view, so they can fade out
+static PfxSource sPfxFades[4][PFX_MAX_LIGHTS];
+static s32 sPfxFadeCount[4];
+
+static void Pfx_Push(PfxSource* cur, s32* n, s32 key, f32 x, f32 y, f32 z, s32 kind, f32 size, f32 fade, f32 r, f32 g,
+                     f32 b) {
+    PfxSource* l;
+
+    if (*n >= PFX_MAX_LIGHTS) {
+        return;
+    }
+    l = &cur[(*n)++];
+    l->key = key;
+    l->x = x;
+    l->y = y;
+    l->z = z;
+    l->kind = kind;
+    l->size = size;
+    l->fade = fade;
+    l->r = r;
+    l->g = g;
+    l->b = b;
+    l->life = 0.0f;
+    l->outTime = 0.0f;
+    l->seen = true;
+}
+
+// The boss explosion's colours, read from its own texture (the one scrolling over the spheres): the bright texels
+// (the white-hot band), all of them (the fireball), and the dark ones (the embers). Each is the colour only, at full
+// strength; how bright the light is comes from the explosion and the menu
+static f32 sPfxBossCol[3][3] = { { 1.0f, 0.95f, 0.85f }, { 1.0f, 0.6f, 0.35f }, { 0.8f, 0.25f, 0.12f } };
+
+static void Pfx_BossColours(void) {
+    static bool sDone = false;
+    const u8* tex;
+    f32 sum[3][4] = { 0 };
+    f32 maxL = 0.0f;
+    s32 k;
+    s32 pass;
+
+    if (sDone) {
+        return;
+    }
+    sDone = true;
+    tex = (const u8*) LOAD_ASSET(D_10190C0); // RGBA16 (5-5-5-1, big-endian), 16 x 32
+    if (tex == NULL) {
+        return;
+    }
+    for (pass = 0; pass < 2; pass++) {
+        for (k = 0; k < 16 * 32; k++) {
+            u16 px = (tex[k * 2] << 8) | tex[k * 2 + 1];
+            f32 r = ((px >> 11) & 31) / 31.0f;
+            f32 g = ((px >> 6) & 31) / 31.0f;
+            f32 b = ((px >> 1) & 31) / 31.0f;
+            f32 l = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            if (pass == 0) {
+                maxL = MAX(maxL, l);
+                continue;
+            }
+            if (l >= maxL * 0.75f) {
+                sum[0][0] += r, sum[0][1] += g, sum[0][2] += b, sum[0][3] += 1.0f;
+            }
+            sum[1][0] += r, sum[1][1] += g, sum[1][2] += b, sum[1][3] += 1.0f;
+            if ((l < maxL * 0.45f) && (l > 0.04f)) {
+                sum[2][0] += r, sum[2][1] += g, sum[2][2] += b, sum[2][3] += 1.0f;
+            }
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        f32 top;
+        if (sum[k][3] < 1.0f) {
+            continue;
+        }
+        top = MAX(sum[k][0], MAX(sum[k][1], sum[k][2]));
+        if (top > 0.0001f) {
+            sPfxBossCol[k][0] = sum[k][0] / top;
+            sPfxBossCol[k][1] = sum[k][1] / top;
+            sPfxBossCol[k][2] = sum[k][2] / top;
+        }
+    }
+    LUSLOG_INFO("[pfx] boss explosion colours from its texture: hot %.2f %.2f %.2f, fire %.2f %.2f %.2f, embers "
+                "%.2f %.2f %.2f",
+                sPfxBossCol[0][0], sPfxBossCol[0][1], sPfxBossCol[0][2], sPfxBossCol[1][0], sPfxBossCol[1][1],
+                sPfxBossCol[1][2], sPfxBossCol[2][0], sPfxBossCol[2][1], sPfxBossCol[2][2]);
+}
+
+// A boss's big death explosion (the expanding spheres). Everything follows the spheres themselves: they burst for 50
+// frames (timer_50, fully solid), grow to full size (scale2 -> scale1), then fade over about 100 frames (unk_44 200 ->
+// 0), about 5 seconds in all at 30 frames a second. The colours come from the spheres' texture (see above):
+// - the core: tight around the spheres; blinding while they burst, then as strong as they are solid, cooling from the
+//   hot colour through the fire colour to the embers. It keeps glowing as embers until the spheres are gone, then
+//   fades out (Boss explosion fade)
+// - the shockwave: a wide light reaching out over the ground as the spheres grow, gone when they're fully grown
+// - three fireballs: smaller flickering lights circling the spheres while they're visible
+static void Pfx_BossExplosion(PfxSource* cur, s32* n, s32 i, Effect* effect, f32 x, f32 y, f32 z) {
+    f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.0f, 1.0f) : 1.0f;
+    f32 alpha = CLAMP(effect->unk_44 / 200.0f, 0.0f, 1.0f); // how solid the spheres are
+    f32 burst = CLAMP(effect->timer_50 / 50.0f, 0.0f, 1.0f); // 1 -> 0 while they burst
+    f32 cool = (effect->timer_50 > 0) ? (1.0f - burst) * 0.5f : 0.5f + (1.0f - alpha) * 0.5f; // 0 hot, 1 embers
+    f32 t = gGameFrameCount + i * 13.0f;
+    f32 flicker = 1.0f + 0.12f * sinf(t * 1.7f) + 0.08f * sinf(t * 4.3f + 1.0f);
+    f32 flash = 1.0f + 1.2f * burst; // blinding while the spheres burst
+    f32 radius = 10.0f * MAX(effect->scale2, 1.0f); // about the spheres' size
+    f32 r, g, b;
+    f32 u;
+    const f32* c0;
+    const f32* c1;
+    s32 k;
+    s32 before;
+
+    Pfx_BossColours();
+    // Hot -> fire -> embers
+    if (cool < 0.5f) {
+        c0 = sPfxBossCol[0];
+        c1 = sPfxBossCol[1];
+        u = cool * 2.0f;
+    } else {
+        c0 = sPfxBossCol[1];
+        c1 = sPfxBossCol[2];
+        u = (cool - 0.5f) * 2.0f;
+    }
+    r = c0[0] + (c1[0] - c0[0]) * u;
+    g = c0[1] + (c1[1] - c0[1]) * u;
+    b = c0[2] + (c1[2] - c0[2]) * u;
+
+    // The core
+    before = *n;
+    Pfx_Push(cur, n, 2000 + i, x, y, z, PFX_LIGHT_BOSS, 0.25f + 0.35f * grow,
+             MIN(2.5f, MAX(alpha, 0.55f) * flash * flicker), r, g, b);
+    if (*n > before) {
+        cur[*n - 1].outTime = CVarGetFloat("gPfxLBossFade", 4.0f);
+    }
+    // The shockwave
+    if (grow < 0.98f) {
+        Pfx_Push(cur, n, 6000 + i * 4, x, y, z, PFX_LIGHT_BOSS, 0.3f + 1.2f * grow,
+                 (1.6f * (1.0f - grow) + 0.2f) * alpha, r, g, b);
+    }
+    // The fireballs
+    for (k = 0; k < 3; k++) {
+        f32 a = t * (0.05f + 0.03f * k) + k * 2.094f;
+        f32 fx = x + cosf(a) * radius;
+        f32 fy = y + sinf(a * 1.3f + k) * radius * 0.6f;
+        f32 fz = z + sinf(a) * radius;
+        f32 ff = (0.7f + 0.3f * sinf(t * (2.1f + k) + k)) * alpha * MIN(1.0f, grow * 2.0f);
+
+        Pfx_Push(cur, n, 6000 + i * 4 + 1 + k, fx, fy, fz, PFX_LIGHT_BOSS, 0.12f, MIN(2.5f, ff * 1.8f),
+                 sPfxBossCol[1][0], sPfxBossCol[1][1], sPfxBossCol[1][2]);
+    }
+}
+
+// Merges this frame's lights into the remembered ones (fading new ones in and gone ones out), then writes them in
+// view space for the renderer. Returns how many
+static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32* lights) {
+    PfxSource* list = sPfxFades[slot & 3];
+    s32* count = &sPfxFadeCount[slot & 3];
+    // Seconds to fade out (Post Effects menu); fading in takes a third of that. The scene is built 30 times a second
+    f32 fadeTime = CVarGetFloat("gPfxLightFade", 0.3f);
+    f32 outStep = (fadeTime > 0.01f) ? 1.0f / (fadeTime * 30.0f) : 1.0f;
+    f32 inStep = MIN(1.0f, outStep * 3.0f);
+    s32 i;
+    s32 j;
+    s32 out = 0;
+
+    for (i = 0; i < *count; i++) {
+        list[i].seen = false;
+    }
+    for (j = 0; j < n; j++) {
+        PfxSource* found = NULL;
+        for (i = 0; i < *count; i++) {
+            if (list[i].key == cur[j].key) {
+                found = &list[i];
+                break;
+            }
+        }
+        if (found == NULL) {
+            if (*count < PFX_MAX_LIGHTS) {
+                found = &list[(*count)++];
+            } else {
+                // Full: replace the faintest
+                found = &list[0];
+                for (i = 1; i < *count; i++) {
+                    if (list[i].life < found->life) {
+                        found = &list[i];
+                    }
+                }
+            }
+            *found = cur[j];
+            found->life = 0.0f;
+        } else {
+            f32 life = found->life;
+            *found = cur[j];
+            found->life = life;
+        }
+        found->life = MIN(1.0f, found->life + inStep);
+        found->seen = true;
+    }
+    // Gone ones fade out where they were last seen
+    for (i = 0; i < *count;) {
+        if (!list[i].seen) {
+            f32 t = list[i].outTime;
+            list[i].life -= (t > 0.01f) ? 1.0f / (t * 30.0f) : outStep;
+            if (list[i].life <= 0.0f) {
+                list[i] = list[--(*count)];
+                continue;
+            }
+        }
+        i++;
+    }
+    for (i = 0; i < *count; i++) {
+        PfxSource* l = &list[i];
+        Vec3f lv = Pfx_ToView(cam, l->x, l->y, l->z);
+        f32* o;
+
+        // Lights a little behind the camera still light what's in front
+        if ((lv.z < -300.0f) || (lv.z > gProjectFar)) {
+            continue;
+        }
+        o = &lights[out * PFX_LIGHT_FLOATS];
+        o[0] = lv.x;
+        o[1] = lv.y;
+        o[2] = lv.z;
+        o[3] = l->kind;
+        o[4] = l->size;
+        o[5] = l->fade * l->life;
+        o[6] = l->r;
+        o[7] = l->g;
+        o[8] = l->b;
+        out++;
+    }
+    return out;
+}
+
+// Set when the 3D scene of the view being drawn already had its post effects (see Pfx_MarkSceneEarly)
+static bool sPfxViewDone;
+static void Pfx_MarkScene(void);
+
+// Called from Display_Update once the world is drawn but before the reticles, lock-on markers and bonus text, so
+// post effects (bloom, grading, AO...) don't touch those
+void Pfx_MarkSceneEarly(void) {
+    if (!sPfxViewDone && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING))) {
+        Pfx_MarkScene();
+        sPfxViewDone = true;
+    }
+}
+
+// Shots and blasts glow: while they're drawn they don't write depth, so AO and sun shadows neither shade them nor
+// let them cast shadows. They still hide behind things
+void Pfx_GlowBegin(void) {
+    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
+        gsSPPostFx(gMasterDisp++, 8);
+    }
+}
+
+void Pfx_GlowEnd(void) {
+    if (CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxAO", 0)) {
+        gsSPPostFx(gMasterDisp++, 9);
+    }
+}
+
+// Selective bloom: each surface's share of the bloom (Post Effects > Bloom > Bloom per material). Only while the
+// scene's post effects will follow, since they read (and reset) the weights the renderer keeps in the alpha channel
+static bool Pfx_BloomOn(void) {
+    return CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxBloom", 0) && CVarGetInteger("gPfxBloomMask", 1);
+}
+
+// The 3D scene of this view begins (called from Display_Update, whose end marks the scene for post effects)
+void Pfx_BloomBegin(void) {
+    if (Pfx_BloomOn() && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING))) {
+        gsSPPostFx(gMasterDisp++, 10);
+    }
+}
+
+// What's drawn next: PFX_BLOOM_AUTO (lit surfaces / unlit glows by themselves), SKY, GROUND, HULL or GLOW
+void Pfx_BloomTag(s32 kind) {
+    if (Pfx_BloomOn()) {
+        gsSPPostFx(gMasterDisp++, 11);
+        (gMasterDisp - 1)->words.w1 = (u32) (kind & 7) << 8;
+    }
+}
+
+// Stereo 3D (3D menu). Flying, the cockpit view and cutscenes each have their own 3D, as in the VR version
+typedef struct {
+    const char* strengthVar;
+    f32 strength;
+    const char* screenVar;
+} StereoSet;
+static const StereoSet sStereoSets[3] = {
+    { "gStereoStrength", 0.4f, "gStereoScreen" },
+    { "gStereoCockpitStrength", 0.4f, "gStereoCockpitScreen" },
+    { "gStereoCutsceneStrength", 0.25f, "gStereoCutsceneScreen" },
+};
+#define STEREO_CS_SLOT 4 // (0-3 are the players' views)
+static f32 sStereoScreen[5];
+static f32 sStereoStrength[5];
+static Vec3f sStereoEye[5];
+static s32 sStereoSlot;
+
+// 0 flying, 1 inside the cockpit, 2 a cutscene
+static s32 Stereo_PlayerSet(Player* player) {
+    switch (player->state) {
+        case PLAYERSTATE_LEVEL_INTRO:
+        case PLAYERSTATE_NEXT:
+        case PLAYERSTATE_LEVEL_COMPLETE:
+        case PLAYERSTATE_ENTER_WARP_ZONE:
+        case PLAYERSTATE_START_360:
+            return 2;
+        case PLAYERSTATE_ACTIVE:
+            return (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) ? 1 : 0;
+        default:
+            return 0;
+    }
+}
+
+static void Stereo_Emit(s32 mode, f32 nearness) {
+    gsSPPostFx(gMasterDisp++, 12);
+    (gMasterDisp - 1)->words.w0 |= (u32) (CLAMP(nearness, 0.0f, 1.0f) * 255.0f) << 8;
+    (gMasterDisp - 1)->words.w1 = ((u32) (mode & 3) << 8) | ((u32) sStereoScreen[sStereoSlot] << 16);
+}
+
+// A view begins: how strong its 3D is, and how far away the things are that sit exactly at the screen (what the
+// view is about, moved by the 3D menu's "Screen distance"). Both ease over when they change, except at a camera cut
+static void Stereo_Begin(s32 slot, s32 set, Vec3f* eye, f32 dist) {
+    f32 strength = CLAMP(CVarGetFloat(sStereoSets[set].strengthVar, sStereoSets[set].strength), 0.0f, 1.0f);
+    f32 screen = CLAMP(dist, 60.0f, 500.0f) * CLAMP(CVarGetFloat(sStereoSets[set].screenVar, 1.0f), 0.2f, 4.0f);
+    f32 moved = sqrtf(SQ(eye->x - sStereoEye[slot].x) + SQ(eye->y - sStereoEye[slot].y) +
+                      SQ(eye->z - sStereoEye[slot].z));
+
+    if ((sStereoScreen[slot] <= 0.0f) || (moved > 250.0f)) {
+        sStereoScreen[slot] = screen;
+        sStereoStrength[slot] = strength;
+    } else {
+        // (quicker towards something near, so it doesn't jump out of the screen meanwhile)
+        sStereoScreen[slot] += (screen - sStereoScreen[slot]) * ((screen < sStereoScreen[slot]) ? 0.2f : 0.08f);
+        sStereoStrength[slot] += (strength - sStereoStrength[slot]) * 0.08f;
+    }
+    sStereoEye[slot] = *eye;
+    sStereoSlot = slot;
+    gsSPPostFx(gMasterDisp++, 13);
+    (gMasterDisp - 1)->words.w1 = (u32) (sStereoStrength[slot] * 65535.0f);
+}
+
+static bool Stereo_On(void) {
+    if (CVarGetInteger("gStereo3D", 0)) {
+        return true;
+    }
+    sStereoScreen[sPfxSlot & 3] = sStereoScreen[STEREO_CS_SLOT] = 0.0f;
+    return false;
+}
+
+// What's drawn next is flat (STEREO_FLAT: menus, fades), the 3D scene (STEREO_SCENE), the sky (STEREO_SKY) or the HUD
+void Stereo_Mark(s32 mode) {
+    if (!Stereo_On()) {
+        return;
+    }
+    if (mode == STEREO_BEGIN) {
+        Player* player = &gPlayer[gPlayerNum];
+        s32 set = Stereo_PlayerSet(player);
+        f32 fx = gPlayCamAt.x - gPlayCamEye.x;
+        f32 fy = gPlayCamAt.y - gPlayCamEye.y;
+        f32 fz = gPlayCamAt.z - gPlayCamEye.z;
+        f32 dist = sqrtf(SQ(fx) + SQ(fy) + SQ(fz)); // in cutscenes: what the camera looks at
+
+        if (set == 1) {
+            dist = STEREO_COCKPIT_DISTANCE; // the cockpit's frame is the screen; what's outside is behind it
+        } else if ((player->state == PLAYERSTATE_ACTIVE) && (dist > 1.0f)) {
+            // The view's own ship (the submarine's camera is much closer than the Arwing's)
+            dist = ((player->pos.x - gPlayCamEye.x) * fx + (player->pos.y - gPlayCamEye.y) * fy +
+                    (player->trueZpos + player->zPath - gPlayCamEye.z) * fz) / dist;
+        }
+        Stereo_Begin(sPfxSlot & 3, set, &gPlayCamEye, dist);
+        mode = STEREO_SKY;
+    }
+    Stereo_Emit(mode, 1.0f);
+}
+
+void Stereo_MarkScene(f32 nearness) {
+    if (Stereo_On()) {
+        Stereo_Emit(STEREO_SCENE, nearness);
+    }
+}
+
+void Stereo_MarkConsole(f32 nearness) {
+    if (Stereo_On()) {
+        Stereo_Emit(STEREO_SCENE, nearness);
+        (gMasterDisp - 1)->words.w1 |= 1 << 10; // (so AO and lights know that what's this close is drawn this way)
+    }
+}
+
+void Stereo_BeginCutscene(void) {
+    if (Stereo_On()) {
+        Vec3f eye = { gCsCamEyeX, gCsCamEyeY, gCsCamEyeZ };
+
+        Stereo_Begin(STEREO_CS_SLOT, 2, &eye,
+                     sqrtf(SQ(gCsCamAtX - gCsCamEyeX) + SQ(gCsCamAtY - gCsCamEyeY) + SQ(gCsCamAtZ - gCsCamEyeZ)));
+        Stereo_Emit(STEREO_SCENE, 1.0f);
+    }
+}
+
+// Post effects on the 3D scene drawn so far, before the HUD. Tells the renderer this view's camera, the sun's
+// direction and where the lasers, bombs and explosions are
+static void Pfx_MarkScene(void) {
+    Player* camPlayer = &gPlayer[gPlayerNum];
+    PfxCamera cam;
+    Vec3f src;
+    Vec3f up;
+    Vec3f sunWorld;
+    Vec3f sunView;
+    f32 sun[3];
+    f32 lights[PFX_MAX_LIGHTS * PFX_LIGHT_FLOATS];
+    s32 count = 0;
+    s32 i;
+
+    // The camera, as the scene was drawn (see Play_Draw)
+    cam.eye = gPlayCamEye;
+    cam.fwd.x = gPlayCamAt.x - gPlayCamEye.x;
+    cam.fwd.y = gPlayCamAt.y - gPlayCamEye.y;
+    cam.fwd.z = gPlayCamAt.z - gPlayCamEye.z;
+    Pfx_Normalize(&cam.fwd);
+    Matrix_Push(&gCalcMatrix);
+    Matrix_RotateY(gCalcMatrix, -camPlayer->camYaw, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, camPlayer->camPitch, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, -camPlayer->camRoll * M_DTOR, MTXF_APPLY);
+    src.x = 0.0f;
+    src.y = 100.0f;
+    src.z = 0.0f;
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &up);
+    // The sun (the scene's main light), pointing towards it
+    Matrix_RotateX(gCalcMatrix, M_DTOR * gLight1xRot, MTXF_NEW);
+    Matrix_RotateY(gCalcMatrix, M_DTOR * gLight1yRot, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, M_DTOR * gLight1zRot, MTXF_APPLY);
+    src.x = 0.0f;
+    src.y = 0.0f;
+    src.z = 100.0f;
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &sunWorld);
+    Matrix_Pop(&gCalcMatrix);
+    cam.right.x = cam.fwd.y * up.z - cam.fwd.z * up.y;
+    cam.right.y = cam.fwd.z * up.x - cam.fwd.x * up.z;
+    cam.right.z = cam.fwd.x * up.y - cam.fwd.y * up.x;
+    Pfx_Normalize(&cam.right);
+    cam.up.x = cam.right.y * cam.fwd.z - cam.right.z * cam.fwd.y;
+    cam.up.y = cam.right.z * cam.fwd.x - cam.right.x * cam.fwd.z;
+    cam.up.z = cam.right.x * cam.fwd.y - cam.right.y * cam.fwd.x;
+    sunView = Pfx_ToView(&cam, cam.eye.x + sunWorld.x, cam.eye.y + sunWorld.y, cam.eye.z + sunWorld.z);
+    Pfx_Normalize(&sunView);
+    sun[0] = sunView.x;
+    sun[1] = sunView.y;
+    sun[2] = sunView.z;
+
+    // @coop: no dynamic lights on Aquas, which has its own underwater lighting (everything else stays on there)
+    if (CVarGetInteger("gPfxLights", 0) && (gCurrentLevel != LEVEL_AQUAS)) {
+        PfxSource cur[PFX_MAX_LIGHTS];
+        s32 n = 0;
+
+        for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+            PlayerShot* shot = &gPlayerShots[i];
+            f32 x = shot->obj.pos.x;
+            f32 y = shot->obj.pos.y;
+            f32 z = shot->obj.pos.z + gPathProgress;
+            u8 r, g, b;
+
+            if (shot->obj.status == 0) {
+                continue;
+            }
+            switch (shot->obj.id) {
+                case PLAYERSHOT_SINGLE_LASER:
+                case PLAYERSHOT_TWIN_LASER:
+                case PLAYERSHOT_TANK:
+                case PLAYERSHOT_ON_FOOT:
+                case PLAYERSHOT_GFOX_LASER:
+                case PLAYERSHOT_LOCK_ON: {
+                    // A player's laser or charge shot lights things in that player's shot colour. A charge shot has
+                    // its own light (Charge shots), and its burst too (the burst effect below)
+                    s32 kind = (shot->obj.id == PLAYERSHOT_LOCK_ON) ? PFX_LIGHT_CHARGE : PFX_LIGHT_LASER;
+
+                    if ((shot->obj.id == PLAYERSHOT_LOCK_ON) && (shot->scale > 1.5f)) {
+                        break; // bursting: the burst lights it
+                    }
+                    if ((shot->sourceId >= 0) && (shot->sourceId < 4)) {
+                        Coop_ShotColor(shot->sourceId, &r, &g, &b);
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, kind, 1.0f, 1.0f, r / 255.0f, g / 255.0f, b / 255.0f);
+                    } else {
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, kind, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    }
+                    break;
+                }
+                case PLAYERSHOT_BOMB:
+                    if (shot->unk_5C == 0) {
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BOMB, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    } else {
+                        // The blast grows to its full size (reach), then fades out with it (brightness). Its colour
+                        // goes from light orange as it bursts, to light blue at full size, to the bomb's blue as it
+                        // fades
+                        f32 full = (shot->unk_48 > 1.0f) ? shot->unk_48 : 30.0f;
+                        f32 grow = CLAMP(shot->scale / full, 0.0f, 1.0f);
+                        f32 fade = CLAMP(shot->unk_58 / 150.0f, 0.0f, 1.0f);
+                        f32 cr, cg, cb;
+
+                        if (fade >= 1.0f) {
+                            cr = 1.0f + (0.6f - 1.0f) * grow; // light orange -> light blue
+                            cg = 0.7f + (0.85f - 0.7f) * grow;
+                            cb = 0.4f + (1.0f - 0.4f) * grow;
+                        } else {
+                            cr = 0.6f + (0.2f - 0.6f) * (1.0f - fade); // light blue -> blue
+                            cg = 0.85f + (0.4f - 0.85f) * (1.0f - fade);
+                            cb = 1.0f;
+                        }
+                        Pfx_Push(cur, &n, 1000 + i, x, y, z, PFX_LIGHT_BLAST, MAX(grow, 0.25f), fade, cr, cg, cb);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        for (i = 0; i < ARRAY_COUNT(gEffects); i++) {
+            Effect* effect = &gEffects[i];
+            f32 x = effect->obj.pos.x;
+            f32 y = effect->obj.pos.y;
+            f32 z = effect->obj.pos.z + gPathProgress;
+
+            if (effect->obj.status == 0) {
+                continue;
+            }
+            switch (effect->obj.id) {
+                case OBJ_EFFECT_ENEMY_LASER_1:
+                case OBJ_EFFECT_376:
+                case OBJ_EFFECT_377:
+                case OBJ_EFFECT_378:
+                case OBJ_EFFECT_380:
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_ENEMY, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    break;
+                case OBJ_EFFECT_383:
+                    Pfx_BossExplosion(cur, &n, i, effect, x, y, z);
+                    break;
+                case OBJ_EFFECT_384:
+                    // A charge shot's burst (colour 20 + player): grows with the burst, fades with it, in that
+                    // player's shot colour
+                    if ((effect->unk_4C >= 20) && (effect->unk_4C <= 23)) {
+                        u8 r, g, b;
+                        f32 grow = (effect->scale1 > 0.0f) ? CLAMP(effect->scale2 / effect->scale1, 0.25f, 1.0f) : 1.0f;
+
+                        Coop_ShotColor(effect->unk_4C - 20, &r, &g, &b);
+                        Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_CHARGE_BURST, grow,
+                                 CLAMP(effect->unk_44 / 255.0f, 0.0f, 1.0f), r / 255.0f, g / 255.0f, b / 255.0f);
+                        break;
+                    }
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    break;
+                case OBJ_EFFECT_385:
+                case OBJ_EFFECT_386:
+                    Pfx_Push(cur, &n, 2000 + i, x, y, z, PFX_LIGHT_EXPLOSION, 1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
+                    break;
+                default:
+                    break;
+            }
+        }
+        // Each player's boosters: brighter and wider while boosting, dimmer while braking. Same colour as the
+        // exhaust (in single player: red on planets, blue in space)
+        for (i = 0; i < ((gCoopMode && !gVersusMode) ? gCamCount : 1); i++) {
+            static const f32 sBoost[4][3] = {
+                // Pale, so they show on any surface (lights mostly brighten a surface's own colour: a deep blue
+                // light barely shows on green or brown ground)
+                { 0.6f, 0.78f, 1.0f }, { 1.0f, 0.5f, 0.42f }, { 0.55f, 1.0f, 0.6f }, { 1.0f, 0.8f, 0.45f }
+            };
+            Player* p = &gPlayer[i];
+            f32 glow = p->unk_194; // engine glow size: 1 cruising, up to 5 boosting, 0.3 braking
+            f32 speed;
+            f32 x = p->pos.x;
+            f32 y = p->pos.y;
+            f32 z = p->trueZpos + p->zPath;
+            const f32* c;
+
+            if (((i > 0) && gCoopHidden[i]) || ((p->form != FORM_ARWING) && (p->form != FORM_LANDMASTER)) || (glow <= 0.05f) ||
+                ((p->state != PLAYERSTATE_ACTIVE) && (p->state != PLAYERSTATE_U_TURN) &&
+                 (p->state != PLAYERSTATE_LEVEL_INTRO) && (p->state != PLAYERSTATE_LEVEL_COMPLETE))) {
+                continue;
+            }
+            // A little behind the ship, where the engines are
+            speed = sqrtf(SQ(p->vel.x) + SQ(p->vel.y) + SQ(p->vel.z));
+            if (speed > 1.0f) {
+                x -= p->vel.x / speed * 50.0f;
+                y -= p->vel.y / speed * 50.0f;
+                z -= p->vel.z / speed * 50.0f;
+            }
+            if (gCoopMode) {
+                c = sBoost[i];
+            } else {
+                c = (gLevelType == LEVELTYPE_SPACE) ? sBoost[0] : sBoost[1];
+            }
+            Pfx_Push(cur, &n, 3000 + i, x, y, z, PFX_LIGHT_BOOSTER, CLAMP(0.6f + glow * 0.2f, 0.5f, 1.6f),
+                     CLAMP(glow * 0.5f, 0.15f, 2.5f), c[0], c[1], c[2]);
+        }
+        // Gold rings glow yellow, silver rings white: a light that runs round the ring's rim, turning with the ring
+        // (same rotations as the ring's model, see Item_Draw), with a gentle flicker
+        Matrix_Push(&gCalcMatrix);
+        for (i = 0; i < ARRAY_COUNT(gItems); i++) {
+            Item* item = &gItems[i];
+            Vec3f rim;
+            Vec3f rimOut;
+            f32 t;
+            f32 orbit;
+            bool gold;
+
+            if ((item->obj.status != OBJ_ACTIVE) ||
+                ((item->obj.id != OBJ_ITEM_GOLD_RING) && (item->obj.id != OBJ_ITEM_SILVER_RING) &&
+                 (item->obj.id != OBJ_ITEM_SILVER_STAR))) {
+                continue;
+            }
+            gold = (item->obj.id == OBJ_ITEM_GOLD_RING);
+            t = gGameFrameCount * 0.25f + i * 1.7f;
+            // Once round every 2 seconds (the scene runs at 30 frames a second). The rim is about 60 units out at
+            // the ring's normal size (width 0.4)
+            orbit = (gGameFrameCount * 6.0f + i * 47.0f) * M_DTOR;
+            rim.x = 150.0f * item->width * cosf(orbit);
+            rim.y = 150.0f * item->width * sinf(orbit);
+            rim.z = 0.0f;
+            Matrix_RotateY(gCalcMatrix, item->obj.rot.y * M_DTOR, MTXF_NEW);
+            Matrix_RotateX(gCalcMatrix, item->obj.rot.x * M_DTOR, MTXF_APPLY);
+            Matrix_RotateZ(gCalcMatrix, item->obj.rot.z * M_DTOR, MTXF_APPLY);
+            Matrix_MultVec3fNoTranslate(gCalcMatrix, &rim, &rimOut);
+            Pfx_Push(cur, &n, 4000 + i, item->obj.pos.x + rimOut.x, item->obj.pos.y + rimOut.y,
+                     item->obj.pos.z + gPathProgress + rimOut.z, PFX_LIGHT_RING, 1.0f,
+                     0.8f + 0.1f * sinf(t) + 0.05f * sinf(t * 2.3f), gold ? 1.0f : 0.9f, gold ? 0.82f : 0.95f,
+                     gold ? 0.3f : 1.0f);
+        }
+        Matrix_Pop(&gCalcMatrix);
+        count = Pfx_UpdateFades(sPfxSlot, cur, n, &cam, lights);
+    } else {
+        sPfxFadeCount[sPfxSlot & 3] = 0;
+    }
+
+    // The ground's plane in view space (its up direction and height), if this view drew it with the camera above it
+    {
+        f32 ground[4];
+        bool hasGround = sPfxGround && (cam.eye.y > sPfxGroundY + 1.0f);
+
+        if (hasGround) {
+            Vec3f below = Pfx_ToView(&cam, cam.eye.x, sPfxGroundY, cam.eye.z);
+
+            ground[0] = cam.right.y;
+            ground[1] = cam.up.y;
+            ground[2] = cam.fwd.y;
+            ground[3] = ground[0] * below.x + ground[1] * below.y + ground[2] * below.z;
+        }
+        sPfxGround = false;
+#ifdef _WIN32 // @vrcoop: only the Direct3D 11 renderer has the effects and this function; elsewhere it didn't link
+        gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY,
+                            (gLevelType == LEVELTYPE_PLANET) ? sun : NULL, count, lights, hasGround ? ground : NULL);
+#endif
+    }
+    gsSPPostFx(gMasterDisp++, 1);
+    (gMasterDisp - 1)->words.w1 = sPfxSlot;
+    sPfxSceneMarked = true;
+}
 
 static bool Coop_SplitActive(void) {
-    return gCoopMode && (gCamCount == 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
+    return gCoopMode && (gCamCount >= 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
 }
 
 // toScreen (VR co-op's Player 1): straight into the frame being rendered, laid out like a one-player frame, instead of
 // into the view's own off-screen frame
 static void Coop_DrawView(s32 view, bool toScreen) {
-    // While Player 2 is waiting to (re)spawn, their half shows Player 1's view
-    s32 camPlayer = ((view == 1) && gCoopP2Hidden) ? 0 : view;
-    // Drawing a busy scene can leave matrices on the stacks. Unwind after each view so two views never use more
+    // While a player is waiting to (re)spawn, their view shows Player 1's
+    s32 camPlayer = ((view > 0) && gCoopHidden[view]) ? 0 : view;
+    // Drawing a busy scene can leave matrices on the stacks. Unwind after each view so several views never use more
     // stack than one; otherwise the stack runs off its end and corrupts memory.
     Matrix* savedGfxMatrix = gGfxMatrix;
     Matrix* savedCalcMatrix = gCalcMatrix;
 
-    if (toScreen) {
-        // already drawing into it
-    } else if ((view == 0) && (CVarGetInteger("gCoopDebugDirect", 0) == 1)) {
-        // TEMP debug: gCoopDebugDirect draws view 0 straight to the screen instead of into its off-screen frame
-        gsSPResetFB(gMasterDisp++);
-    } else {
+    if (!toScreen) {
         gsSPSetFB(gMasterDisp++, sCoopFb[view]);
     }
     gCoopForce43 = !toScreen;
@@ -389,25 +1123,65 @@ static void Coop_DrawView(s32 view, bool toScreen) {
     gPlayerNum = camPlayer;
     Display_Update();
 
-    // Across the whole view, as in one-player play: wider than 4:3 in the wide layouts and in VR
-    Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
-                           OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH - 1), SCREEN_HEIGHT - 1,
-                           gPlayerGlareReds[camPlayer], gPlayerGlareGreens[camPlayer], gPlayerGlareBlues[camPlayer],
-                           gPlayerGlareAlphas[camPlayer]);
+    // Post effects on this player's scene, before their HUD is drawn (unless done already, before the reticles)
+    if (!sPfxViewDone) {
+        Pfx_MarkScene();
+    }
+    sPfxViewDone = false;
 
-    if (gShowHud) {
-        if (view == 0) {
-            gPlayerNum = 0;
-            HUD_Draw();
-            // VR: as in one-player VR, Hide HUD (gVRHideHud) and the open VR options menu hide the edge arrows too
-            if (!(vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0)))) {
-                CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
-                    HUD_EdgeArrows_Update();
-                }
-            }
-        } else if (!gCoopP2Hidden) {
-            HUD_CoopPlayer2_Draw();
+    {
+        // The whole width of this view (wide views had no glare on their sides)
+        s32 left = OTRGetRectDimensionFromLeftEdge(0);
+        s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+        s32 glare = camPlayer;
+        bool wasRecording;
+
+        // Andross's white-out is only written for Player 1: everyone sees it
+        if ((gCurrentLevel == LEVEL_VENOM_ANDROSS) && (gPlayerGlareAlphas[0] > gPlayerGlareAlphas[camPlayer])) {
+            glare = 0;
         }
+        Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gPlayerGlareReds[glare],
+                               gPlayerGlareGreens[glare], gPlayerGlareBlues[glare], gPlayerGlareAlphas[glare]);
+        // This player's own fade (Great Fox repair) and damage flash
+        if (gCoopFillAlpha[camPlayer] > 0) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, 0, 0, 0, gCoopFillAlpha[camPlayer]);
+        }
+        if (gCoopDmgFlash[camPlayer] > 0) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, 255, 0, 0, gCoopDmgFlash[camPlayer]);
+        }
+
+        // The HUD isn't frame-smoothed (as in single player): pieces that come and go (edge arrows, radar, alarms)
+        // were blended with unrelated ones and flickered
+        wasRecording = FrameInterpolation_PauseRecord();
+        // (no HUD for a player being repaired inside the Great Fox)
+        Stereo_Mark(STEREO_HUD);
+        if (gShowHud && (gPlayer[camPlayer].state != PLAYERSTATE_GFOX_REPAIR)) {
+            if (view == 0) {
+                gPlayerNum = 0;
+                HUD_Draw();
+                // VR: as in one-player VR, Hide HUD (gVRHideHud) and the open VR options menu hide the edge arrows too
+                if (!(vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0)))) {
+                    CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
+                        HUD_EdgeArrows_Update();
+                    }
+                }
+            } else if (!gCoopHidden[view]) {
+                HUD_CoopPlayer_Draw(view);
+            }
+        }
+        FrameInterpolation_ResumeRecord(wasRecording);
+        Stereo_Mark(STEREO_FLAT);
+
+        // Fades and flashes for everyone (level fades, bomb strobe, boss flashes) on every view, so views in their
+        // own windows get them too (Game_Draw no longer draws them once over the combined picture). In VR they come
+        // at the end of the frame instead, over the radio and the status screens, as in one-player play
+        if ((gFillScreenAlpha > 0) && !sCoopVrFrame) {
+            Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gFillScreenRed, gFillScreenGreen,
+                                   gFillScreenBlue, gFillScreenAlpha);
+        }
+    }
+    if (sCoopViewOwnWindow) {
+        gsSPPostFx(gMasterDisp++, 2);
     }
 
     // The original game sometimes pops one matrix too many while drawing (harmless in single player, where the
@@ -426,19 +1200,39 @@ static void Coop_DrawView(s32 view, bool toScreen) {
 }
 
 extern void gfx_set_framebuffer_wide(int fb, bool wide);
-extern void gfx_resize_framebuffer(int fb, uint32_t native_width, uint32_t native_height);
+extern void gfx_create_framebuffer_resize(int fb, uint32_t width, uint32_t height, uint32_t native_width,
+                                          uint32_t native_height);
 extern int FrameInterpolation_GetPathDepth(void);
 extern void FrameInterpolation_SetPathDepth(int depth);
 
-// @coop: gCoopLayout values
+// @coop: gCoopLayout values (2 players)
 #define COOP_LAYOUT_SIDE_BY_SIDE 0 // two 4:3 views side by side, letterboxed
 #define COOP_LAYOUT_OVER_UNDER 1   // Player 1 on top, Player 2 below, each the full window width
 #define COOP_LAYOUT_OVER_UNDER_169 2 // Player 1 on top, Player 2 below, each 16:9, pillarboxed
 #define COOP_LAYOUT_TWO_WINDOWS 3    // Player 1 in this window, Player 2 in a window of its own, both 16:9
+#define COOP_LAYOUT_SIDE_BY_SIDE_169 4 // two 16:9 views side by side, letterboxed
+// @coop: gCoopLayoutMulti values (3 or 4 players)
+#define COOP_MULTI_ONE_SCREEN 0 // 4: a 2x2 grid of 16:9 views. 3: Player 1 on top (16:9), Players 2 and 3 below (4:3)
+#define COOP_MULTI_OWN_WINDOWS 1 // every player in a window of their own, 16:9
+#define COOP_MULTI_TWO_WINDOWS 2 // Players 1+2 side by side (4:3) here; Players 3(+4) in a second window
 
-extern int gCoopSecondWindowFb; // read by the renderer: the frame the Player 2 window shows (-1 hidden, -2 black)
+// @coop: read by the renderer at the end of the frame: the extra windows (up to 3). State 0 hidden, 1 black, 2 shows
+// the frames below (one, or two side by side), each tile drawn at the given aspect ratio. Players: bitmask for the
+// window title.
+extern int gCoopExtraWindowState[3];
+extern int gCoopExtraWindowFb[3][2];
+extern float gCoopExtraWindowTileAspect[3];
+extern int gCoopExtraWindowPlayers[3];
 
-// Size of a 16:9 view as large as fits the whole window, in the game's square 320x240 units
+// Where each view goes. Rectangles are in the game's square-pixel units: the main window spans x from
+// 160 - 120 * aspect to 160 + 120 * aspect, and y from 0 to 240. A view shown in an extra window gets the rectangle it
+// would have in a main-sized window, so its frame has about the right number of pixels.
+typedef struct {
+    f32 x, y, w, h;
+    s32 window; // 0: the main window, 1-3: an extra window
+} CoopViewPlan;
+
+// Size of a 16:9 view as large as fits the whole window
 static void Coop_GetFull169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
     *viewH = SCREEN_HEIGHT;
     *viewW = *viewH * (16.0f / 9.0f);
@@ -448,10 +1242,7 @@ static void Coop_GetFull169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
     }
 }
 
-static s32 sCoopFbLayout[2] = { -1, -1 };
-static f32 sCoopFbWindowAspect = 0.0f;
-
-// Size of one 16:9 view in the game's square 320x240 units: as big as fits two stacked in the window
+// Size of one 16:9 view, as big as fits two stacked in the window
 static void Coop_Get169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
     *viewH = SCREEN_HEIGHT / 2.0f;
     *viewW = *viewH * (16.0f / 9.0f);
@@ -461,92 +1252,274 @@ static void Coop_Get169ViewSize(f32 aspect, f32* viewW, f32* viewH) {
     }
 }
 
-static void Coop_DrawSplitScreen(void) {
-    f32 aspect;
-    f32 viewW;
-    f32 viewH;
-    s32 view;
-    s32 layout = CVarGetInteger("gCoopLayout", COOP_LAYOUT_SIDE_BY_SIDE);
-    bool debugDirect = (layout == COOP_LAYOUT_SIDE_BY_SIDE) && (CVarGetInteger("gCoopDebugDirect", 0) == 1);
+static void Coop_PlanSet(CoopViewPlan* plan, f32 x, f32 y, f32 w, f32 h, s32 window) {
+    plan->x = x;
+    plan->y = y;
+    plan->w = w;
+    plan->h = h;
+    plan->window = window;
+}
 
-    if ((layout != COOP_LAYOUT_OVER_UNDER) && (layout != COOP_LAYOUT_OVER_UNDER_169) &&
-        (layout != COOP_LAYOUT_TWO_WINDOWS)) {
-        layout = COOP_LAYOUT_SIDE_BY_SIDE;
+// Two 4:3 views side by side, as large as the window allows, centered (views a and b)
+static void Coop_PlanSideBySide(CoopViewPlan* plan, s32 a, s32 b, f32 aspect, s32 window) {
+    f32 viewH = (aspect <= 8.0f / 3.0f) ? (90.0f * aspect) : 240.0f;
+    f32 viewW = viewH * (4.0f / 3.0f);
+    f32 y = 120.0f - viewH / 2.0f;
+
+    Coop_PlanSet(&plan[a], 160.0f - viewW, y, viewW, viewH, window);
+    Coop_PlanSet(&plan[b], 160.0f, y, viewW, viewH, window);
+}
+
+// One 16:9 view filling a window
+static void Coop_PlanFull169(CoopViewPlan* plan, f32 aspect, s32 window) {
+    f32 w;
+    f32 h;
+
+    Coop_GetFull169ViewSize(aspect, &w, &h);
+    Coop_PlanSet(plan, 160.0f - w / 2.0f, 120.0f - h / 2.0f, w, h, window);
+}
+
+// Lays out the views for the current player count and layout. Returns the number of views.
+static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
+    s32 players = CLAMP(gCamCount, 2, COOP_MAX_VIEWS);
+    f32 left = 160.0f - 120.0f * aspect;
+    f32 w;
+    f32 h;
+    s32 i;
+
+    if (players == 2) {
+        s32 layout = CVarGetInteger("gCoopLayout", COOP_LAYOUT_SIDE_BY_SIDE);
+
+        if ((layout < COOP_LAYOUT_SIDE_BY_SIDE) || (layout > COOP_LAYOUT_SIDE_BY_SIDE_169)) {
+            layout = COOP_LAYOUT_SIDE_BY_SIDE;
+        }
+        *layoutKey = 20 + layout;
+        switch (layout) {
+            case COOP_LAYOUT_OVER_UNDER:
+                Coop_PlanSet(&plan[0], left, 0.0f, 240.0f * aspect, 120.0f, 0);
+                Coop_PlanSet(&plan[1], left, 120.0f, 240.0f * aspect, 120.0f, 0);
+                break;
+            case COOP_LAYOUT_OVER_UNDER_169:
+                Coop_Get169ViewSize(aspect, &w, &h);
+                Coop_PlanSet(&plan[0], 160.0f - w / 2.0f, 120.0f - h, w, h, 0);
+                Coop_PlanSet(&plan[1], 160.0f - w / 2.0f, 120.0f, w, h, 0);
+                break;
+            case COOP_LAYOUT_TWO_WINDOWS:
+                Coop_PlanFull169(&plan[0], aspect, 0);
+                Coop_PlanFull169(&plan[1], aspect, 1);
+                break;
+            case COOP_LAYOUT_SIDE_BY_SIDE_169:
+                w = MIN(120.0f * aspect, SCREEN_HEIGHT * (16.0f / 9.0f));
+                h = w * (9.0f / 16.0f);
+                Coop_PlanSet(&plan[0], 160.0f - w, 120.0f - h / 2.0f, w, h, 0);
+                Coop_PlanSet(&plan[1], 160.0f, 120.0f - h / 2.0f, w, h, 0);
+                break;
+            default:
+                Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                break;
+        }
+        return 2;
     }
 
-    aspect = GameEngine_GetAspectRatio();
+    {
+        s32 layout = CVarGetInteger("gCoopLayoutMulti", COOP_MULTI_ONE_SCREEN);
 
-    // Make (or resize, after a layout change) the two off-screen frames, sized to exactly the pixels each view covers
-    // so it is copied 1:1 and stays sharp. The frames follow the window when it is resized.
-    if ((sCoopFb[0] < 0) || (sCoopFbLayout[0] != layout) ||
-        ((layout != COOP_LAYOUT_OVER_UNDER) && (fabsf(sCoopFbWindowAspect - aspect) > 0.01f))) {
-        u32 nativeW;
-        u32 nativeH;
-
-        sCoopFbWindowAspect = aspect;
-        if (layout == COOP_LAYOUT_OVER_UNDER) {
-            // Full width, half height
-            nativeW = SCREEN_WIDTH;
-            nativeH = SCREEN_HEIGHT * 2;
-        } else if ((layout == COOP_LAYOUT_OVER_UNDER_169) || (layout == COOP_LAYOUT_TWO_WINDOWS)) {
-            f32 v169W;
-            f32 v169H;
-
-            if (layout == COOP_LAYOUT_TWO_WINDOWS) {
-                Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
-            } else {
-                Coop_Get169ViewSize(aspect, &v169W, &v169H);
-            }
-            // The window is SCREEN_HEIGHT * aspect units wide; a view covers v169W of them, and v169H of 240
-            nativeW = (u32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / v169W);
-            nativeH = (u32) (SCREEN_HEIGHT * SCREEN_HEIGHT / v169H);
-        } else {
-            f32 sideW = (aspect <= 8.0f / 3.0f) ? (120.0f * aspect) : 320.0f;
-            f32 sideH = (aspect <= 8.0f / 3.0f) ? (90.0f * aspect) : 240.0f;
-            // A view covers this fraction of the window's width and height:
-            f32 fracW = (sideW * (4.0f / 3.0f) / aspect) / SCREEN_WIDTH;
-            f32 fracH = sideH / SCREEN_HEIGHT;
-
-            nativeW = (u32) (SCREEN_WIDTH / fracW);
-            nativeH = (u32) (SCREEN_HEIGHT / fracH);
+        if ((layout < COOP_MULTI_ONE_SCREEN) || (layout > COOP_MULTI_TWO_WINDOWS)) {
+            layout = COOP_MULTI_ONE_SCREEN;
         }
-        for (view = 0; view < 2; view++) {
+        *layoutKey = players * 10 + layout;
+        switch (layout) {
+            case COOP_MULTI_OWN_WINDOWS:
+                for (i = 0; i < players; i++) {
+                    Coop_PlanFull169(&plan[i], aspect, i);
+                }
+                break;
+            case COOP_MULTI_TWO_WINDOWS:
+                Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                if (players == 4) {
+                    Coop_PlanSideBySide(plan, 2, 3, aspect, 1);
+                } else {
+                    Coop_PlanFull169(&plan[2], aspect, 1);
+                }
+                break;
+            default:
+                if (players == 4) {
+                    // 2x2 grid, every view 16:9, as large as fits
+                    h = 120.0f;
+                    w = h * (16.0f / 9.0f);
+                    if (2.0f * w > 240.0f * aspect) {
+                        w = 120.0f * aspect;
+                        h = w * (9.0f / 16.0f);
+                    }
+                    for (i = 0; i < 4; i++) {
+                        Coop_PlanSet(&plan[i], (i % 2 == 0) ? (160.0f - w) : 160.0f,
+                                     (i < 2) ? (120.0f - h) : 120.0f, w, h, 0);
+                    }
+                } else {
+                    // Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3; the top half and the
+                    // bottom half are the same height
+                    f32 bottomH = 120.0f;
+                    f32 topW;
+
+                    if ((bottomH * (8.0f / 3.0f)) > (240.0f * aspect)) {
+                        bottomH = 240.0f * aspect * (3.0f / 8.0f);
+                    }
+                    topW = bottomH * (16.0f / 9.0f);
+                    if (topW > (240.0f * aspect)) {
+                        topW = 240.0f * aspect;
+                    }
+                    Coop_PlanSet(&plan[0], 160.0f - topW / 2.0f, 120.0f - bottomH, topW, topW * (9.0f / 16.0f), 0);
+                    plan[0].y = 120.0f - plan[0].h;
+                    Coop_PlanSet(&plan[1], 160.0f - bottomH * (4.0f / 3.0f), 120.0f, bottomH * (4.0f / 3.0f),
+                                 bottomH, 0);
+                    Coop_PlanSet(&plan[2], 160.0f, 120.0f, bottomH * (4.0f / 3.0f), bottomH, 0);
+                }
+                break;
+        }
+        return players;
+    }
+}
+
+// @coop: a few of the original game's draw functions also move things along: they count down, spawn explosions, play
+// sounds or start radio messages. With one view per player they would do it once per view (twice as fast with two
+// players, four times with four). Those spots ask Coop_FirstDraw, which lets only the first view that draws the object
+// in a frame do it (whichever player can see it), so it happens once per frame, as in the original game.
+// (Also used for each object's sound position, so sounds are heard from Player 1's point of view whenever Player 1
+// can see the object, instead of from whichever view happened to be drawn last.)
+#define COOP_DRAWN_SLOTS 1024 // a power of two; more than enough for every object in a level
+static s32 sCoopDrawingView = -1; // the view being drawn, -1 outside the split screen
+static u32 sCoopDrawStamp = 1;    // changes every frame, so the table never needs clearing
+static struct {
+    const void* obj;
+    u32 stamp;
+    s8 view;
+} sCoopDrawn[COOP_DRAWN_SLOTS];
+
+bool Coop_FirstDraw(const void* obj) {
+    uintptr_t key = (uintptr_t) obj;
+    u32 slot;
+    s32 probe;
+
+    if (!gCoopMode || (sCoopDrawingView < 0)) {
+        return true;
+    }
+    slot = (u32) ((key >> 4) ^ (key >> 14)) & (COOP_DRAWN_SLOTS - 1);
+    for (probe = 0; probe < 32; probe++, slot = (slot + 1) & (COOP_DRAWN_SLOTS - 1)) {
+        if (sCoopDrawn[slot].stamp != sCoopDrawStamp) {
+            // First time this frame
+            sCoopDrawn[slot].obj = obj;
+            sCoopDrawn[slot].stamp = sCoopDrawStamp;
+            sCoopDrawn[slot].view = sCoopDrawingView;
+            return true;
+        }
+        if (sCoopDrawn[slot].obj == obj) {
+            return sCoopDrawn[slot].view == sCoopDrawingView;
+        }
+    }
+    return true; // table crowded: behave as before
+}
+
+static s32 sCoopFbKey[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
+static f32 sCoopFbWindowAspect = 0.0f;
+static s32 sCoopFbW[COOP_MAX_VIEWS];
+static s32 sCoopFbH[COOP_MAX_VIEWS];
+
+// The extra windows while no level is being played: kept open (black) for the chosen layout, closed otherwise.
+// There are none in VR, where Player 2 has the desktop window
+void Coop_IdleExtraWindows(void) {
+    s32 players = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, COOP_MAX_VIEWS);
+    s32 windows = 0;
+    s32 i;
+
+    if ((CVarGetInteger("gCoopSplitscreen", 0) == 1) && !vr_is_active()) {
+        if (players == 2) {
+            windows = (CVarGetInteger("gCoopLayout", 0) == COOP_LAYOUT_TWO_WINDOWS) ? 1 : 0;
+        } else if (CVarGetInteger("gCoopLayoutMulti", 0) == COOP_MULTI_OWN_WINDOWS) {
+            windows = players - 1;
+        } else if (CVarGetInteger("gCoopLayoutMulti", 0) == COOP_MULTI_TWO_WINDOWS) {
+            windows = 1;
+        }
+    }
+    for (i = 0; i < 3; i++) {
+        gCoopExtraWindowState[i] = (i < windows) ? 1 : 0;
+    }
+}
+
+static void Coop_DrawImage(s32 fb, f32 x, f32 y, f32 w, f32 h) {
+    s32 x0 = (s32) (x * 4.0f);
+    s32 y0 = (s32) (y * 4.0f);
+    s32 x1 = (s32) ((x + w) * 4.0f);
+    s32 y1 = (s32) ((y + h) * 4.0f);
+
+    gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, fb);
+    gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
+                      SCREEN_WIDTH, SCREEN_HEIGHT);
+}
+
+static void Coop_DrawSplitScreen(void) {
+    CoopViewPlan plan[COOP_MAX_VIEWS];
+    f32 aspect = GameEngine_GetAspectRatio();
+    s32 layoutKey = 0;
+    s32 count;
+    s32 view;
+    s32 i;
+
+    count = Coop_PlanViews(plan, aspect, &layoutKey);
+
+    // Make (or remake, after a layout or window change) the off-screen frames, sized to exactly the pixels each view
+    // covers so it is copied 1:1 and stays sharp
+    for (view = 0; view < count; view++) {
+        s32 nativeW = (s32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / plan[view].w);
+        s32 nativeH = (s32) (SCREEN_HEIGHT * SCREEN_HEIGHT / plan[view].h);
+
+        if ((sCoopFb[view] < 0) || (sCoopFbKey[view] != layoutKey) || (sCoopFbW[view] != nativeW) ||
+            (sCoopFbH[view] != nativeH)) {
             if (sCoopFb[view] < 0) {
                 sCoopFb[view] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
             } else {
-                gfx_resize_framebuffer(sCoopFb[view], nativeW, nativeH); // they are never freed, so use them again
+                // Same frame, new size
+                gfx_create_framebuffer_resize(sCoopFb[view], SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH);
             }
-            gfx_set_framebuffer_wide(sCoopFb[view], layout != COOP_LAYOUT_SIDE_BY_SIDE);
-            sCoopFbLayout[view] = layout;
+            // A 4:3 view is drawn like the 4:3 game; any other shape like the game in widescreen
+            gfx_set_framebuffer_wide(sCoopFb[view], fabsf((plan[view].w / plan[view].h) - (4.0f / 3.0f)) > 0.01f);
+            sCoopFbKey[view] = layoutKey;
+            sCoopFbW[view] = nativeW;
+            sCoopFbH[view] = nativeH;
         }
     }
+    sCoopFbWindowAspect = aspect;
 
-    // While drawing a view the game sees that view's shape: 4:3, or a strip twice as wide as the window
-    if (layout == COOP_LAYOUT_OVER_UNDER) {
-        gCoopViewAspect = aspect * 2.0f;
-    } else if ((layout == COOP_LAYOUT_OVER_UNDER_169) || (layout == COOP_LAYOUT_TWO_WINDOWS)) {
-        gCoopViewAspect = 16.0f / 9.0f;
-    } else {
-        gCoopViewAspect = 0.0f;
-    }
-    // Frame smoothing: both views go in one recording, each in its own group, so every matrix is only ever matched
+    // Frame smoothing: all views go in one recording, each in its own group, so every matrix is only ever matched
     // with the same view's matrix from the previous frame
     FrameInterpolation_StartRecord();
-    for (view = 0; view < 2; view++) {
+    sCoopDrawStamp++;
+    if (sCoopDrawStamp == 0) {
+        sCoopDrawStamp = 1;
+    }
+    for (view = 0; view < count; view++) {
         s32 depth = FrameInterpolation_GetPathDepth();
 
+        sCoopDrawingView = view;
+
+        // While drawing a view the game sees that view's shape
+        gCoopViewAspect = plan[view].w / plan[view].h;
         FrameInterpolation_RecordOpenChild("CoopView", view);
-        gCoopKeepRadarMarks = (view == 0); // Player 2's radar needs the same marks
+        gCoopKeepRadarMarks = (view < count - 1); // the other players' radars need the same marks
+        sCoopViewOwnWindow = (plan[view].window != 0);
+        sPfxSlot = view & 3;
         Coop_DrawView(view, false);
+        sCoopViewOwnWindow = false;
+        sPfxSlot = 0;
         // Back to where this view started, whatever the game's drawing opened or closed inside it
         FrameInterpolation_SetPathDepth(depth);
     }
     FrameInterpolation_StopRecord();
+    sCoopDrawingView = -1;
     gCoopViewAspect = 0.0f;
     gCoopKeepRadarMarks = false;
-    // Both radars are drawn: clear the marks now (even if Player 2's radar wasn't shown)
-    for (view = 0; view < ARRAY_COUNT(gRadarMarks); view++) {
-        gRadarMarks[view].enabled = false;
+    // Every radar is drawn: clear the marks now
+    for (i = 0; i < ARRAY_COUNT(gRadarMarks); i++) {
+        gRadarMarks[i].enabled = false;
     }
 
     gsSPResetFB(gMasterDisp++);
@@ -555,10 +1528,8 @@ static void Coop_DrawSplitScreen(void) {
     gSPViewport(gMasterDisp++, gViewport++);
     gDPPipeSync(gMasterDisp++);
     gDPSetScissor(gMasterDisp++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    if (!debugDirect) {
-        Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
-                               OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, 0, 0, 0, 255);
-    }
+    Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
+                           OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, 0, 0, 0, 255);
 
     gDPPipeSync(gMasterDisp++);
     gDPSetCycleType(gMasterDisp++, G_CYC_1CYCLE);
@@ -570,87 +1541,57 @@ static void Coop_DrawSplitScreen(void) {
     gDPSetCombineLERP(gMasterDisp++, 0, 0, 0, TEXEL0, 0, 0, 0, 1, 0, 0, 0, TEXEL0, 0, 0, 0, 1);
     gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
 
-    // The Player 2 window shows Player 2's frame (the renderer picks it up at the end of the frame)
-    gCoopSecondWindowFb = (layout == COOP_LAYOUT_TWO_WINDOWS) ? sCoopFb[1] : -1;
+    // The extra windows show their players' frames (the renderer picks them up at the end of the frame)
+    for (i = 0; i < 3; i++) {
+        gCoopExtraWindowState[i] = 0;
+        gCoopExtraWindowFb[i][0] = gCoopExtraWindowFb[i][1] = -1;
+        gCoopExtraWindowPlayers[i] = 0;
+    }
+    for (view = 0; view < count; view++) {
+        s32 win = plan[view].window;
 
-    if (layout == COOP_LAYOUT_TWO_WINDOWS) {
-        f32 v169W;
-        f32 v169H;
-        s32 x0;
-        s32 x1;
-        s32 y0;
-        s32 y1;
+        if (win == 0) {
+            Coop_DrawImage(sCoopFb[view], plan[view].x, plan[view].y, plan[view].w, plan[view].h);
+        } else if (win <= 3) {
+            s32 slot = (gCoopExtraWindowFb[win - 1][0] < 0) ? 0 : 1;
 
-        // Player 1's view only, 16:9, as large as the window allows
-        Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
-        x0 = (s32) ((SCREEN_WIDTH / 2.0f - v169W / 2.0f) * 4.0f);
-        x1 = (s32) ((SCREEN_WIDTH / 2.0f + v169W / 2.0f) * 4.0f);
-        y0 = (s32) ((SCREEN_HEIGHT / 2.0f - v169H / 2.0f) * 4.0f);
-        y1 = (s32) ((SCREEN_HEIGHT / 2.0f + v169H / 2.0f) * 4.0f);
-        gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[0]);
-        gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
-                          SCREEN_WIDTH, SCREEN_HEIGHT);
-    } else if (layout == COOP_LAYOUT_OVER_UNDER_169) {
-        f32 v169W;
-        f32 v169H;
-        s32 x0;
-        s32 x1;
-
-        Coop_Get169ViewSize(aspect, &v169W, &v169H);
-        x0 = (s32) ((SCREEN_WIDTH / 2.0f - v169W / 2.0f) * 4.0f);
-        x1 = (s32) ((SCREEN_WIDTH / 2.0f + v169W / 2.0f) * 4.0f);
-        for (view = 0; view < 2; view++) {
-            s32 y0 = (s32) (((view == 0) ? (SCREEN_HEIGHT / 2.0f - v169H) : (SCREEN_HEIGHT / 2.0f)) * 4.0f);
-            s32 y1 = (s32) (((view == 0) ? (SCREEN_HEIGHT / 2.0f) : (SCREEN_HEIGHT / 2.0f + v169H)) * 4.0f);
-
-            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
-            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
-                              SCREEN_WIDTH, SCREEN_HEIGHT);
+            gCoopExtraWindowState[win - 1] = 2;
+            gCoopExtraWindowFb[win - 1][slot] = sCoopFb[view];
+            gCoopExtraWindowTileAspect[win - 1] = plan[view].w / plan[view].h;
+            gCoopExtraWindowPlayers[win - 1] |= 1 << view;
         }
-        // Thin divider between the two views
-        Graphics_FillRectangle(&gMasterDisp, x0 / 4, SCREEN_HEIGHT / 2 - 1, x1 / 4, SCREEN_HEIGHT / 2 + 1, 0, 0, 0,
-                               255);
-    } else if (layout == COOP_LAYOUT_OVER_UNDER) {
-        s32 x0 = OTRGetRectDimensionFromLeftEdge(0) * 4;
-        s32 x1 = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) * 4;
+    }
 
-        for (view = 0; view < 2; view++) {
-            s32 y0 = (view == 0) ? 0 : (SCREEN_HEIGHT / 2) * 4;
-            s32 y1 = (view == 0) ? (SCREEN_HEIGHT / 2) * 4 : SCREEN_HEIGHT * 4;
+    // Thin dividers between views that touch
+    for (view = 0; view < count; view++) {
+        CoopViewPlan* a = &plan[view];
 
-            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
-            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
-                              SCREEN_WIDTH, SCREEN_HEIGHT);
+        if (a->window != 0) {
+            continue;
         }
-        // Thin divider between the two views
-        Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), SCREEN_HEIGHT / 2 - 1,
-                               OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT / 2 + 1, 0, 0, 0, 255);
-    } else {
-        s32 y0;
-        s32 y1;
+        for (i = 0; i < count; i++) {
+            CoopViewPlan* b = &plan[i];
 
-        // Two 4:3 views side by side, as large as the window allows, centered and letterboxed.
-        // viewW is in the game's 4:3 x space (widened to the window), viewH in its 240-high y space.
-        if (aspect <= 8.0f / 3.0f) {
-            viewW = 120.0f * aspect;
-            viewH = 90.0f * aspect;
-        } else {
-            viewW = 320.0f;
-            viewH = 240.0f;
+            if ((i == view) || (b->window != 0)) {
+                continue;
+            }
+            // b directly right of a
+            if ((fabsf(b->x - (a->x + a->w)) < 0.5f) && (b->y < a->y + a->h) && (a->y < b->y + b->h)) {
+                f32 y0 = MAX(a->y, b->y);
+                f32 y1 = MIN(a->y + a->h, b->y + b->h);
+
+                Graphics_FillRectangle(&gMasterDisp, (s32) b->x - 1, (s32) y0, (s32) b->x + 1, (s32) y1, 0, 0, 0,
+                                       255);
+            }
+            // b directly below a
+            if ((fabsf(b->y - (a->y + a->h)) < 0.5f) && (b->x < a->x + a->w) && (a->x < b->x + b->w)) {
+                f32 x0 = MAX(a->x, b->x);
+                f32 x1 = MIN(a->x + a->w, b->x + b->w);
+
+                Graphics_FillRectangle(&gMasterDisp, (s32) x0, (s32) b->y - 1, (s32) x1, (s32) b->y + 1, 0, 0, 0,
+                                       255);
+            }
         }
-        y0 = (s32) ((120.0f - viewH / 2.0f) * 4.0f);
-        y1 = (s32) ((120.0f + viewH / 2.0f) * 4.0f);
-
-        for (view = debugDirect ? 1 : 0; view < 2; view++) {
-            s32 x0 = (s32) (((view == 0) ? (160.0f - viewW) : 160.0f) * 4.0f);
-            s32 x1 = (s32) (((view == 0) ? 160.0f : (160.0f + viewW)) * 4.0f);
-
-            gDPSetTextureImageFB(gMasterDisp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, sCoopFb[view]);
-            gDPImageRectangle(gMasterDisp++, x0, y0, 0, 0, x1, y1, SCREEN_WIDTH, SCREEN_HEIGHT, G_TX_RENDERTILE,
-                              SCREEN_WIDTH, SCREEN_HEIGHT);
-        }
-        // Thin divider between the two views
-        Graphics_FillRectangle(&gMasterDisp, 159, y0 / 4, 161, y1 / 4, 0, 0, 0, 255);
     }
 }
 
@@ -658,8 +1599,9 @@ static void Coop_DrawSplitScreen(void) {
 // passes render, just like a one-player VR frame (stereo, the HUD plane, the sky dome, the VR menus). Player 2 plays on
 // the desktop window: their view is a flat 16:9 frame, built into a list of its own with the game's VR touches held off
 // (vr_set_game_suppressed). The renderer runs that list once per game frame after the eye passes and shows the frame in
-// the desktop window (GameEngine::RunCommands). The screen layout setting isn't used.
-#define COOP_LAYOUT_VR 100 // sCoopFbLayout: Player 2's frame is sized for the desktop window
+// the desktop window (GameEngine::RunCommands). The screen layout setting isn't used. There are two players in VR
+// (Play_Init): if a level with more is already being played when VR starts, only the first two get a view.
+#define COOP_LAYOUT_VR 100 // sCoopFbKey: Player 2's frame is sized for the desktop window
 Gfx* gCoopVrP2Commands = NULL; // read by the renderer: Player 2's list for this frame, or NULL
 int gCoopVrP2Fb = -1;          // read by the renderer: the off-screen frame that list draws into
 // Player 2's lists, one per frame like the game's own pools. As big as the main list, which holds both views (and
@@ -672,6 +1614,10 @@ void HUD_DisplayCountdown(f32 xPos, f32 yPos, s32* countdown, f32 scale);
 
 static void Coop_DrawVrSplit(void) {
     f32 aspect;
+    f32 v169W;
+    f32 v169H;
+    s32 nativeW;
+    s32 nativeH;
     bool p1Radio;
     bool p1Boss;
     Gfx* savedMasterDisp;
@@ -682,25 +1628,22 @@ static void Coop_DrawVrSplit(void) {
     vr_set_game_suppressed(true);
     aspect = GameEngine_GetAspectRatio();
     vr_set_game_suppressed(false);
-    if ((sCoopFb[1] < 0) || (sCoopFbLayout[1] != COOP_LAYOUT_VR) || (fabsf(sCoopFbWindowAspect - aspect) > 0.01f)) {
-        f32 v169W;
-        f32 v169H;
-        u32 nativeW;
-        u32 nativeH;
-
-        Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
-        nativeW = (u32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / v169W);
-        nativeH = (u32) (SCREEN_HEIGHT * SCREEN_HEIGHT / v169H);
+    Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
+    nativeW = (s32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / v169W);
+    nativeH = (s32) (SCREEN_HEIGHT * SCREEN_HEIGHT / v169H);
+    if ((sCoopFb[1] < 0) || (sCoopFbKey[1] != COOP_LAYOUT_VR) || (sCoopFbW[1] != nativeW) ||
+        (sCoopFbH[1] != nativeH)) {
         if (sCoopFb[1] < 0) {
             sCoopFb[1] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
         } else {
-            gfx_resize_framebuffer(sCoopFb[1], nativeW, nativeH);
+            gfx_create_framebuffer_resize(sCoopFb[1], SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH);
         }
         gfx_set_framebuffer_wide(sCoopFb[1], true);
-        sCoopFbLayout[1] = COOP_LAYOUT_VR;
-        sCoopFbLayout[0] = -1; // the flat layouts size both frames again when they're back
-        sCoopFbWindowAspect = aspect;
+        sCoopFbKey[1] = COOP_LAYOUT_VR;
+        sCoopFbW[1] = nativeW;
+        sCoopFbH[1] = nativeH;
     }
+    sCoopFbWindowAspect = aspect;
 
     // The shared radio and boss health: as in one-player VR, Player 1 doesn't see the radio while the VR options menu
     // is open, nor the boss health while that menu is open or Hide HUD is on
@@ -709,8 +1652,14 @@ static void Coop_DrawVrSplit(void) {
 
     // Frame smoothing: both views in one recording, each in its own group, as in the flat layouts
     FrameInterpolation_StartRecord();
+    sCoopVrFrame = true;
+    sCoopDrawStamp++;
+    if (sCoopDrawStamp == 0) {
+        sCoopDrawStamp = 1;
+    }
 
     // Player 1, straight into the headset's frame
+    sCoopDrawingView = 0;
     depth = FrameInterpolation_GetPathDepth();
     FrameInterpolation_RecordOpenChild("CoopView", 0);
     gCoopKeepRadarMarks = true; // Player 2's radar needs the same marks
@@ -721,6 +1670,8 @@ static void Coop_DrawVrSplit(void) {
     savedMasterDisp = gMasterDisp;
     sCoopVrP2Start = gMasterDisp = sCoopVrP2Disp[gSysFrameCount % 2];
     vr_set_game_suppressed(true);
+    sCoopDrawingView = 1;
+    sPfxSlot = 1;
     gCoopViewAspect = 16.0f / 9.0f;
     depth = FrameInterpolation_GetPathDepth();
     FrameInterpolation_RecordOpenChild("CoopView", 1);
@@ -729,8 +1680,11 @@ static void Coop_DrawVrSplit(void) {
     FrameInterpolation_SetPathDepth(depth);
     sCoopVrP2Tail = gMasterDisp;
     gMasterDisp = savedMasterDisp;
+    sPfxSlot = 0;
+    sCoopDrawingView = -1;
     vr_set_game_suppressed(false);
 
+    sCoopVrFrame = false;
     FrameInterpolation_StopRecord();
 
     // The shared radio and boss health, outside the recording as in the flat layouts. Player 1's are drawn for real
@@ -738,6 +1692,7 @@ static void Coop_DrawVrSplit(void) {
     // see them, Player 2's are the ones drawn for real, so they still move on.
     if (p1Radio) {
         Radio_Draw();
+        HUD_RadioDamage_DrawShared();
     }
     if (p1Boss) {
         CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
@@ -752,6 +1707,7 @@ static void Coop_DrawVrSplit(void) {
     } else {
         Radio_Draw();
     }
+    HUD_RadioDamage_DrawShared(); // where the portrait stands in this frame
     CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
         if (p1Boss) {
             HUD_DrawBossHealthAgain();
@@ -812,7 +1768,8 @@ void Game_Update(void) {
     bool coopVr = false;
 
     // @coop: gamepad 1 drives Player 1 and gamepad 2 drives Player 2 while split-screen co-op is switched on
-    Coop_AssignGamepads(CVarGetInteger("gCoopSplitscreen", 0) == 1);
+    // (a co-op level in progress keeps its controllers even if co-op is switched off mid-mission)
+    Coop_AssignGamepads((CVarGetInteger("gCoopSplitscreen", 0) == 1) || gCoopMode);
 
     // @coop: test mode, only when the STARSHIP_COOP_AUTOTEST environment variable is set: skip the menus and go
     // straight into Corneria, so the split screen can be checked without anyone at the controls
@@ -820,17 +1777,9 @@ void Game_Update(void) {
         static bool sCoopAutotestDone = false;
         if (!sCoopAutotestDone && (gGameState == GSTATE_TITLE) && (getenv("STARSHIP_COOP_AUTOTEST") != NULL)) {
             sCoopAutotestDone = true;
-            Memory_FreeAll();
-            Play_ClearObjectData();
-            // STARSHIP_COOP_AUTOTEST=katina tests an all-range level instead
-            gCurrentLevel = (getenv("STARSHIP_COOP_AUTOTEST")[0] == 'k') ? LEVEL_KATINA : LEVEL_CORNERIA;
-            gGameState = GSTATE_PLAY;
-            gNextGameStateTimer = 2;
-            gPlayState = PLAY_STANDBY;
-            gDrawMode = DRAW_NONE;
-            gHitCount = 0;
-            Play_Setup();
+            CoopTest_StartLevel(); // see CoopTest.c for the level names
         }
+        CoopTest_Monitor();
     }
 
     // @port: @event: Call GamePreUpdateEvent
@@ -841,7 +1790,7 @@ void Game_Update(void) {
     // @coop: split-screen only lasts while a level is being played
     if (gCoopMode && (gGameState != GSTATE_PLAY)) {
         gCoopMode = false;
-        gCoopP2Hidden = true;
+        gCoopHidden[1] = gCoopHidden[2] = gCoopHidden[3] = true;
         gCamCount = 1;
     }
 
@@ -1016,11 +1965,7 @@ void Game_Update(void) {
         sCoopVrP2Tail = NULL;
         // @coop: the Player 2 window stays open (black) between levels while that layout is chosen; it closes when
         // another layout is picked or split screen is turned off. Coop_DrawSplitScreen points it at Player 2's view.
-        // There is no Player 2 window in VR.
-        gCoopSecondWindowFb = (!vr_is_active() && (CVarGetInteger("gCoopSplitscreen", 0) == 1) &&
-                               (CVarGetInteger("gCoopLayout", 0) == COOP_LAYOUT_TWO_WINDOWS))
-                                  ? -2
-                                  : -1;
+        Coop_IdleExtraWindows();
         // Frame smoothing stays on in co-op (each view is recorded in its own group)
         gCoopNoInterpolation = false;
 
@@ -1082,6 +2027,13 @@ void Game_Update(void) {
             HUD_8008CB8C();
         }
 
+        // Post effects on the finished 3D scene, before the HUD (split screen does this inside each view)
+        if (!coopSplit && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING)) && (gDrawMode != DRAW_NONE) &&
+            !sPfxViewDone) {
+            Pfx_MarkScene();
+        }
+        sPfxViewDone = false;
+
         partialFill = false;
 
         if (coopVr) {
@@ -1089,7 +2041,9 @@ void Game_Update(void) {
         } else if (coopSplit) {
             // @coop: the radio and boss health are shared, drawn once across the middle of the screen.
             // Each player's own HUD was drawn inside their view.
+            Stereo_Mark(STEREO_HUD);
             Radio_Draw();
+            HUD_RadioDamage_DrawShared();
             CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
                 HUD_DrawBossHealth();
             }
@@ -1104,6 +2058,8 @@ void Game_Update(void) {
                 // content rather than chrome, so it only yields to the menu panel itself.
                 s32 vrMenuOpen = vr_is_active() && VrMenu_IsOpen();
                 s32 vrHudHidden = vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0));
+
+                Stereo_Mark(STEREO_HUD);
                 if (!vrMenuOpen) {
                     Radio_Draw();
                 }
@@ -1140,6 +2096,7 @@ void Game_Update(void) {
         Background_dummy_80040CDC();
         HUD_DrawStatusScreens();
         AllRange_DrawCountdown();
+        Stereo_Mark(STEREO_FLAT);
 
         if ((gGameState == GSTATE_PLAY) && gVersusMode) {
             Versus_Draw();
@@ -1147,7 +2104,8 @@ void Game_Update(void) {
 
         Wipe_Draw(WIPE_CIRCULAR, gCircleWipeFrame);
 
-        if (!partialFill) {
+        // (split screen draws it inside each view, see Coop_DrawView; VR co-op here and in Coop_FinishVrP2List)
+        if (!partialFill && (!coopSplit || coopVr)) {
             Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
                                    gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);
@@ -1155,6 +2113,13 @@ void Game_Update(void) {
         if (sCoopVrP2Tail != NULL) {
             Coop_FinishVrP2List(); // @vrcoop
         }
+        // Screens without a 3D scene (title, map, menus) still get the colour grading, vignette and grain; then the
+        // final post effects (scanlines) over the whole picture
+        if (!sPfxSceneMarked) {
+            gsSPPostFx(gMasterDisp++, 3);
+        }
+        sPfxSceneMarked = false;
+        gsSPPostFx(gMasterDisp++, 2);
         Audio_dummy_80016A50();
 
         // @port: @event: Call GamePostUpdateEvent

@@ -194,6 +194,10 @@ s32 sRadioUseRedBox;
 // (fox_display.c Vr_DrawCockpitComm). NULL while the box is closed. The talking-mouth frames arrive
 // through gCurrentRadioPortrait's id alternation, so the dash face animates with the voice for free.
 u16* gVrRadioPortraitTex = NULL;
+// @coop: where the portrait was last drawn (screen units), so the hit flash can be drawn exactly over it
+f32 gRadioPortraitDrawnX;
+f32 gRadioPortraitDrawnY;
+f32 gRadioPortraitDrawnH = 0.0f;
 
 void func_radio_800BAAE8(void) {
     static f32 D_800D4A74 = -1.0f;
@@ -458,6 +462,7 @@ void func_radio_800BAAE8(void) {
             break;
     }
     gVrRadioPortraitTex = ((radioPortraitTex != NULL) && (gRadioPortraitScaleY > 0.0f)) ? radioPortraitTex : NULL;
+    gRadioPortraitDrawnH = 0.0f; // set again below if the portrait is drawn this frame
     if ((radioPortraitTex != NULL) && (gRadioPortraitScaleY != 0.0f)) {
         temp_fa0 = (2.0f * gRadioPortraitScaleY) + gRadioPortraitPosY;
         if ((gRadioPortraitPosY + 20.0f) <= temp_fa0) {
@@ -470,6 +475,9 @@ void func_radio_800BAAE8(void) {
         gSPDisplayList(gMasterDisp++, gRcpSetupDLs[SETUPDL_76_OPTIONAL]);
         gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
 
+        gRadioPortraitDrawnX = gRadioPortraitPosX;
+        gRadioPortraitDrawnY = gRadioPortraitPosY + 20.0f + sp38 + gRadioPortraitScaleY;
+        gRadioPortraitDrawnH = 44.0f * gRadioPortraitScaleY;
         if (mirror) {
             Lib_TextureRect_RGBA16_MirX(&gMasterDisp, radioPortraitTex, 44, 44, gRadioPortraitPosX,
                                         gRadioPortraitPosY + 20.0f + sp38 + gRadioPortraitScaleY, 1.0f,

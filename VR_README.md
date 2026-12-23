@@ -58,7 +58,8 @@ Rumble from the game reaches both controllers.
 
 ## VR co-op
 
-With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens:
+With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens. It's for two players: with three or
+four picked in the Co-op menu, two play. Without VR, up to four can.
 
 - Player 1 flies in the headset, in stereo, with everything one-player VR has: the view modes, the
   head-locked HUD, the sky dome and the VR menus.
@@ -78,6 +79,10 @@ With split-screen co-op switched on (F1, Co-op menu), VR plays it on two screens
 - Player 2's view has the radio, the boss health bar, the all-range countdown, the circular wipe and
   the screen fades. The level start and level clear status screens show only in the headset.
 - Player 2's view is drawn once per game frame, without the frame smoothing the headset gets.
+- Double-clicking the game to change the number of players doesn't work in VR; use the Co-op menu. The game restarts by
+  itself to apply it, which takes the headset out of the game for a moment.
+- Co-op Unleashed's post effects, dynamic lights, scenery fade-in and 3D TV mode are DirectX 11 only. VR runs on
+  OpenGL, so neither view has them.
 
 How it works: Player 1's view goes into the frame the headset's eye passes render, just like a
 one-player VR frame. Player 2's view is built into a display list of its own while the game's VR

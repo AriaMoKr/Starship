@@ -138,82 +138,103 @@ void BoLaserCannon_Draw(BoLaserCannon* this) {
     OvlI4_CallFunction(OVLCALL_BO_LASER_CANNON_DRAW, this);
 }
 
+// @coop: in co-op each player is repaired on their own: their own frame count, camera targets and fade (in their
+// view only), and the level carries on for everyone else. Single player uses the original globals
+static s32 sGfRepairFrame[4];
+static f32 sGfRepairCam[4][6];
+
 void AllRange_GreatFoxRepair(Player* player) {
     Vec3f src;
     Vec3f dest;
+    s32 pn = player->num & 3;
+    bool own = gCoopMode;
+    s32* frame = own ? &sGfRepairFrame[pn] : &gCsFrameCount;
+    f32* camEyeX = own ? &sGfRepairCam[pn][0] : &gCsCamEyeX;
+    f32* camEyeY = own ? &sGfRepairCam[pn][1] : &gCsCamEyeY;
+    f32* camEyeZ = own ? &sGfRepairCam[pn][2] : &gCsCamEyeZ;
+    f32* camAtX = own ? &sGfRepairCam[pn][3] : &gCsCamAtX;
+    f32* camAtY = own ? &sGfRepairCam[pn][4] : &gCsCamAtY;
+    f32* camAtZ = own ? &sGfRepairCam[pn][5] : &gCsCamAtZ;
+    s32* fillAlpha = own ? &gCoopFillAlpha[pn] : &gFillScreenAlpha;
+    s32* fillTarget = own ? &gCoopFillTarget[pn] : &gFillScreenAlphaTarget;
+    s32* fillStep = own ? &gCoopFillStep[pn] : &gFillScreenAlphaStep;
 
-    gCsFrameCount++;
+    (*frame)++;
 
     switch (player->csState) {
         case 0:
             player->hitTimer = player->mercyTimer = player->damage = player->barrelRollAlpha = player->boostMeter =
-                player->boostCooldown = player->somersault = gCsFrameCount = 0;
+                player->boostCooldown = player->somersault = *frame = 0;
             player->zRotBarrelRoll = player->camRoll = player->boostSpeed = player->camDist = player->knockback.x =
                 player->knockback.y = player->knockback.z = player->damageShake = player->aerobaticPitch = 0.0f;
 
-            gCsCamEyeX = 1673.0f;
-            gCsCamEyeY = 337.0f;
+            *camEyeX = 1673.0f;
+            *camEyeY = 337.0f;
             if (player->pos.z < 0.0f) {
-                gCsCamEyeZ = -480.0f;
+                *camEyeZ = -480.0f;
             } else {
-                gCsCamEyeZ = 480.0f;
+                *camEyeZ = 480.0f;
             }
             player->rot.y = 0.0f;
             player->pos.x = 2100.0f;
             player->baseSpeed = 30.0f;
             player->rot.x = -8.0f;
             player->yRot_114 = 90.0f;
-            gCsCamAtX = 2100.0f;
+            *camAtX = 2100.0f;
             player->pos.y = 450.0f;
-            gCsCamAtY = 450.0f;
+            *camAtY = 450.0f;
             player->pos.z = 0.0f;
-            gCsCamAtZ = 0.0f;
-            D_ctx_80177A48[0] = 1.0f;
+            *camAtZ = 0.0f;
+            if (!own) {
+                D_ctx_80177A48[0] = 1.0f;
+            }
             player->arwing.drawFace = true;
             player->csState++;
             break;
 
         case 1:
-            if (gCsFrameCount >= 47) {
-                gFillScreenAlphaTarget = 255;
-                gFillScreenAlphaStep = 32;
-                gFillScreenRed = gFillScreenGreen = gFillScreenBlue = 0;
+            if (*frame >= 47) {
+                *fillTarget = 255;
+                *fillStep = 32;
+                if (!own) {
+                    gFillScreenRed = gFillScreenGreen = gFillScreenBlue = 0;
+                }
             }
-            if (gCsFrameCount >= 64) {
+            if (*frame >= 64) {
                 player->csState++;
                 player->baseSpeed = 0.0f;
             }
             break;
 
         case 2:
-            if (gFillScreenAlpha == 255) {
-                gFillScreenAlphaTarget = 0;
+            if (*fillAlpha == 255) {
+                *fillTarget = 0;
                 player->pos.x = 400.0f;
                 player->pos.y = -420.0f;
                 player->pos.z = 0.0f;
                 player->rot.z = 0.0f;
-                gCsCamEyeX = -683.0f;
-                gCsCamEyeY = -346.0f;
-                gCsCamEyeZ = 305.0f;
+                *camEyeX = -683.0f;
+                *camEyeY = -346.0f;
+                *camEyeZ = 305.0f;
 
-                player->shields = Play_GetMaxShields();
+                player->shields = Play_GetMaxShieldsFor(player->num); // @coop
                 player->arwing.rightWingState = WINGSTATE_INTACT;
                 player->arwing.leftWingState = WINGSTATE_INTACT;
 
                 if (gExpertMode) {
-                    gRightWingHealth[0] = gLeftWingHealth[0] = 10;
+                    gRightWingHealth[pn] = gLeftWingHealth[pn] = 10;
                 } else {
-                    gRightWingHealth[0] = gLeftWingHealth[0] = 60;
+                    gRightWingHealth[pn] = gLeftWingHealth[pn] = 60;
                 }
-                AUDIO_PLAY_SFX(NA_SE_SHIELD_RING, gDefaultSfxSource, 4);
+                AUDIO_PLAY_SFX(NA_SE_SHIELD_RING, own ? player->sfxSource : gDefaultSfxSource, 4);
                 player->csState++;
             }
             break;
 
         case 3:
-            gFillScreenAlphaStep = 32;
-            gCsCamEyeZ -= 1.0f;
-            if (gFillScreenAlpha == 0) {
+            *fillStep = 32;
+            *camEyeZ -= 1.0f;
+            if (*fillAlpha == 0) {
                 player->unk_190 = player->unk_194 = 5.0f;
                 player->yRot_114 = 90.0f;
                 player->baseSpeed = gArwingSpeed;
@@ -223,22 +244,24 @@ void AllRange_GreatFoxRepair(Player* player) {
             break;
 
         case 4:
-            gCsCamEyeZ -= 1.0f;
-            gCsCamEyeX -= 1.0f;
+            *camEyeZ -= 1.0f;
+            *camEyeX -= 1.0f;
             player->rot.x += 0.4f;
-            if (gCsFrameCount >= 130) {
+            if (*frame >= 130) {
                 player->state = PLAYERSTATE_ACTIVE;
                 player->arwing.drawFace = false;
                 player->unk_014 = 0;
                 player->unk_018 = 0;
                 player->unk_01C = 0;
-                gActors[0].state = STATE360_2;
+                if (!own) {
+                    gActors[0].state = STATE360_2; // the level's events carry on (co-op never pauses them)
+                }
             }
             break;
     }
-    gCsCamAtX = player->pos.x;
-    gCsCamAtY = player->pos.y;
-    gCsCamAtZ = player->pos.z;
+    *camAtX = player->pos.x;
+    *camAtY = player->pos.y;
+    *camAtZ = player->pos.z;
     Math_SmoothStepToF(&player->rot.z, 0.0f, 0.1f, 2.0f, 0);
     Math_SmoothStepToF(&player->zRotBank, 0.0f, 0.1f, 3.0f, 0);
     Matrix_RotateY(gCalcMatrix, (player->rot.y + player->yRot_114 + 180.0f) * M_DTOR, MTXF_NEW);
@@ -255,12 +278,12 @@ void AllRange_GreatFoxRepair(Player* player) {
     player->pos.z += player->vel.z;
     player->trueZpos = player->pos.z;
     player->bankAngle = player->rot.z + player->zRotBank + player->zRotBarrelRoll;
-    Math_SmoothStepToF(&player->cam.eye.x, gCsCamEyeX, D_ctx_80177A48[0], 50000.0f, 0);
-    Math_SmoothStepToF(&player->cam.eye.y, gCsCamEyeY, D_ctx_80177A48[0], 50000.0f, 0);
-    Math_SmoothStepToF(&player->cam.eye.z, gCsCamEyeZ, D_ctx_80177A48[0], 50000.0f, 0);
-    Math_SmoothStepToF(&player->cam.at.x, gCsCamAtX, D_ctx_80177A48[0], 50000.0f, 0);
-    Math_SmoothStepToF(&player->cam.at.y, gCsCamAtY, D_ctx_80177A48[0], 50000.0f, 0);
-    Math_SmoothStepToF(&player->cam.at.z, gCsCamAtZ, D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.eye.x, *camEyeX, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.eye.y, *camEyeY, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.eye.z, *camEyeZ, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.at.x, *camAtX, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.at.y, *camAtY, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
+    Math_SmoothStepToF(&player->cam.at.z, *camAtZ, own ? 1.0f : D_ctx_80177A48[0], 50000.0f, 0);
 }
 
 void AllRange_FortunaIntro(Player* player) {
@@ -664,7 +687,7 @@ void ActorAllRange_SpawnSupplies(Actor* this) {
     ActorSupplies* supplies;
     s32 i;
 
-    if ((gCallTimer != 0) && (gControllerPress[gMainController].button & R_CBUTTONS)) {
+    if ((gCallTimer != 0) && Coop_CommPressed() /* C-Right or D-pad Right, any player */) {
         Audio_SetUnkVoiceParam(0);
         gCallVoiceParam = 0;
         gCallTimer = 0;
@@ -903,7 +926,7 @@ void ActorAllRange_ApplyDamage(ActorAllRange* this) {
             if (this->aiType >= AI360_WOLF) {
                 if (!((this->dmgType == DMG_COLLISION) && (this->aiType == AI360_WOLF)) &&
                     !((this->aiType == AI360_MISSILE) && (this->dmgType == DMG_EXPLOSION))) {
-                    this->health -= this->damage;
+                    this->health -= Coop_EnemyDmg(this->damage);
                 }
             } else if ((this->aiType <= AI360_PEPPY) && (this->state != STATE360_6)) {
                 if (this->aiType == AI360_FALCO) {

@@ -1553,26 +1553,7 @@ void HUD_PauseScreen_Update(void) {
                     break;
                 } else if (gCoopMode) {
                     // @coop: Retry goes back to the world map (no life lost), where the level can be picked again
-                    for (i = 0; i < 6; i++) {
-                        if (gPrevPlanetTeamShields[i] == -1) {
-                            gSavedTeamShields[i] = 0;
-                        } else {
-                            gSavedTeamShields[i] = gPrevPlanetTeamShields[i];
-                        }
-                        gTeamShields[i] = gSavedTeamShields[i];
-                        gStarWolfTeamAlive[i] = gSavedStarWolfTeamAlive[i];
-                    }
-                    gSavedPathProgress = 0.0f;
-                    gAllRangeCheckpoint = 0;
-                    gSavedZoSearchlightStatus = false;
-                    gSavedHitCount = gSavedObjectLoadIndex = 0;
-                    gHitCount = 0;
-                    Audio_StopPlayerNoise(0);
-                    gCoopRetryToMap = true;
-                    gNextGameState = GSTATE_MAP;
-                    gLastGameState = GSTATE_PLAY;
-                    gPlayState = PLAY_UPDATE;
-                    gDrawMode = DRAW_NONE;
+                    Coop_ReturnToMap();
                     sPauseScreenIwork[0] = 0;
                     break;
                 } else {
@@ -1837,6 +1818,8 @@ void HUD_RadarMark_Arwing_Draw(s32 colorIdx) {
         { 177, 242, 12, 255 }, { 89, 121, 6, 128 }, { 90, 90, 255, 255 }, { 45, 45, 128, 128 },
         { 0, 179, 67, 255 },   { 0, 90, 34, 128 },  { 255, 30, 0, 255 },  { 128, 15, 0, 128 },
         { 190, 70, 255, 255 }, { 95, 35, 128, 128 }, // @coop: Player 2, purple (a colour no teammate uses)
+        { 0, 230, 255, 255 },  { 0, 115, 128, 128 },  // @coop: Player 3, cyan
+        { 255, 150, 0, 255 },  { 128, 75, 0, 128 },   // @coop: Player 4, orange
     };
     f32 var_fv1;
     f32 var_fv2;
@@ -1906,7 +1889,12 @@ void HUD_RadarMissileAlarm_Draw(void) {
 
     // clang-format off
     if ((colorGB == 10) || (colorGB == 0)) { \
-        AUDIO_PLAY_SFX(NA_SE_MISSILE_ALARM, gDefaultSfxSource, 4);
+        // @coop: the radar is drawn once per player view; sound the alarm once per frame
+        static u32 sAlarmFrame = 0xFFFFFFFF;
+        if (sAlarmFrame != gGameFrameCount) {
+            sAlarmFrame = gGameFrameCount;
+            AUDIO_PLAY_SFX(NA_SE_MISSILE_ALARM, gDefaultSfxSource, 4);
+        }
     }
     // clang-format on
 
@@ -1920,6 +1908,19 @@ void HUD_RadarMissileAlarm_Draw(void) {
 void HUD_RadarMark_Draw(s32 type) {
     s32 arwingMarkColor;
     s32 playernum;
+
+    // @coop: players 2-4: purple, cyan, orange (entries 8-13 of the colour table); your own mark blinks
+    if ((type >= COOP_RADARMARK_TYPE(1)) && (type <= COOP_RADARMARK_TYPE(3))) {
+        playernum = type - COOP_RADARMARK_TYPE(0);
+        arwingMarkColor = (3 + playernum) * 2;
+        if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
+            arwingMarkColor++;
+        }
+        CALL_CANCELLABLE_EVENT(DrawRadarMarkArwingEvent, arwingMarkColor) {
+            HUD_RadarMark_Arwing_Draw(arwingMarkColor);
+        }
+        return;
+    }
 
     switch (type) {
         case RADARMARK_FOX:
@@ -1941,9 +1942,6 @@ void HUD_RadarMark_Draw(s32 type) {
                 }
             }
 
-            if (gCoopMode && (type == RADARMARK_FALCO)) {
-                arwingMarkColor = 4; // @coop: entries 8 and 9 above
-            }
             if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
                 arwingMarkColor = (arwingMarkColor * 2) + 1;
             } else {
@@ -2039,23 +2037,29 @@ void HUD_RadarMarks_Setup(void) {
     Item* item;
 
     for (i = 0; i < gCamCount; i++) {
+        // @coop: players 2-4 have their own slots and mark types (see COOP_RADARMARK_INDEX)
+        s32 m = (gCoopMode && (i > 0)) ? COOP_RADARMARK_INDEX(i) : i;
+
         if (gPlayer[i].state == PLAYERSTATE_NEXT) {
             continue;
         }
-        if (gCoopMode && (i == 1) && gCoopP2Hidden) { // @coop: no mark while Player 2 waits to rejoin
+        // @coop: a player waiting to join has no mark
+        if (gCoopMode && (i > 0) && gCoopHidden[i]) {
+            gRadarMarks[m].enabled = false;
             continue;
         }
-        gRadarMarks[i].enabled = true;
-        gRadarMarks[i].type = i;
-        gRadarMarks[i].yRot = gPlayer[i].yRot_114 + gPlayer[i].rot.y;
-        gRadarMarks[i].pos.z = gPlayer[i].trueZpos;
-        gRadarMarks[i].pos.x = gPlayer[i].pos.x;
+        gRadarMarks[m].enabled = true;
+        gRadarMarks[m].type = (gCoopMode && (i > 0)) ? COOP_RADARMARK_TYPE(i) : i;
+        gRadarMarks[m].yRot = gPlayer[i].yRot_114 + gPlayer[i].rot.y;
+        gRadarMarks[m].pos.z = gPlayer[i].trueZpos;
+        gRadarMarks[m].pos.x = gPlayer[i].pos.x;
 
         if (gPlayerNum == i) {
             continue;
         }
 
-        if (gVersusMode && (gVersusStage == VS_STAGE_SECTOR_Z)) {
+        // @coop: hiding low-flying ships from the radar is a versus rule
+        if (!gVersusMode || (gVersusStage == VS_STAGE_SECTOR_Z)) {
             continue;
         }
 
@@ -2068,7 +2072,7 @@ void HUD_RadarMarks_Setup(void) {
         }
 
         if ((gGameFrameCount % 64) != 0) {
-            gRadarMarks[i].type = 999;
+            gRadarMarks[m].type = 999;
         }
     }
 
@@ -2253,7 +2257,14 @@ s32 HUD_RadarMarks_Update(void) {
         Matrix_Push(&gGfxMatrix);
         HUD_RadarMissileAlarm_Draw();
         Matrix_Pop(&gGfxMatrix);
-        gRadarMissileAlarmTimer--;
+        // @coop: count down once per frame, not once per player view
+        {
+            static u32 sAlarmTimerFrame = 0xFFFFFFFF;
+            if (sAlarmTimerFrame != gGameFrameCount) {
+                sAlarmTimerFrame = gGameFrameCount;
+                gRadarMissileAlarmTimer--;
+            }
+        }
     }
 
     for (i = ARRAY_COUNT(gRadarMarks) - 1; i >= 0; i--) {
@@ -2740,7 +2751,42 @@ void HUD_RadioDamage_Draw(void) {
 void HUD_RadioDamage(void) {
     if (gPlayState != PLAY_PAUSE) {
         HUD_RadioDamage_Update();
-        HUD_RadioDamage_Draw();
+        // @coop: in split screen the portrait is on the shared screen, not in a player's view; the flash is drawn
+        // there too, by HUD_RadioDamage_DrawShared
+        if (!gCoopMode) {
+            HUD_RadioDamage_Draw();
+        }
+    }
+}
+
+// @coop: the hit flash over the radio portrait, drawn flat over the exact spot the portrait was drawn
+extern f32 gRadioPortraitDrawnX;
+extern f32 gRadioPortraitDrawnY;
+extern f32 gRadioPortraitDrawnH;
+
+void HUD_RadioDamage_DrawShared(void) {
+    s32 r = 255;
+    s32 g = 255;
+    s32 b = 255;
+    s32 alpha = 0;
+
+    if ((gPlayState == PLAY_PAUSE) || (gRadioState == 0) || (gRadioPortraitDrawnH < 1.0f)) {
+        return;
+    }
+    if (D_8016178C != 0) {
+        alpha = 192 / D_8016178C;
+    }
+    if (D_80161788 != 0) {
+        r = alpha = D_80161788 * 12;
+        g = b = 0;
+    }
+    if (alpha > 255) {
+        alpha = 255;
+    }
+    if (alpha > 0) {
+        Graphics_FillRectangle(&gMasterDisp, (s32) gRadioPortraitDrawnX, (s32) gRadioPortraitDrawnY,
+                               (s32) (gRadioPortraitDrawnX + 44.0f), (s32) (gRadioPortraitDrawnY + gRadioPortraitDrawnH),
+                               r, g, b, alpha);
     }
 }
 
@@ -3522,16 +3568,41 @@ void HUD_Shield_GoldRings_Score(f32 xPos, f32 yPos) {
 
 void HUD_BombCounter_Draw(f32 x, f32 y);
 
-// @coop: Player 2's HUD in their own view: the same radar, shield gauge, boost gauge, bomb counter and edge arrows as
+// @coop: the HUD of player n (2-4) in their own view: the same radar, shield gauge, boost gauge, bomb counter and edge arrows as
 // Player 1. Those pieces keep animation state in shared variables, so Player 2 gets their own copy, swapped in while
 // drawing.
-void HUD_CoopPlayer2_Draw(void) {
-    static bool sInit = false;
-    static BombCounterStates sP2BombState;
-    static s32 sP2HudBombCount;
-    static f32 sP2BombColors[6];
-    static f32 sP2BombAnim;
-    static f32 sP2ShieldScale;
+void HUD_CoopPlayer_Draw(s32 n) {
+    static bool sInitArr[4] = { false };
+    static BombCounterStates sBombStateArr[4];
+    static s32 sHudBombCountArr[4];
+    static f32 sBombColorsArr[4][6];
+    static f32 sBombAnimArr[4];
+    static f32 sShieldScaleArr[4];
+    // Their own gold ring display (the ring slots' animation) and shield upgrade (green flash, then a refill)
+    static s32 sRingIworkArr[4][20];
+    static f32 sRingFworkArr[4][20];
+    static s32 sRingTimerArr[4][20];
+    static u8 sRingShownArr[4];
+    static s32 sUpgradeTimerArr[4];
+    static bool sUpgradedArr[4];
+    // The team score next to the rings, with its own digit roll
+    static f32 sScoreRollArr[4][3];
+    static s32 sScoreShownArr[4];
+    f32 p1ScoreRoll[3] = { D_hud_80161720[0], D_hud_80161720[1], D_hud_80161720[2] };
+    s32 p1ScoreShown = gDisplayedHitCount;
+    s32 p1RingIwork[20];
+    f32 p1RingFwork[20];
+    s32 p1RingTimer[20];
+    u8 p1Rings = gGoldRingCount[0];
+    u8 p1RingsShown = gGoldRingCount[1];
+    u8 rings = gCoopGoldRings[n];
+    f32 shieldTarget;
+#define sInit sInitArr[n]
+#define sP2BombState sBombStateArr[n]
+#define sP2HudBombCount sHudBombCountArr[n]
+#define sP2BombColors sBombColorsArr[n]
+#define sP2BombAnim sBombAnimArr[n]
+#define sP2ShieldScale sShieldScaleArr[n]
     BombCounterStates p1BombState = sBombCounterState;
     s32 p1HudBombCount = sHudBombCount;
     f32 p1BombColors[6] = { D_80161770, D_80161774, D_80161778, D_8016177C, D_80161780, D_80161784 };
@@ -3543,17 +3614,46 @@ void HUD_CoopPlayer2_Draw(void) {
     s32 p1ShieldB = D_800D1EBC;
     f32 p1Boost = D_800D19AC[4];
     s32 savedPlayerNum = gPlayerNum;
-    Player* p2 = &gPlayer[1];
+    Player* p2 = &gPlayer[n];
 
-    if (!sInit || (D_hud_80161730 == 0)) {
+    // @coop: start over when the HUD does (level start, checkpoint restart). D_hud_80161730 can't tell: Player 1's
+    // HUD, drawn first, clears it before the other views are drawn, so their score display kept spinning
+    static u32 sResetSeenArr[4];
+    bool hudReset = (sResetSeenArr[n] != gCoopHudReset) || (D_hud_80161730 == 0);
+    sResetSeenArr[n] = gCoopHudReset;
+    bool ringsReset = !sInit || hudReset || (rings < sRingShownArr[n]); // lost rings: start over
+
+    if (!sInit || hudReset) {
         sInit = true;
         sP2BombState = BOMB_COUNTER_INIT;
-        sP2HudBombCount = gBombCount[1];
+        sP2HudBombCount = gBombCount[n];
         sP2BombAnim = 0.0f;
-        sP2ShieldScale = 1.0f;
+        sP2ShieldScale = (rings >= 3) ? 1.5f : 1.0f;
         for (s32 i = 0; i < 6; i++) {
             sP2BombColors[i] = 255.0f;
         }
+    }
+    if (ringsReset) {
+        // The ring slots as they stand (the same as Player 1's at the start of a level)
+        for (s32 i = 0; i < 20; i++) {
+            sRingIworkArr[n][i] = 0;
+            sRingFworkArr[n][i] = 0.0f;
+            sRingTimerArr[n][i] = 0;
+        }
+        if (rings != 0) {
+            s32 shown = rings % 3;
+
+            for (s32 i = 0; i < shown; i++) {
+                sRingIworkArr[n][i + 1] = 1;
+            }
+        }
+        sRingShownArr[n] = rings;
+        sUpgradeTimerArr[n] = 0;
+        sUpgradedArr[n] = (rings >= 3);
+    }
+    if (hudReset || (sScoreShownArr[n] > gHitCount)) { // (the display only counts up)
+        sScoreShownArr[n] = gHitCount;
+        sScoreRollArr[n][0] = sScoreRollArr[n][1] = sScoreRollArr[n][2] = 0.0f;
     }
 
     // Swap in Player 2's state
@@ -3566,7 +3666,7 @@ void HUD_CoopPlayer2_Draw(void) {
     D_80161780 = sP2BombColors[4];
     D_80161784 = sP2BombColors[5];
     D_800D19F0 = sP2BombAnim;
-    gPlayerNum = 1;
+    gPlayerNum = n;
 
     gDPSetTextureFilter(gMasterDisp++, G_TF_POINT);
 
@@ -3574,14 +3674,85 @@ void HUD_CoopPlayer2_Draw(void) {
         HUD_Radar();
     }
 
-    // Shield gauge
+    // Shield gauge: half as big again with 3 gold rings, after a green flash and a refill (as for Player 1)
+    if ((rings >= 3) && !sUpgradedArr[n]) {
+        sUpgradedArr[n] = true;
+        sUpgradeTimerArr[n] = 55;
+    } else if (rings < 3) {
+        sUpgradedArr[n] = false;
+        sUpgradeTimerArr[n] = 0;
+    }
+    if ((sUpgradeTimerArr[n] > 0) && (gPlayState != PLAY_PAUSE)) {
+        if (--sUpgradeTimerArr[n] == 0) {
+            p2->heal += 128;
+        }
+    }
+    shieldTarget = ((rings >= 3) && (sUpgradeTimerArr[n] == 0)) ? 1.5f : 1.0f;
+    Math_SmoothStepToF(&sP2ShieldScale, shieldTarget, 0.02f, 1000.0f, 0.001f);
     D_801617A8 = sP2ShieldScale;
     D_801617AC = p2->shields / ((256.0f * D_801617A8) - 1.0f);
     if (D_801617AC > 1.0f) {
         D_801617AC = 1.0f;
     }
     D_800D1EB4 = D_800D1EB8 = D_800D1EBC = 255;
+    if (((sUpgradeTimerArr[n] != 0) || ((shieldTarget - sP2ShieldScale) > 0.1f)) && ((gGameFrameCount & 2) != 0)) {
+        D_800D1EB4 = 0;
+        D_800D1EBC = 0;
+    }
     HUD_PlayerShieldGauge_Draw(20.0f, 18.0f);
+
+    // Gold rings: swap in this player's count and ring slots, draw, keep them
+    for (s32 i = 0; i < 20; i++) {
+        p1RingIwork[i] = sGoldRingsIwork[i];
+        p1RingFwork[i] = sGoldRingsFwork[i];
+        p1RingTimer[i] = D_80161900[i];
+        sGoldRingsIwork[i] = sRingIworkArr[n][i];
+        sGoldRingsFwork[i] = sRingFworkArr[n][i];
+        D_80161900[i] = sRingTimerArr[n][i];
+    }
+    gGoldRingCount[0] = rings;
+    gGoldRingCount[1] = sRingShownArr[n];
+    HUD_GoldRings_Draw();
+    sRingShownArr[n] = gGoldRingCount[1];
+    for (s32 i = 0; i < 20; i++) {
+        sRingIworkArr[n][i] = sGoldRingsIwork[i];
+        sRingFworkArr[n][i] = sGoldRingsFwork[i];
+        sRingTimerArr[n][i] = D_80161900[i];
+        sGoldRingsIwork[i] = p1RingIwork[i];
+        sGoldRingsFwork[i] = p1RingFwork[i];
+        D_80161900[i] = p1RingTimer[i];
+    }
+    gGoldRingCount[0] = p1Rings;
+    gGoldRingCount[1] = p1RingsShown;
+
+    // The team score, in the same colours as Player 1's (Player 1's HUD times the medal flash)
+    D_hud_80161720[0] = sScoreRollArr[n][0];
+    D_hud_80161720[1] = sScoreRollArr[n][1];
+    D_hud_80161720[2] = sScoreRollArr[n][2];
+    gDisplayedHitCount = sScoreShownArr[n];
+    RCP_SetupDL(&gMasterDisp, SETUPDL_76_OPTIONAL);
+    if ((gMedalFlashTimer % 2) != 0) {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, 255);
+    } else if (gMedalStatus) {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 200, 100, 50, 255);
+    } else {
+        gDPSetPrimColor(gMasterDisp++, 0, 0, 90, 160, 200, 255);
+    }
+    {
+        // The score display also tells the game when to drop a bonus item (all-range mode); only Player 1's may
+        u16 dropItem = gDropHitCountItem;
+
+        HUD_Score_Draw(24.0f, 30.0f);
+        gDropHitCountItem = dropItem;
+    }
+    sScoreRollArr[n][0] = D_hud_80161720[0];
+    sScoreRollArr[n][1] = D_hud_80161720[1];
+    sScoreRollArr[n][2] = D_hud_80161720[2];
+    sScoreShownArr[n] = gDisplayedHitCount;
+    D_hud_80161720[0] = p1ScoreRoll[0];
+    D_hud_80161720[1] = p1ScoreRoll[1];
+    D_hud_80161720[2] = p1ScoreRoll[2];
+    gDisplayedHitCount = p1ScoreShown;
 
     RCP_SetupDL_36();
     if ((gLevelMode != LEVELMODE_TURRET) && (D_hud_80161708 != 0)) {
@@ -3590,6 +3761,12 @@ void HUD_CoopPlayer2_Draw(void) {
     }
 
     HUD_EdgeArrows_Update();
+
+    // @coop: the incoming-call prompt too, since any player can answer it (C-Right or D-pad Right). Draw only: Player
+    // 1's HUD counts the call down
+    if (gCallTimer != 0) {
+        HUD_IncomingMsg_Draw();
+    }
 
     gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
 
@@ -3620,6 +3797,16 @@ void HUD_CoopPlayer2_Draw(void) {
     D_800D1EBC = p1ShieldB;
     D_800D19AC[4] = p1Boost;
     gPlayerNum = savedPlayerNum;
+#undef sInit
+#undef sP2BombState
+#undef sP2HudBombCount
+#undef sP2BombColors
+#undef sP2BombAnim
+#undef sP2ShieldScale
+}
+
+void HUD_CoopPlayer2_Draw(void) {
+    HUD_CoopPlayer_Draw(1);
 }
 
 void HUD_BombCounter_Draw(f32 x, f32 y) {
@@ -3739,7 +3926,7 @@ void HUD_BombCounter_Draw(f32 x, f32 y) {
             break;
     }
 
-    if (gPlayerShots[15].obj.status == SHOT_FREE) {
+    if (gPlayerShots[PLAYERSHOT_BOMB_SLOT(gPlayerNum)].obj.status == SHOT_FREE) { // @coop: this player's bomb
         D_80161770 = D_80161774 = D_80161778 = 255.0f;
         D_8016177C = D_80161780 = 255.0f;
         D_80161784 = 0.0f;
@@ -4699,7 +4886,7 @@ bool ActorTeamBoss_HandleDamage(ActorTeamBoss* this) {
         return false;
     }
 
-    this->health -= this->damage;
+    this->health -= this->damage; // @coop: friendly wingmen are not affected by the Enemy health option
     if (this->health <= 0) {
         this->health = -1;
     }

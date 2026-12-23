@@ -425,7 +425,7 @@ void SectorY_80198F5C(SyShogun* this) {
     this->timer_05C = 20;
     Effect_Effect390_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, this->vel.x, this->vel.y, this->vel.z,
                            0.1f, 10);
-    this->health -= this->damage;
+    this->health -= Coop_EnemyDmg(this->damage);
 
     if (this->health < 0) {
         this->health = 0;
@@ -3852,7 +3852,7 @@ void SectorY_SyRobot_Update(SyRobot* this) {
             this->timer_0C6 = 15;
             Effect_Effect390_Spawn(this->hitPos.x, this->hitPos.y, this->hitPos.z, this->vel.x, this->vel.y,
                                    this->vel.z, 0.1f, 10);
-            this->health -= this->damage;
+            this->health -= Coop_EnemyDmg(this->damage);
 
             if (this->health <= 0) {
                 this->work_046 = 3;

@@ -9,7 +9,7 @@
 extern s32 gSceneId;
 extern s32 gSceneSetup;
 extern s32 gClearPlayerInfo;
-extern s32 D_ctx_8017782C;
+extern bool D_ctx_8017782C; // @coop: was s32, but it's defined as bool: 4-byte reads and writes reached into gEnemyShotSpeed
 extern GameState gGameState;
 extern s32 gNextGameStateTimer;
 extern s32 gVsItemSpawnTimer;
@@ -76,6 +76,13 @@ extern UNK_TYPE F_80177D80;
 extern UNK_TYPE F_80177DE8;
 extern s32 gGameFrameCount;
 extern s32 gObjectLoadIndex;
+extern s32 gObjectLoadAheadIndex; // @coop: Scenery draw distance (fox_enmy.c)
+extern s32 gSceneryFadeStart[];   // @coop: Fade in scenery (fox_enmy.c)
+extern s32 gSpriteFadeStart[];
+extern s32 gActorFadeStart[];
+extern s32 gSceneryFadeClock;
+bool Object_IsEnvironmentId(s32 id);
+void Object_LoadLevelObjectsPaused(void);
 extern s32 gPrevEventActorIndex;
 extern s32 gFormationLeaderIndex;
 extern s32 gRingPassCount;
@@ -235,9 +242,15 @@ extern Actor gActors[60];
 extern Boss gBosses[4];
 extern Effect gEffects[100];
 extern Item gItems[20];
-extern PlayerShot gPlayerShots[16];
+// @coop: 15 general shot slots, then one bomb slot per player (15 = Player 1's, as in the original; 16-18 Players 2-4)
+#define PLAYERSHOT_POOL_END 15
+#define PLAYERSHOT_BOMB_SLOT(n) (((n) <= 0) ? 15 : (15 + ((n) & 3)))
+extern PlayerShot gPlayerShots[19];
 extern TexturedLine gTexturedLines[100];
-extern RadarMark gRadarMarks[65];
+// @coop: 3 extra entries (65-67) for co-op players 2-4, so they never share a slot with the AI team's marks (1-3)
+extern RadarMark gRadarMarks[68];
+#define COOP_RADARMARK_INDEX(n) (64 + (n)) // co-op player n (1-3)
+#define COOP_RADARMARK_TYPE(n) (300 + (n)) // their mark type: never an AI type, so the AI team keeps its colours
 extern BonusText gBonusText[10];
 extern s32 gMeMoraStatus[2];
 extern f32 gMeMoraXpos[2][100];
@@ -263,16 +276,84 @@ extern bool gVersusMode;
 // @coop: split-screen campaign co-op, Player 2 flies as Falco
 extern bool gCoopMode;
 // @coop: hits from either co-op player count as the player's (Fox's) hits, for score, Hit+ bonuses and the like
+// (players 2-4 are shot sources 1-3)
+extern s32 gCamCount;
 static inline s32 Coop_DmgSource(s32 sourceId) {
-    return (gCoopMode && (sourceId == 1)) ? 1 : (sourceId + 1);
+    return (gCoopMode && (sourceId >= 1) && (sourceId < gCamCount)) ? 1 : (sourceId + 1);
 }
-extern bool gCoopP2Hidden;
+// @coop: is shot source / player number n one of the co-op players?
+static inline bool Coop_IsPlayer(s32 n) {
+    return gCoopMode && (n >= 0) && (n < gCamCount);
+}
+// @coop: true while co-op player n (1-3) is waiting to join (cutscene, respawn); their view shows Player 1's
+extern bool gCoopHidden[4];
+bool Coop_PlayerActive(s32 n);
+void Coop_CamShiftBegin(Player* player);
+void Coop_CamShiftEnd(Player* player);
+f32 Coop_TrackOffset(s32 n);
+// @coop: the "separate pace" option: on-rails, each player flies at their own pace instead of all sharing one
+bool Coop_SeparatePace(void);
+bool Coop_IndependentFlight(void);
+// @coop: objects are culled behind the rearmost player's camera (Player 1's unless separate pace is on)
+f32 Coop_CullEyeZ(void);
+// @coop: false when this object was already drawn (and moved along) by another player's view this frame
+bool Coop_FirstDraw(const void* obj);
+// @coop: the share of a hit's damage an enemy or boss actually loses (the "enemy health" option)
+s32 Coop_EnemyDmg(s32 damage);
+s32 Coop_EnemyDmgEvent(s32 damage, s32 eventType);
+// @coop: selective bloom (see Pfx_BloomTag in fox_game.c): how much of what's drawn next blooms
+typedef enum PfxBloomKind {
+    PFX_BLOOM_AUTO = 0, // lit surfaces and unlit glows each use their own setting
+    PFX_BLOOM_SKY = 3,  // sky backdrops and cloud layers
+    PFX_BLOOM_GROUND = 4,
+    PFX_BLOOM_HULL = 5, // the players' ships and the Great Fox
+    PFX_BLOOM_GLOW = 6, // engine glows, lasers, explosions (full bloom)
+} PfxBloomKind;
+// @coop: stereo 3D (see Stereo_Mark in fox_game.c): how what's drawn next gets its depth
+typedef enum StereoKind {
+    STEREO_FLAT = 0,  // at the screen: HUD, menus
+    STEREO_SCENE = 1, // by its distance
+    STEREO_SKY = 2,   // as far away as it gets
+    STEREO_HUD = 3,   // at the HUD's own depth
+    STEREO_BEGIN = 4  // a view begins (with its sky)
+} StereoKind;
+#define STEREO_COCKPIT_DISTANCE 120.0f // in the cockpit view, what's outside sits at the screen at this distance
+void Stereo_Mark(s32 mode);
+void Stereo_MarkConsole(f32 nearness); // the same, for something solid right at the eyes (the cockpit's console)
+void Stereo_MarkScene(f32 nearness); // the scene, but further away than drawn (0: infinitely far, 1: as drawn)
+void Stereo_BeginCutscene(void);     // a scene seen by the cutscene camera (title, ending)
+// @coop: Aquas per-player submarine state (lock-on, torpedo); returns false (nothing swapped) for Player 1
+bool Coop_AquasSwapIn(Player* player);
+void Coop_AquasSwapOut(Player* player);
+// @coop: C-Right or D-pad Right pressed on any player's controller (answers ROB and teammate calls)
+bool Coop_CommPressed(void);
+// @coop: any player's bomb exploding (timed: still in its damaging part)
+bool PlayerShot_AnyBombExploding(bool timed);
+// @coop: bumped whenever the HUD starts over (level start, checkpoint restart) so every player's HUD resets, not just
+// the first one drawn
+extern u32 gCoopHudReset;
+// @coop: back to the world map at the same planet, nothing recorded (pause menu Retry)
+void Coop_ReturnToMap(void);
+// @coop: per-view fade to black (the Great Fox repair is seen only by the player being repaired)
+extern s32 gCoopFillAlpha[4];
+extern s32 gCoopFillTarget[4];
+extern s32 gCoopFillStep[4];
+extern s32 gCoopDmgFlash[4]; // a hit's red flash, per view
+void Pfx_BloomBegin(void);
+void Pfx_BloomTag(s32 kind);
+// @coop: each player's own gold rings (Player 1's are gGoldRingCount[0], as in the original)
+extern u8 gCoopGoldRings[4];
+u8* Coop_GoldRingCount(s32 playerNum);
+s32 Play_GetMaxShieldsFor(s32 playerNum);
 extern bool gCoopForce43;
 extern float gCoopViewAspect;
 extern bool gCoopRetryToMap;
 extern bool gCoopKeepRadarMarks;
 s32 Coop_ControllerForPlayer(s32 playerNum);
+// @coop: whom enemy fire can hit (for i = 0; i < Coop_TargetCount(); i++, those Coop_IsTarget(i) says yes to), and whom
+// an enemy at this spot aims at
 s32 Coop_TargetCount(void);
+bool Coop_IsTarget(s32 n);
 Player* Coop_NearestPlayer(f32 xPos, f32 yPos, f32 zPos);
 bool Coop_OutOfSight(s32* lastSeen, bool drawn);
 void Coop_AssignGamepads(bool coop);

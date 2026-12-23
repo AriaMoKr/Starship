@@ -38,12 +38,12 @@ ArwingInfo gActorTeamArwing;
 
 char D_edisplay_800CF970[] = "$Id: fox_edisplay.c,v 1.196 1997/05/08 08:31:50 morita Exp $";
 
-// @coop: the last frame each of these was in either player's view (see Coop_OutOfSight)
+// @coop: the last frame each of these was in any player's view (see Coop_OutOfSight)
 static s32 sActorLastSeen[ARRAY_COUNT(gActors)];
 static s32 sEffectLastSeen[ARRAY_COUNT(gEffects)];
 
-// @coop: some objects are removed as soon as a view doesn't show them. With two views that has to wait until neither
-// does, which only the second one can tell. Without co-op this is just !drawn.
+// @coop: some objects are removed as soon as a view doesn't show them. With several views that has to wait until none of
+// them does, which only the last one can tell. Without co-op this is just !drawn.
 bool Coop_OutOfSight(s32* lastSeen, bool drawn) {
     if (!gCoopMode) {
         return !drawn;
@@ -51,7 +51,7 @@ bool Coop_OutOfSight(s32* lastSeen, bool drawn) {
     if (drawn) {
         *lastSeen = gGameFrameCount;
     }
-    // gCoopKeepRadarMarks is only set while the first view is being drawn
+    // gCoopKeepRadarMarks is set while every view but the last is being drawn
     return !gCoopKeepRadarMarks && (*lastSeen != gGameFrameCount);
 }
 
@@ -1229,7 +1229,7 @@ void Actor_DrawAllRange(Actor* this) {
                         this->info.draw(&this->obj);
                     }
                     sDrewActor = true;
-                    if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) && (this->obj.id == OBJ_ACTOR_ALLRANGE) &&
+                    if ((gPlayer[gCoopMode ? gPlayerNum : 0].state == PLAYERSTATE_ACTIVE) && (this->obj.id == OBJ_ACTOR_ALLRANGE) &&
                         (this->aiType == AI360_MISSILE)) {
                         gTeamArrowsViewPos[0] = sViewPos;
                     }
@@ -1269,7 +1269,8 @@ void Actor_DrawAllRange(Actor* this) {
                             this->info.draw(&this->obj);
                         }
                         sDrewActor = true;
-                        if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) &&
+                        // @coop: the viewing player's state (marks stayed hidden in every view during P1's U-turns)
+                        if ((gPlayer[gCoopMode ? gPlayerNum : 0].state == PLAYERSTATE_ACTIVE) &&
                             (((this->obj.id == OBJ_ACTOR_ALLRANGE) &&
                               ((this->aiType <= AI360_PEPPY) || (this->aiType == AI360_KATT) ||
                                (this->aiType == AI360_BILL))) ||
@@ -1305,7 +1306,10 @@ void Actor_DrawAllRange(Actor* this) {
     }
 
     Object_SetSfxSourceToView(this->sfxSource, &sViewPos);
-    this->iwork[24] = sDrewActor;
+    // @coop: "on screen" means on Player 1's screen (ActorAllRange_CheckPlayerNearby checks Player 1)
+    if (!gCoopMode || (gPlayerNum == 0)) {
+        this->iwork[24] = sDrewActor;
+    }
 }
 
 void Boss_Draw(Boss* this, s32 arg1) {
@@ -1638,6 +1642,10 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
 }
 
 void Object_SetSfxSourceToView(f32* sfxSrc, Vec3f* viewPos) {
+    // @coop: each player's view places the sound again; keep the first view's (Player 1's, if they can see it)
+    if (!Coop_FirstDraw(sfxSrc)) {
+        return;
+    }
     if (gVersusMode) { // @coop: was gCamCount != 1
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {
@@ -1803,6 +1811,50 @@ bool func_edisplay_8005F9DC(Vec3f* arg0) {
     return false;
 }
 
+// @coop: "Fade in scenery" (gSceneryFadeIn). How much of a newly loaded scenery object or sprite to leave out (0-255,
+// G_SCREENDOOR): all of it on the frame it appears, none after SCENERY_FADE_FRAMES frames. Only scenery, sprites and
+// asteroids (Actor_IsEnvironment) the level loader brings in as you fly; enemies and the rest never fade.
+#define SCENERY_FADE_FRAMES 24
+
+static s32 Object_FadeInHide(s32 start) {
+    s32 age;
+
+    if ((start == 0) || (CVarGetInteger("gSceneryFadeIn", 0) == 0)) {
+        return 0;
+    }
+    age = gSceneryFadeClock + 1 - start;
+    if ((age < 0) || (age >= SCENERY_FADE_FRAMES)) {
+        return 0;
+    }
+    return 255 - (age * 255) / SCENERY_FADE_FRAMES;
+}
+
+// Actors that are only scenery: Meteo's plain asteroids, and the scripted meteors (they get their type on their first
+// update, before they are first drawn). Not the meteorite with a laser turret inside: that one is an enemy.
+static bool Actor_IsEnvironment(Actor* actor) {
+    if (Object_IsEnvironmentId(actor->obj.id)) {
+        return true;
+    }
+    if (actor->obj.id != OBJ_ACTOR_EVENT) {
+        return false;
+    }
+    switch (actor->eventType) {
+        case EVID_ME_METEOR_1:
+        case EVID_ME_METEOR_2:
+        case EVID_ME_METEOR_3:
+        case EVID_ME_METEOR_4:
+        case EVID_ME_METEOR_5:
+        case EVID_ME_METEOR_6:
+        case EVID_ME_METEOR_7:
+        case EVID_ME_BIG_METEOR:
+        case EVID_WZ_METEOR_1:
+        case EVID_WZ_METEOR_2:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void Object_DrawAll(s32 cullDirection) {
     Vec3f spAC;
     s32 i;
@@ -1813,6 +1865,7 @@ void Object_DrawAll(s32 cullDirection) {
     Scenery360* scenery360;
     Item* item;
     Scenery* scenery;
+    s32 hide; // @coop: Fade in scenery
 
     if ((gLevelMode == LEVELMODE_ALL_RANGE) && (gCurrentLevel != LEVEL_KATINA)) {
         RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
@@ -1848,9 +1901,16 @@ void Object_DrawAll(s32 cullDirection) {
                 if (cullDirection > 0) {
                     Display_SetSecondLight(&scenery->obj.pos);
                 }
+                hide = Object_FadeInHide(gSceneryFadeStart[i]);
+                if (hide != 0) {
+                    gSPScreenDoor(gMasterDisp++, hide);
+                }
                 Matrix_Push(&gGfxMatrix);
                 Scenery_Draw(scenery, cullDirection);
                 Matrix_Pop(&gGfxMatrix);
+                if (hide != 0) {
+                    gSPScreenDoor(gMasterDisp++, 0);
+                }
                 Object_UpdateSfxSource(scenery->sfxSource);
 
                 FrameInterpolation_RecordCloseChild();
@@ -1898,8 +1958,15 @@ void Object_DrawAll(s32 cullDirection) {
                 RCP_SetupDL_60(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             }
 
+            hide = Object_FadeInHide(gSpriteFadeStart[i]);
+            if (hide != 0) {
+                gSPScreenDoor(gMasterDisp++, hide);
+            }
             Sprite_Draw(sprite, cullDirection);
             Matrix_Pop(&gGfxMatrix);
+            if (hide != 0) {
+                gSPScreenDoor(gMasterDisp++, 0);
+            }
 
             FrameInterpolation_RecordCloseChild();
         }
@@ -1936,7 +2003,14 @@ void Object_DrawAll(s32 cullDirection) {
                     }
 
                     Object_SetCullDirection(cullDirection);
+                    hide = Actor_IsEnvironment(actor) ? Object_FadeInHide(gActorFadeStart[i]) : 0;
+                    if (hide != 0) {
+                        gSPScreenDoor(gMasterDisp++, hide);
+                    }
                     Actor_DrawOnRails(actor);
+                    if (hide != 0) {
+                        gSPScreenDoor(gMasterDisp++, 0);
+                    }
                     Matrix_Pop(&gGfxMatrix);
 
                     if (actor->drawShadow) {
@@ -1985,6 +2059,9 @@ void Object_DrawAll(s32 cullDirection) {
                        gAmbientB);
 }
 
+extern void Pfx_GlowBegin(void);
+extern void Pfx_GlowEnd(void);
+
 void Effect_DrawAll(s32 arg0) {
     s32 i;
     Boss* boss;
@@ -1994,6 +2071,14 @@ void Effect_DrawAll(s32 arg0) {
 
     for (i = 0, effect = &gEffects[0]; i < ARRAY_COUNT(gEffects); i++, effect++) {
         if (effect->obj.status >= OBJ_ACTIVE) {
+            // @coop: shots and explosions glow (see Pfx_GlowBegin)
+            bool glow = (effect->obj.id == OBJ_EFFECT_ENEMY_LASER_1) ||
+                        ((effect->obj.id >= OBJ_EFFECT_376) && (effect->obj.id <= OBJ_EFFECT_378)) ||
+                        ((effect->obj.id >= OBJ_EFFECT_380) && (effect->obj.id <= OBJ_EFFECT_386));
+            if (glow) {
+                Pfx_GlowBegin();
+                Pfx_BloomTag(PFX_BLOOM_GLOW); // @coop: shots and explosions bloom in full
+            }
             FrameInterpolation_RecordOpenChild(effect, i);
 
             if (effect->info.unk_14 == 1) {
@@ -2018,6 +2103,10 @@ void Effect_DrawAll(s32 arg0) {
             }
 
             FrameInterpolation_RecordCloseChild();
+            if (glow) {
+                Pfx_BloomTag(PFX_BLOOM_AUTO);
+                Pfx_GlowEnd();
+            }
         }
     }
 

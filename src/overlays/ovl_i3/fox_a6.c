@@ -506,7 +506,7 @@ void Area6_A6Gorgon_Update(A6Gorgon* this) {
         if (this->fwork[A6_FWK_0] > 5.0f) {
             if ((this->dmgPart == 0) && (this->swork[A6_SWK_25] == 0) && (this->fwork[A6_FWK_29] < 30.0f)) {
                 this->timer_05C = 15;
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
 
                 if (this->health < 390) {
                     AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
@@ -1312,7 +1312,7 @@ void Area6_8018A2C4(A6Gorgon* this) {
             if ((this->swork[A6_SWK_18 + i] != 1) && (this->swork[A6_SWK_18 + i] != 3)) {
                 this->swork[A6_SWK_0 + i] = 15;
                 this->swork[A6_SWK_3 + i] = 40;
-                this->swork[A6_SWK_33 + i] -= this->damage;
+                this->swork[A6_SWK_33 + i] -= Coop_EnemyDmg(this->damage);
 
                 if (i == 0) {
                     effectPos.x = D_i3_801BF334[0];
@@ -1714,10 +1714,10 @@ void Area6_8018B9BC(A6Gorgon* this) {
     if (D_i3_801C2250[A6_BSS_0] == 0) {
         for (i = 3, j = 15; j < 18; j++, i++) {
             if (this->swork[A6_SWK_0 + j] != 0) {
-                if ((gGroundClipMode != 0) && (gPlayerShots[15].timer > 0)) {
-                    this->swork[A6_SWK_0 + j] -= this->damage;
+                if ((gGroundClipMode != 0) && PlayerShot_AnyBombExploding(true)) {
+                    this->swork[A6_SWK_0 + j] -= Coop_EnemyDmg(this->damage);
                 } else if (i + 1 == this->dmgPart) {
-                    this->swork[A6_SWK_0 + j] -= this->damage;
+                    this->swork[A6_SWK_0 + j] -= Coop_EnemyDmg(this->damage);
                     if ((D_i3_801C2250[A6_BSS_25] == 0) && (this->swork[A6_SWK_25] == 1) && (Rand_ZeroOne() < 0.4f)) {
                         D_i3_801C2250[A6_BSS_10]++;
                         D_i3_801C2250[A6_BSS_10] &= 1;
@@ -1903,6 +1903,9 @@ void Area6_A6Gorgon_Draw(A6Gorgon* this) {
     Vec3f spAC;
     s32 i;
     s32 j;
+    // @coop: this draw function also runs part of the boss (arm explosions, damage sounds, radio lines); only the first
+    // player view that draws it each frame does that part
+    bool first = Coop_FirstDraw(this);
 
     if (this->state == 0) {
         RCP_SetupDL(&gMasterDisp, SETUPDL_49);
@@ -1953,7 +1956,8 @@ void Area6_A6Gorgon_Draw(A6Gorgon* this) {
 
         if (this->scale >= 1.0f) {
             for (i = 0; i < 3; i++) {
-                if ((this->swork[A6_SWK_33 + i] == 0) && (this->state != 3) && (D_i3_801C2250[A6_BSS_2_0 + i] == 0) &&
+                if (first && (this->swork[A6_SWK_33 + i] == 0) && (this->state != 3) &&
+                    (D_i3_801C2250[A6_BSS_2_0 + i] == 0) &&
                     ((gGameFrameCount % 4) == 0) && (this->swork[A6_SWK_27 + i] != 0) && (gPlayState != 100)) {
                     Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_NEW);
                     Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -2036,7 +2040,9 @@ void Area6_A6Gorgon_Draw(A6Gorgon* this) {
                 Area6_8018C0D0(D_i3_801BF250, 120.0f, &this->vwork[A6_VWK_6], this->fwork[A6_FWK_0], 2);
             }
 
-            if (this->swork[A6_SWK_25] != 0) {
+            if (!first) {
+                // @coop: another player's view already did this part this frame
+            } else if (this->swork[A6_SWK_25] != 0) {
                 j = this->swork[A6_SWK_25] - 1;
 
                 if ((this->timer_058 != 0) && !(this->timer_058 & 3)) {

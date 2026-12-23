@@ -1,14 +1,132 @@
 
 #include "notification.h"
+#include <algorithm>
+#include <cstring>
+#include <imgui_internal.h>
 #include "macros.h"
+#include "port/vr/vr.h"
 #include <libultraship/libultraship.h>
+
+extern "C" bool gCoopRestartAfterExit;
+extern "C" void SaveState_Request(int what);
 
 namespace Notification {
 
 static uint32_t nextId = 0;
 static std::vector<Options> notifications = {};
 
+// @coop: a new player count needs a fresh start, so the game restarts by itself a few seconds after the count was
+// last changed (time to double-tap through the counts first). Back at the count it started with: no restart.
+// Co-op > "Restart when the player count changes"
+static constexpr double kCoopRestartDelay = 3.0;
+static double sCoopRestartAt = -1.0;
+static int sCoopStartCount = -1;
+
+static int CoopPlayerCount() {
+    return CVarGetInteger("gCoopSplitscreen", 0) ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
+}
+
+// Whether the number of players set now is the one the game started with. @vrcoop: in VR two can play whatever the
+// setting says (see Play_Init), so there 3 and 4 are the same as 2, and picking them doesn't restart the game.
+static bool CoopCountAsStarted() {
+    const int most = vr_is_active() ? 2 : 4;
+    return std::min<int>(CoopPlayerCount(), most) == std::min<int>(sCoopStartCount, most);
+}
+
+void CoopPlayerCountChanged(bool announce) {
+    SPDLOG_INFO("[coop] player count set to {} ({}; the game started with {})", CoopPlayerCount(),
+                announce ? "Co-op menu" : "double-tap", sCoopStartCount);
+    if (!CVarGetInteger("gCoopAutoRestart", 1) || (sCoopStartCount < 0)) {
+        return;
+    }
+    if (CoopCountAsStarted()) {
+        sCoopRestartAt = -1.0;
+        Emit({ .prefix = "Players:",
+               .message = std::to_string(sCoopStartCount),
+               .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
+               .suffix = "as before, no restart needed",
+               .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+               .remainingTime = 3.0f });
+        return;
+    }
+    sCoopRestartAt = ImGui::GetTime() + kCoopRestartDelay;
+    if (announce) {
+        int n = CoopPlayerCount();
+        Emit({ .prefix = "Players:",
+               .message = (n == 1) ? std::string("1 (single player)") : (std::to_string(n) + " (split-screen co-op)"),
+               .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
+               .suffix = "the game restarts in 3 seconds",
+               .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+               .remainingTime = 5.0f });
+    }
+}
+
+static void CoopRestartTick() {
+    if (sCoopStartCount < 0) {
+        sCoopStartCount = CoopPlayerCount();
+    }
+    if ((sCoopRestartAt < 0.0) || (ImGui::GetTime() < sCoopRestartAt)) {
+        return;
+    }
+    sCoopRestartAt = -1.0;
+    if (!CVarGetInteger("gCoopAutoRestart", 1) || CoopCountAsStarted()) {
+        return;
+    }
+    SPDLOG_INFO("[coop] restarting the game for {} players (was {})", CoopPlayerCount(), sCoopStartCount);
+    CVarSave();
+    gCoopRestartAfterExit = true;
+    Ship::Context::GetInstance()->GetWindow()->Close();
+}
+
+// @coop: double-tap (or double-click) the game screen to cycle 1, 2, 3, 4 players, with a note saying what it did.
+// Not on a menu or window (those get the clicks). Co-op > "Double-tap for player count"
+// @vrcoop: not in VR. With the menu open in the headset the trigger is the mouse button, so two quick pulls beside the
+// menu would do it, and the restart would throw Player 1 out of the headset.
+static void CoopDoubleTapPlayers() {
+    if (vr_is_active() || !CVarGetInteger("gCoopDoubleTap", 1) ||
+        !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        return;
+    }
+    // The game picture sits in a full-screen dock window, so "over the game" means that window or nothing
+    ImGuiWindow* over = GImGui->HoveredWindow;
+    if ((over != nullptr) && (strcmp(over->RootWindow->Name, "Main - Deck") != 0) &&
+        (strcmp(over->RootWindow->Name, "Main Game") != 0)) {
+        return;
+    }
+    int now = CVarGetInteger("gCoopSplitscreen", 0) ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
+    int next = (now % 4) + 1;
+    if (next == 1) {
+        CVarSetInteger("gCoopSplitscreen", 0);
+    } else {
+        CVarSetInteger("gCoopSplitscreen", 1);
+        CVarSetInteger("gCoopPlayers", next);
+    }
+    Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    bool restart = CVarGetInteger("gCoopAutoRestart", 1) && (next != sCoopStartCount);
+    Emit({ .prefix = "Players:",
+           .message = (next == 1) ? std::string("1 (single player)") : (std::to_string(next) + " (split-screen co-op)"),
+           .messageColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f),
+           .suffix = restart ? "the game restarts in 3 seconds" : "starts with the next level",
+           .suffixColor = ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+           .remainingTime = 5.0f });
+    if (restart) {
+        CoopPlayerCountChanged(false);
+    } else if (next == sCoopStartCount) {
+        sCoopRestartAt = -1.0;
+    }
+}
+
 void Window::Draw() {
+    CoopDoubleTapPlayers();
+    // @coop: save states: F5 saves, F7 loads (not while typing in a text box)
+    if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+            SaveState_Request(1);
+        } else if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) {
+            SaveState_Request(2);
+        }
+    }
+    CoopRestartTick();
     auto vp = ImGui::GetMainViewport();
 
     const float margin = 30.0f;

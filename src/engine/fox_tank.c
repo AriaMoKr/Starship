@@ -65,6 +65,7 @@ void Player_UpdateTankCamOnRails(Player* player) {
     f32 sp40;
     s32 pad3C;
 
+    Coop_CamShiftBegin(player); // @coop: Independent Flight (each player's own spot along the track)
     sp54 = ((player->pos.x - player->xPath) * player->unk_148) + (player->rot.y * 0.5f);
     sp48 = sp54 + (player->rot.y * -5.0f);
     sp40 = player->cam.eye.z - 1000.0f;
@@ -114,6 +115,7 @@ void Player_UpdateTankCamOnRails(Player* player) {
     Math_SmoothStepToF(&player->cam.at.z, sp40, 1.0f, player->unk_014 * 10.0f, 0.0f);
     Math_SmoothStepToF(&player->camRoll, player->rot.z * -0.4f, 0.1f, 1.0f, 0.01f);
     Math_SmoothStepToF(&player->unk_014, 1.0f, 1.0f, 0.1f, 0.0f);
+    Coop_CamShiftEnd(player); // @coop
 }
 
 void func_tank_800438E0(Effect* effect, f32 xPos, f32 yPos, f32 zPos, f32 scale) {

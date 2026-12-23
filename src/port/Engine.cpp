@@ -1,6 +1,8 @@
 #include "Engine.h"
 #include <algorithm>
 #include <array>
+#include <map>
+#include "CoopGamepads.h"
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1441,15 +1443,21 @@ static float CoopAspect(float aspect) {
 
 // @coop: by default every gamepad drives port 1 and ports 2-4 ignore all gamepads. With split-screen co-op on, the
 // gamepads are split by controller number (Steam Input's controller 1, 2...): every device numbered like the first
-// controller drives Player 1, every device numbered like the second drives Player 2. Matching by number, not by single
-// device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam silences, and Steam's
-// virtual pad), and both copies must go to the same player. With co-op off, the gamepads stay the way the player set
-// them up in the controller settings.
+// controller drives Player 1, every device numbered like the second drives Player 2, and so on up to Player 4. Matching
+// by number, not by single device, matters under Steam Input: Windows can list each pad twice (the real pad, which Steam
+// silences, and Steam's virtual pad), and both copies must go to the same player. With co-op off, the gamepads stay the
+// way the player set them up in the controller settings.
+extern "C" s32 gCamCount;
+extern "C" bool gCoopMode;
+
 extern "C" void Coop_AssignGamepads(bool coop) {
     static std::string sLastLog;
-    // Whether ports 1 and 2 ignored each gamepad before co-op took it over
-    static std::unordered_map<int32_t, std::array<bool, 2>> sBeforeCoop;
-    if (!coop && sBeforeCoop.empty()) {
+    static std::string sLastSignature;
+    static CoopPadMemory sMemory;
+    static bool sCoopHasPads = false;
+    // Which ports ignored each gamepad before co-op took it over
+    static std::unordered_map<int32_t, std::array<bool, 4>> sBeforeCoop;
+    if (!coop && !sCoopHasPads) {
         return;
     }
     auto deck = Ship::Context::GetInstance()->GetControlDeck();
@@ -1474,92 +1482,95 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         }
         sBeforeCoop.clear();
         sLastLog.clear();
+        sLastSignature.clear();
+        sMemory = {};
+        sCoopHasPads = false;
         deck->SetMenuFreePorts(0); // @vrcoop: an open menu takes every gamepad again
         SPDLOG_INFO("Co-op gamepads: off, back to the setup from before co-op");
         return;
     }
+    sCoopHasPads = true;
 
-    // The controller library only gives port 1 a default layout (ControlDeck::Init), so Player 2's port has no buttons
-    // until someone maps them by hand in the controller settings, and the gamepad handed to Player 2 below would drive
-    // nothing. The first time co-op needs it, give port 2 the default gamepad layout: saved like a layout made by hand,
-    // so it can still be changed there. A layout the player made is kept.
-    if (auto p2Controller = deck->GetControllerByPort(1); (p2Controller != nullptr) && !p2Controller->HasConfig()) {
-        p2Controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
-        SPDLOG_INFO("Co-op gamepads: port 2 had no controls set up, so it got the default gamepad layout");
-    }
-
+    int players = std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+    bool p1OnMotionControllers = false;
 #if defined(ENABLE_VR) && defined(_WIN32)
+    if (vr_is_active()) {
+        // @vrcoop: two players in VR (see Play_Init), and Player 1 can fly on the motion controllers. Then a single
+        // gamepad is Player 2's; with two or more, the first is still Player 1's and the second Player 2's.
+        players = 2;
+        p1OnMotionControllers = CVarGetInteger("gVRMotionControls", 1) != 0;
+    }
     // @vrcoop: in VR the F1 menu shows only in the headset, so it's Player 1's and takes only Player 1's gamepads:
     // Player 2, who can't see it, keeps flying while it's open. (Player 2's gamepads can't open it or move around in it
     // either: VrListImGuiMenuGamepads.)
-    deck->SetMenuFreePorts(vr_is_active() ? (1u << 1) : 0u);
+    deck->SetMenuFreePorts(vr_is_active() ? 0xEu : 0u); // every port but Player 1's
 #endif
+    // During a co-op level the number of players is the one the level started with (the setting only applies from
+    // the next level, so changing it mid-mission must not take controllers away from players still in the level)
+    if (gCoopMode && (gCamCount >= 2)) {
+        players = std::min<int>(gCamCount, 4);
+    }
 
-    struct Pad {
-        int32_t id;
-        int playerIndex;
-    };
-    std::vector<Pad> pads;
-    std::vector<int> numbers; // distinct controller numbers, lowest first
-    std::string log = "Co-op gamepads:";
-    for (auto& [id, name] : manager->GetConnectedSDLGamepadNames()) {
+    auto names = manager->GetConnectedSDLGamepadNames();
+    std::vector<CoopPad> pads;
+    std::string signature = std::to_string(players) + "/" + std::to_string(gCoopMode) + "/" +
+                            std::to_string(p1OnMotionControllers);
+    for (auto& [id, name] : names) {
         SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
         int playerIndex = (pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1;
         pads.push_back({ id, playerIndex });
-        if ((playerIndex >= 0) && (std::find(numbers.begin(), numbers.end(), playerIndex) == numbers.end())) {
-            numbers.push_back(playerIndex);
-        }
-        log += " [" + std::to_string(id) + " \"" + name + "\" #" + std::to_string(playerIndex) + "]";
+        signature += " " + std::to_string(id) + "#" + std::to_string(playerIndex);
     }
-    std::sort(numbers.begin(), numbers.end());
-    std::sort(pads.begin(), pads.end(), [](const Pad& a, const Pad& b) { return a.id < b.id; });
+    // Nothing changed since the last frame: keep the assignment as it is
+    if (signature == sLastSignature) {
+        return;
+    }
+    sLastSignature = signature;
 
-#if defined(ENABLE_VR) && defined(_WIN32)
-    // @vrcoop: in VR, Player 1 can fly on the motion controllers, so a single gamepad is Player 2's. With two or more,
-    // the first is still Player 1's and the second Player 2's.
-    const bool p1OnMotionControllers = vr_is_active() && (CVarGetInteger("gVRMotionControls", 1) != 0);
-#else
-    const bool p1OnMotionControllers = false;
-#endif
+    // The controller library only gives port 1 a default layout (ControlDeck::Init), so the other players' ports have no
+    // buttons until someone maps them by hand in the controller settings, and the gamepads handed to them below would
+    // drive nothing. The first time co-op needs a port, it gets the default gamepad layout: saved like a layout made by
+    // hand, so it can still be changed there. A layout the player made is kept. The keyboard stays with Player 1.
+    for (uint8_t port = 1; port < players; port++) {
+        auto controller = deck->GetControllerByPort(port);
+        if ((controller != nullptr) && !controller->HasConfig()) {
+            controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
+            SPDLOG_INFO("Co-op gamepads: port {} had no controls set up, so it got the default gamepad layout",
+                        port + 1);
+        }
+    }
 
-    // Which pads belong to Player 2
-    std::vector<int32_t> p2;
-    if (numbers.size() >= 2) {
-        for (auto& pad : pads) {
-            if (pad.playerIndex == numbers[1]) {
-                p2.push_back(pad.id);
+    // Players keep their controllers during a co-op level (see CoopGamepads.h)
+    auto owner = CoopPlanGamepads(pads, coop, players, gCoopMode, sMemory, p1OnMotionControllers);
+
+    for (auto& [id, player] : owner) {
+        if (!sBeforeCoop.contains(id)) {
+            auto& ignored = sBeforeCoop[id];
+            for (uint8_t port = 0; port < ignored.size(); port++) {
+                ignored[port] = manager->PortIsIgnoringInstanceId(port, id);
             }
         }
-    } else if (p1OnMotionControllers && ((numbers.size() == 1) || (pads.size() == 1))) {
-        // One gamepad (maybe listed twice under Steam Input): Player 2's
-        for (auto& pad : pads) {
-            p2.push_back(pad.id);
+        for (int port = 0; port < 4; port++) {
+            if (port == player) {
+                manager->UnignoreInstanceIdForPort(port, id);
+            } else {
+                manager->IgnoreInstanceIdForPort(port, id);
+            }
         }
+    }
+
+    std::string log = "Co-op gamepads:";
+    for (auto& [id, name] : names) {
+        SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
+        log += " [" + std::to_string(id) + " \"" + name + "\" #" +
+               std::to_string((pad != nullptr) ? SDL_GameControllerGetPlayerIndex(pad) : -1) + "]";
+    }
+    if (p1OnMotionControllers) {
         log += " (VR: Player 1 on the motion controllers)";
-    } else if ((numbers.size() <= 1) && (pads.size() == 2)) {
-        // No usable controller numbers: split the two pads by connection order
-        p2.push_back(pads[1].id);
     }
-
-    for (auto& pad : pads) {
-        if (!sBeforeCoop.contains(pad.id)) {
-            sBeforeCoop[pad.id] = { manager->PortIsIgnoringInstanceId(0, pad.id),
-                                    manager->PortIsIgnoringInstanceId(1, pad.id) };
-        }
-        bool isP2 = std::find(p2.begin(), p2.end(), pad.id) != p2.end();
-        if (isP2) {
-            manager->IgnoreInstanceIdForPort(0, pad.id);
-            manager->UnignoreInstanceIdForPort(1, pad.id);
-        } else {
-            // Player 1 gets everything that isn't Player 2's, so a pad is never left driving nobody
-            manager->UnignoreInstanceIdForPort(0, pad.id);
-            manager->IgnoreInstanceIdForPort(1, pad.id);
-        }
-    }
-
-    log += " -> P2:";
-    for (auto id : p2) {
-        log += " " + std::to_string(id);
+    log += " ->";
+    for (auto& [id, player] : owner) {
+        log += " " + std::to_string(id) + ":P" + std::to_string(player + 1);
     }
     if (log != sLastLog) {
         sLastLog = log;

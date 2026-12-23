@@ -30,6 +30,8 @@ class Window : public Ship::GuiWindow {
 };
 
 void Emit(Options notification);
+// @coop: the player count was changed in a menu: restart the game shortly (if that setting is on)
+void CoopPlayerCountChanged(bool announce);
 
 } // namespace Notification
 #endif // __cplusplus

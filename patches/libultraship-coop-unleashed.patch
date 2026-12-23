@@ -1,5 +1,103 @@
+diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
+index 915d19c5..f36db859 100644
+--- a/include/libultraship/libultra/gbi.h
++++ b/include/libultraship/libultra/gbi.h
+@@ -192,6 +192,8 @@
+ #define G_LOAD_SHADER 0x43
+ #define G_SETTILESIZE_INTERP 0x44
+ #define G_SETTARGETINTERPINDEX 0x45
++#define G_POSTFX 0x46
++#define G_SCREENDOOR 0x47
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
+@@ -2743,6 +2745,25 @@ typedef union Gfx {
+         _g->words.w1 = fb;                      \
+     }
+ 
++// @coop: run the post effects on the frame being drawn. stage 1: scene effects (drawn before the HUD), 2: final
++#define gsSPPostFx(pkt, stage)                                                \
++    {                                                                         \
++        Gfx* _g = (Gfx*)(pkt);                                                \
++                                                                              \
++        _g->words.w0 = _SHIFTL(G_POSTFX, 24, 8) | _SHIFTL((stage), 0, 8);     \
++        _g->words.w1 = 0;                                                     \
++    }
++
++// @coop: screen-door fade for what is drawn next: hide (0-255) of the pixels are left out in an ordered 4x4 pattern,
++// so it fades without blending (nothing shows through anything else). 0 turns it off.
++#define gSPScreenDoor(pkt, hide)                                                 \
++    {                                                                            \
++        Gfx* _g = (Gfx*)(pkt);                                                   \
++                                                                                 \
++        _g->words.w0 = _SHIFTL(G_SCREENDOOR, 24, 8);                             \
++        _g->words.w1 = (unsigned int)(hide)&0xFF;                                \
++    }
++
+ #define gsSPResetFB(pkt)                          \
+     {                                             \
+         Gfx* _g = (Gfx*)(pkt);                    \
+diff --git a/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp b/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
+index 51e2efa6..37410268 100644
+--- a/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
++++ b/src/controller/physicaldevice/ConnectedPhysicalDeviceManager.cpp
+@@ -1,4 +1,6 @@
+ #include "ConnectedPhysicalDeviceManager.h"
++#include <spdlog/spdlog.h>
++#include <utility>
+ 
+ namespace Ship {
+ ConnectedPhysicalDeviceManager::ConnectedPhysicalDeviceManager() {
+@@ -49,6 +51,9 @@ void ConnectedPhysicalDeviceManager::HandlePhysicalDeviceDisconnect(int32_t sdlJ
+ }
+ 
+ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
++    // The previous handles are closed at the end, once every pad that's still here has been opened again (SDL counts
++    // the opens), so unplugged pads are let go and the others are never interrupted
++    auto previousGamepads = std::move(mConnectedSDLGamepads);
+     mConnectedSDLGamepads.clear();
+     mConnectedSDLGamepadNames.clear();
+ 
+@@ -58,16 +63,33 @@ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
+             continue;
+         }
+ 
++        // The pad may be gone again already, or be held by another program
+         auto gamepad = SDL_GameControllerOpen(i);
++        if (gamepad == nullptr) {
++            SPDLOG_WARN("Couldn't open gamepad {}: {}", i, SDL_GetError());
++            continue;
++        }
+         auto instanceId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gamepad));
++        if (mConnectedSDLGamepads.contains(instanceId)) {
++            SDL_GameControllerClose(gamepad);
++            continue;
++        }
+         auto name = SDL_GameControllerName(gamepad);
+ 
+         mConnectedSDLGamepads[instanceId] = gamepad;
+-        mConnectedSDLGamepadNames[instanceId] = name;
+-
+-        for (uint8_t port = 1; port < 4; port++) {
+-            mIgnoredInstanceIds[port].insert(instanceId);
++        mConnectedSDLGamepadNames[instanceId] = (name != nullptr) ? name : "Controller";
++
++        // Only new pads start out on port 1 alone. A pad that was already here keeps its ports: this also runs when
++        // another device comes or goes, and must not take pads away from the other players
++        if (!previousGamepads.contains(instanceId)) {
++            for (uint8_t port = 1; port < 4; port++) {
++                mIgnoredInstanceIds[port].insert(instanceId);
++            }
+         }
+     }
++
++    for (const auto& [instanceId, gamepad] : previousGamepads) {
++        SDL_GameControllerClose(gamepad);
++    }
+ }
+ } // namespace Ship
 diff --git a/src/graphic/Fast3D/Fast3dWindow.cpp b/src/graphic/Fast3D/Fast3dWindow.cpp
-index ca3abf0a..f2f23694 100644
+index ca3abf0a..54f2eb98 100644
 --- a/src/graphic/Fast3D/Fast3dWindow.cpp
 +++ b/src/graphic/Fast3D/Fast3dWindow.cpp
 @@ -90,8 +90,9 @@ void Fast3dWindow::Init() {
@@ -14,11 +112,33 @@ index ca3abf0a..f2f23694 100644
      mWindowManagerApi->SetFullscreenChangedCallback(OnFullscreenChanged);
      mWindowManagerApi->SetKeyboardCallbacks(KeyDown, KeyUp, AllKeysUp);
      mWindowManagerApi->SetMouseCallbacks(MouseButtonDown, MouseButtonUp);
+@@ -185,6 +186,13 @@ bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordere
+     // Setup game framebuffers to match available window space
+     mInterpreter->StartFrame();
+     // Execute the games gfx commands
++    if (mInterpreter->mStereo) {
++        // @coop: stereo 3D: once per eye. The left eye's picture is set aside; Gui::EndFrame packs the two together
++        mInterpreter->mStereoEye = -1.0f;
++        mInterpreter->Run(commands, mtxReplacements);
++        mRenderingApi->StereoKeepEye(mInterpreter->StereoFrame());
++        mInterpreter->mStereoEye = 1.0f;
++    }
+     mInterpreter->Run(commands, mtxReplacements);
+     // Renders the game frame buffer to the final window and finishes the GUI
+     gui->EndDraw();
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-index 806a858e..93b23d7c 100644
+index 806a858e..df5c37ca 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
-@@ -13,6 +13,8 @@
+@@ -5,6 +5,7 @@
+ #include <cmath>
+ 
+ #include <map>
++#include <algorithm>
+ #include <unordered_map>
+ 
+ #include <windows.h>
+@@ -13,6 +14,8 @@
  
  #include <dxgi1_3.h>
  #include <d3d11.h>
@@ -27,7 +147,7 @@ index 806a858e..93b23d7c 100644
  #include <d3dcompiler.h>
  
  #ifndef _LANGUAGE_C
-@@ -39,6 +41,7 @@
+@@ -39,6 +42,7 @@
  #include <resource/factory/ShaderFactory.h>
  #include <resource/ResourceManager.h>
  #include "spdlog/spdlog.h"
@@ -35,7 +155,41 @@ index 806a858e..93b23d7c 100644
  #include "nlohmann/json.hpp"
  
  #define DEBUG_D3D 0
-@@ -466,6 +469,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
+@@ -149,6 +153,7 @@ void GfxRenderingAPIDX11::Init() {
+         mLastShaderProgram = nullptr;
+         mLastVertexBufferStride = 0;
+         mLastBlendState.Reset();
++        mLastBloomWeight = -1.0f;
+         for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
+             mLastResourceViews[i].Reset();
+             mLastSamplerStates[i].Reset();
+@@ -413,13 +418,21 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
+         blend_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+         blend_desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+         blend_desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+-        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+-        blend_desc.RenderTarget[0].DestBlendAlpha =
+-            D3D11_BLEND_ONE; // We initially clear alpha to 1.0f and want to keep it at 1.0f
++        // @coop: alpha holds the selective bloom weight (the blend factor): mixed in by the pixel's opacity. With a
++        // weight of 1 the alpha stays at the 1.0f it's cleared to
++        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_BLEND_FACTOR;
++        blend_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+         blend_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+         blend_desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+     } else {
+-        blend_desc.RenderTarget[0].BlendEnable = false;
++        // @coop: colour is written as is; alpha (1 from the shader) becomes the bloom weight
++        blend_desc.RenderTarget[0].BlendEnable = true;
++        blend_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
++        blend_desc.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
++        blend_desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
++        blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_BLEND_FACTOR;
++        blend_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
++        blend_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+         blend_desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+     }
+ 
+@@ -466,6 +479,7 @@ void GfxRenderingAPIDX11::DeleteTexture(uint32_t texID) {
  void GfxRenderingAPIDX11::SelectTexture(int tile, uint32_t texture_id) {
      mCurrentTile = tile;
      mCurrentTextureIds[tile] = texture_id;
@@ -43,7 +197,18 @@ index 806a858e..93b23d7c 100644
  }
  
  static D3D11_TEXTURE_ADDRESS_MODE gfx_cm_to_d3d11(uint32_t val) {
-@@ -638,9 +642,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+@@ -612,7 +626,9 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+         const int noVanishFactor = 100;
+         float SSDB = -2;
+ 
+-        switch (Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(CVAR_Z_FIGHTING_MODE, 0)) {
++        // @coop: on by itself in stereo 3D, where flat things on the ground flicker differently in each eye
++        switch (Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(
++            CVAR_Z_FIGHTING_MODE, CVarGetInteger("gStereo3D", 0) ? 1 : 0)) {
+             case 1: // scaled z-fighting (N64 mode like)
+                 SSDB = -1.0f * (float)mRenderTargetHeight / n64modeFactor;
+                 break;
+@@ -638,9 +654,14 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
  
      for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
          if (mShaderProgram->usedTextures[i]) {
@@ -61,7 +226,216 @@ index 806a858e..93b23d7c 100644
  
                  if (mCurrentFilterMode == FILTER_THREE_POINT) {
                      mPerDrawCbData.mTextures[i].width = mTextures[mCurrentTextureIds[i]].width;
-@@ -769,7 +778,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -689,10 +710,12 @@ void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, siz
+         mContext->VSSetShader(mShaderProgram->vertex_shader.Get(), 0, 0);
+         mContext->PSSetShader(mShaderProgram->pixel_shader.Get(), 0, 0);
+ 
+-        if (mLastBlendState.Get() != mShaderProgram->blend_state.Get()) {
+-            mLastBlendState = mShaderProgram->blend_state.Get();
+-            mContext->OMSetBlendState(mShaderProgram->blend_state.Get(), 0, 0xFFFFFFFF);
+-        }
++    }
++    if ((mLastBlendState.Get() != mShaderProgram->blend_state.Get()) || (mLastBloomWeight != mBloomWeight)) {
++        mLastBlendState = mShaderProgram->blend_state.Get();
++        mLastBloomWeight = mBloomWeight;
++        const float factor[4] = { mBloomWeight, mBloomWeight, mBloomWeight, mBloomWeight };
++        mContext->OMSetBlendState(mShaderProgram->blend_state.Get(), factor, 0xFFFFFFFF);
+     }
+ 
+     if (mLastPrimitaveTopology != D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+@@ -707,11 +730,183 @@ void GfxRenderingAPIDX11::OnResize() {
+     // create_render_target_views(true);
+ }
+ 
++// @coop: performance profile (env STARSHIP_PFX_PROFILE=1): every 5 seconds the log gets the frame rate, average and
++// worst frame time, and GPU time per frame, whole frame and post effects alone, from timestamp queries read back a
++// few frames later. Costs nothing when off
++namespace {
++constexpr int kProfSlots = 6;
++constexpr int kProfPfxMax = 160; // timestamps per frame
++// What the time after a mark was spent on
++enum { kProfCopy, kProfAO, kProfLights, kProfSmooth, kProfBloom, kProfComposite, kProfScan, kProfCats };
++const char* const kProfCatNames[kProfCats] = { "copy", "AO+shadows", "lights", "smoothing", "bloom", "composite",
++                                               "scanlines" };
++struct PfxProfiler {
++    int on = -1; // -1: not checked yet
++    Microsoft::WRL::ComPtr<ID3D11Query> disjoint[kProfSlots], frameBeg[kProfSlots], frameEnd[kProfSlots];
++    Microsoft::WRL::ComPtr<ID3D11Query> mark[kProfSlots][kProfPfxMax];
++    int markCat[kProfSlots][kProfPfxMax] = {}; // -1: end of a post-effects call
++    int pfxCount[kProfSlots] = {};             // marks used
++    int calls[kProfSlots] = {};
++    double catSum[kProfCats] = {};
++    bool used[kProfSlots] = {};
++    bool open = false;
++    int slot = 0;
++    LARGE_INTEGER freq = {}, last = {}, windowStart = {};
++    int frames = 0;
++    double cpuMax = 0.0;
++    int gpuFrames = 0;
++    double gpuSum = 0.0, gpuMax = 0.0, pfxSum = 0.0;
++    int pfxCalls = 0;
++};
++PfxProfiler sProf;
++
++bool PfxProfOn(ID3D11Device* dev) {
++    if (sProf.on < 0) {
++        sProf.on = (getenv("STARSHIP_PFX_PROFILE") != nullptr) ? 1 : 0;
++        if (sProf.on) {
++            D3D11_QUERY_DESC dj = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
++            D3D11_QUERY_DESC ts = { D3D11_QUERY_TIMESTAMP, 0 };
++            for (int s = 0; s < kProfSlots && sProf.on; s++) {
++                sProf.on = SUCCEEDED(dev->CreateQuery(&dj, &sProf.disjoint[s])) &&
++                           SUCCEEDED(dev->CreateQuery(&ts, &sProf.frameBeg[s])) &&
++                           SUCCEEDED(dev->CreateQuery(&ts, &sProf.frameEnd[s]));
++                for (int k = 0; k < kProfPfxMax && sProf.on; k++) {
++                    sProf.on = SUCCEEDED(dev->CreateQuery(&ts, &sProf.mark[s][k]));
++                }
++            }
++            QueryPerformanceFrequency(&sProf.freq);
++            QueryPerformanceCounter(&sProf.windowStart);
++            sProf.last = sProf.windowStart;
++            SPDLOG_INFO("[pfxprof] profiling {}", sProf.on ? "on" : "failed");
++        }
++    }
++    return sProf.on == 1;
++}
++
++// The frame's GPU work has all been sent (called from EndFrame, and from StartFrame if it wasn't)
++void PfxProfEndFrame(ID3D11DeviceContext* ctx) {
++    if ((sProf.on == 1) && sProf.open) {
++        ctx->End(sProf.frameEnd[sProf.slot].Get());
++        ctx->End(sProf.disjoint[sProf.slot].Get());
++        sProf.used[sProf.slot] = true;
++        sProf.slot = (sProf.slot + 1) % kProfSlots;
++        sProf.open = false;
++    }
++}
++
++// A new frame begins (called at the start of each rendered frame)
++void PfxProfFrame(ID3D11DeviceContext* ctx) {
++    LARGE_INTEGER now;
++    QueryPerformanceCounter(&now);
++    PfxProfEndFrame(ctx);
++    if (sProf.last.QuadPart != sProf.windowStart.QuadPart || sProf.frames > 0) {
++        double ms = (double)(now.QuadPart - sProf.last.QuadPart) * 1000.0 / (double)sProf.freq.QuadPart;
++        sProf.frames++;
++        sProf.cpuMax = std::max(sProf.cpuMax, ms);
++    }
++    sProf.last = now;
++    // The oldest slot (kProfSlots - 1 frames ago): read it back if the GPU is done with it
++    int s = sProf.slot;
++    if (sProf.used[s]) {
++        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
++        UINT64 b = 0, e = 0;
++        if ((ctx->GetData(sProf.disjoint[s].Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) &&
++            !dj.Disjoint && (dj.Frequency > 0) &&
++            (ctx->GetData(sProf.frameBeg[s].Get(), &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK) &&
++            (ctx->GetData(sProf.frameEnd[s].Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK)) {
++            double gpu = (double)(e - b) * 1000.0 / (double)dj.Frequency;
++            double pfx = 0.0;
++            UINT64 prev = 0;
++            bool havePrev = false;
++            for (int k = 0; k < sProf.pfxCount[s]; k++) {
++                UINT64 t = 0;
++                if (ctx->GetData(sProf.mark[s][k].Get(), &t, sizeof(t), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
++                    havePrev = false;
++                    continue;
++                }
++                if (havePrev && (k > 0) && (sProf.markCat[s][k - 1] >= 0)) {
++                    double d = (double)(t - prev) * 1000.0 / (double)dj.Frequency;
++                    pfx += d;
++                    sProf.catSum[sProf.markCat[s][k - 1]] += d;
++                }
++                prev = t;
++                havePrev = true;
++            }
++            sProf.gpuFrames++;
++            sProf.gpuSum += gpu;
++            sProf.gpuMax = std::max(sProf.gpuMax, gpu);
++            sProf.pfxSum += pfx;
++            sProf.pfxCalls += sProf.calls[s];
++        }
++        sProf.used[s] = false;
++    }
++    // Every 5 seconds: the report
++    double window = (double)(now.QuadPart - sProf.windowStart.QuadPart) / (double)sProf.freq.QuadPart;
++    if (window >= 5.0) {
++        int gf = std::max(sProf.gpuFrames, 1);
++        SPDLOG_INFO("[pfxprof] fps {:.1f} | frame avg {:.2f} ms, worst {:.2f} ms | GPU frame avg {:.2f} ms, worst {:.2f} "
++                    "ms | GPU post effects {:.2f} ms/frame ({:.1f} passes/frame)",
++                    sProf.frames / window, window * 1000.0 / std::max(sProf.frames, 1), sProf.cpuMax,
++                    sProf.gpuSum / gf, sProf.gpuMax, sProf.pfxSum / gf, (double)sProf.pfxCalls / gf);
++        SPDLOG_INFO("[pfxprof]   post effects by pass (ms/frame): copy {:.2f}, AO+shadows {:.2f}, lights {:.2f}, "
++                    "smoothing {:.2f}, bloom {:.2f}, composite {:.2f}, scanlines {:.2f}",
++                    sProf.catSum[kProfCopy] / gf, sProf.catSum[kProfAO] / gf, sProf.catSum[kProfLights] / gf,
++                    sProf.catSum[kProfSmooth] / gf, sProf.catSum[kProfBloom] / gf, sProf.catSum[kProfComposite] / gf,
++                    sProf.catSum[kProfScan] / gf);
++        for (int c = 0; c < kProfCats; c++) {
++            sProf.catSum[c] = 0.0;
++        }
++        sProf.frames = sProf.gpuFrames = sProf.pfxCalls = 0;
++        sProf.cpuMax = sProf.gpuSum = sProf.gpuMax = sProf.pfxSum = 0.0;
++        sProf.windowStart = now;
++    }
++    ctx->Begin(sProf.disjoint[sProf.slot].Get());
++    ctx->End(sProf.frameBeg[sProf.slot].Get());
++    sProf.pfxCount[sProf.slot] = 0;
++    sProf.calls[sProf.slot] = 0;
++    sProf.open = true;
++}
++
++// A timestamp: what follows is spent on cat (-1: the call ends)
++void PfxProfMark(ID3D11DeviceContext* ctx, int cat) {
++    if ((sProf.on == 1) && sProf.open && (sProf.pfxCount[sProf.slot] < kProfPfxMax)) {
++        int k = sProf.pfxCount[sProf.slot]++;
++        sProf.markCat[sProf.slot][k] = cat;
++        ctx->End(sProf.mark[sProf.slot][k].Get());
++    }
++}
++
++// Times one post-effects call (constructed at its start, destroyed at its end)
++struct PfxProfScope {
++    ID3D11DeviceContext* ctx = nullptr;
++    PfxProfScope(ID3D11DeviceContext* c) {
++        if ((sProf.on == 1) && sProf.open && (sProf.pfxCount[sProf.slot] < kProfPfxMax - 8)) {
++            ctx = c;
++            sProf.calls[sProf.slot]++;
++            PfxProfMark(ctx, kProfCopy);
++        }
++    }
++    ~PfxProfScope() {
++        if (ctx != nullptr) {
++            PfxProfMark(ctx, -1);
++        }
++    }
++};
++} // namespace
++
+ void GfxRenderingAPIDX11::StartFrame() {
++    // (stereo 3D: both eyes are one frame)
++    if ((mStereoShift <= 0.0f) && PfxProfOn(mDevice.Get())) {
++        PfxProfFrame(mContext.Get());
++    }
+     // Set per-frame constant buffer
+     ID3D11Buffer* buffers[2] = { mPerFrameCb.Get(), mPerDrawCb.Get() };
+     mContext->PSSetConstantBuffers(0, 2, buffers);
+ 
++    // @coop: stereo 3D: the right eye (drawn second) gets the same noise as the left, or it would shimmer
++    if (mStereoShift > 0.0f) {
++        return;
++    }
+     mPerFrameCbData.noise_frame++;
+     if (mPerFrameCbData.noise_frame > 150) {
+         // No high values, as noise starts to look ugly
+@@ -720,6 +915,7 @@ void GfxRenderingAPIDX11::StartFrame() {
+ }
+ 
+ void GfxRenderingAPIDX11::EndFrame() {
++    PfxProfEndFrame(mContext.Get());
+     mContext->Flush();
+ }
+ 
+@@ -769,7 +965,9 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
              texture_desc.Usage = D3D11_USAGE_DEFAULT;
              texture_desc.BindFlags =
                  (msaa_level <= 1 ? D3D11_BIND_SHADER_RESOURCE : 0) | (render_target ? D3D11_BIND_RENDER_TARGET : 0);
@@ -72,7 +446,7 @@ index 806a858e..93b23d7c 100644
              texture_desc.CPUAccessFlags = 0;
              texture_desc.MiscFlags = 0;
              texture_desc.ArraySize = 1;
-@@ -779,9 +790,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -779,9 +977,18 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
  
              ThrowIfFailed(mDevice->CreateTexture2D(&texture_desc, nullptr, tex.texture.ReleaseAndGetAddressOf()));
  
@@ -92,7 +466,7 @@ index 806a858e..93b23d7c 100644
              }
          } else if (diff || (render_target && tex.texture.Get() == nullptr)) {
              DXGI_SWAP_CHAIN_DESC1 desc1;
-@@ -796,8 +816,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+@@ -796,8 +1003,17 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
                  swap_chain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)tex.texture.ReleaseAndGetAddressOf()));
          }
          if (render_target) {
@@ -112,7 +486,27 @@ index 806a858e..93b23d7c 100644
          }
  
          tex.width = width;
-@@ -865,6 +894,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
+@@ -819,6 +1035,19 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
+     fb.msaa_level = msaa_level;
+ }
+ 
++// @coop: G_SCREENDOOR. The interpreter has drawn what used the old value before this is called.
++void GfxRenderingAPIDX11::SetScreenDoor(float hide) {
++    if (mPerFrameCbData.screen_door == hide) {
++        return;
++    }
++    mPerFrameCbData.screen_door = hide;
++    D3D11_MAPPED_SUBRESOURCE ms;
++    ZeroMemory(&ms, sizeof(D3D11_MAPPED_SUBRESOURCE));
++    mContext->Map(mPerFrameCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms);
++    memcpy(ms.pData, &mPerFrameCbData, sizeof(PerFrameCB));
++    mContext->Unmap(mPerFrameCb.Get(), 0);
++}
++
+ void GfxRenderingAPIDX11::StartDrawToFramebuffer(int fb_id, float noise_scale) {
+     FramebufferDX11& fb = mFrameBuffers[fb_id];
+     mRenderTargetHeight = mTextures[fb.texture_id].height;
+@@ -865,6 +1094,7 @@ void* GfxRenderingAPIDX11::GetFramebufferTextureId(int fb_id) {
  void GfxRenderingAPIDX11::SelectTextureFb(int fbID) {
      int tile = 0;
      SelectTexture(tile, mFrameBuffers[fbID].texture_id);
@@ -120,7 +514,15 @@ index 806a858e..93b23d7c 100644
  }
  
  void GfxRenderingAPIDX11::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
-@@ -1346,5 +1376,263 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+@@ -1308,6 +1538,7 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
+         { "o_alpha_threshold", cc_features.opt_alpha_threshold },
+         { "o_invisible", cc_features.opt_invisible },
+         { "o_grayscale", cc_features.opt_grayscale },
++        { "o_screen_door", cc_features.opt_screen_door },
+         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
+         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
+         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
+@@ -1346,5 +1577,1514 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
      // SPDLOG_INFO("====================================");
      return result;
  }
@@ -128,28 +530,35 @@ index 806a858e..93b23d7c 100644
 +
 +
 +// ---------------------------------------------------------------------------------------------------------------------
-+// @coop: a second window showing Player 2's off-screen frame, letterboxed to 16:9. It has its own swap chain on the
-+// same device; it is drawn with a separate device-context state object, so none of the main renderer's state changes.
-+// Double-click, F11 or Alt+Enter toggles full screen on whichever monitor it's on; closing it goes back to the
-+// side-by-side layout.
++// @coop: extra windows (up to 3) showing other players' off-screen frames: one view at its own aspect ratio, or two
++// side by side, letterboxed. They have their own swap chains on the same device and are drawn with a separate
++// device-context state object, so none of the main renderer's state changes. Double-click, F11 or Alt+Enter toggles
++// full screen on whichever monitor the window is on; closing one goes back to the one-screen layout.
 +// ---------------------------------------------------------------------------------------------------------------------
 +namespace {
-+struct CoopSecondWindow {
++struct CoopWindow {
 +    HWND hwnd = nullptr;
 +    Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain;
 +    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
++    UINT width = 0;
++    UINT height = 0;
++    bool visible = false;
++    bool fullscreen = false;
++    int players = -1;
++    RECT windowedRect = {};
++};
++CoopWindow sCoopWins[3];
++
++// Shared by all the windows
++struct CoopWindowShared {
++    bool ready = false;
++    bool failed = false;
 +    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
 +    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
 +    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
 +    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
-+    UINT width = 0;
-+    UINT height = 0;
-+    bool failed = false;
-+    bool visible = false;
-+    bool fullscreen = false;
-+    RECT windowedRect = {};
 +};
-+CoopSecondWindow sCoopWin;
++CoopWindowShared sCoopShared;
 +
 +const char* kCoopBlitShader = R"(
 +Texture2D tex : register(t0);
@@ -165,32 +574,88 @@ index 806a858e..93b23d7c 100644
 +float4 ps_main(VO i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1.0); }
 +)";
 +
++CoopWindow* CoopWindowFor(HWND h) {
++    for (auto& w : sCoopWins) {
++        if (w.hwnd == h) {
++            return &w;
++        }
++    }
++    return nullptr;
++}
++
 +void CoopToggleFullscreen(HWND h) {
-+    if (!sCoopWin.fullscreen) {
-+        GetWindowRect(h, &sCoopWin.windowedRect);
++    CoopWindow* win = CoopWindowFor(h);
++    if (win == nullptr) {
++        return;
++    }
++    if (!win->fullscreen) {
++        GetWindowRect(h, &win->windowedRect);
 +        MONITORINFO mi = { sizeof(mi) };
 +        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
 +        SetWindowLongPtrW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 +        SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
 +                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
-+        sCoopWin.fullscreen = true;
++        win->fullscreen = true;
 +    } else {
-+        RECT& r = sCoopWin.windowedRect;
++        RECT& r = win->windowedRect;
 +        SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 +        SetWindowPos(h, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
 +                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
-+        sCoopWin.fullscreen = false;
++        win->fullscreen = false;
 +    }
 +}
 +
++// The game's main window (class N64GAME) in this process
++HWND CoopMainWindow() {
++    static HWND sMain = nullptr;
++    if (sMain != nullptr && IsWindow(sMain)) {
++        return sMain;
++    }
++    sMain = nullptr;
++    EnumWindows(
++        [](HWND h, LPARAM) -> BOOL {
++            DWORD pid = 0;
++            wchar_t cls[32] = {};
++            GetWindowThreadProcessId(h, &pid);
++            GetClassNameW(h, cls, 32);
++            if (pid == GetCurrentProcessId() && wcscmp(cls, L"N64GAME") == 0) {
++                sMain = h;
++                return FALSE;
++            }
++            return TRUE;
++        },
++        0);
++    return sMain;
++}
++
 +LRESULT CALLBACK CoopWndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
-+    switch (msg) {
-+        case WM_CLOSE:
-+            // Closing the Player 2 window switches back to the side-by-side layout
-+            CVarSetInteger("gCoopLayout", 0);
-+            ShowWindow(h, SW_HIDE);
-+            sCoopWin.visible = false;
++    // Keyboard input typed into a player window goes to the game, as if the main window had focus (F11 and
++    // Alt+Enter are handled below)
++    if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP || msg == WM_CHAR ||
++         (msg == WM_SYSKEYDOWN && w != VK_RETURN)) &&
++        !(msg == WM_KEYDOWN && w == VK_F11)) {
++        HWND main = CoopMainWindow();
++        if (main != nullptr) {
++            PostMessageW(main, msg, w, l);
 +            return 0;
++        }
++    }
++    switch (msg) {
++        case WM_CLOSE: {
++            // Closing a player window switches back to the one-screen layout
++            if (CVarGetInteger("gCoopPlayers", 2) <= 2) {
++                CVarSetInteger("gCoopLayout", 0);
++            } else {
++                CVarSetInteger("gCoopLayoutMulti", 0);
++            }
++            for (auto& win : sCoopWins) {
++                if (win.hwnd != nullptr && win.visible) {
++                    ShowWindow(win.hwnd, SW_HIDE);
++                    win.visible = false;
++                }
++            }
++            return 0;
++        }
 +        case WM_LBUTTONDBLCLK:
 +            CoopToggleFullscreen(h);
 +            return 0;
@@ -213,24 +678,61 @@ index 806a858e..93b23d7c 100644
 +    }
 +    return DefWindowProcW(h, msg, w, l);
 +}
++
++std::wstring CoopWindowTitle(int players, int index) {
++    std::wstring who;
++    int count = 0;
++    for (int p = 0; p < 4; p++) {
++        if (players & (1 << p)) {
++            count++;
++        }
++    }
++    if (count == 0) {
++        who = L"Player " + std::to_wstring(index + 2);
++    } else {
++        who = (count == 1) ? L"Player " : L"Players ";
++        int n = 0;
++        for (int p = 0; p < 4; p++) {
++            if (players & (1 << p)) {
++                if (n > 0) {
++                    who += L" & ";
++                }
++                who += std::to_wstring(p + 1);
++                n++;
++            }
++        }
++    }
++    return L"Starship: Co-op Unleashed - " + who + L"   (double-click or F11: full screen)";
++}
 +} // namespace
 +
-+void GfxRenderingAPIDX11::UpdateSecondWindow(int fbId) {
++void GfxRenderingAPIDX11::UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
 +    using Microsoft::WRL::ComPtr;
 +
-+    if (fbId == -1 || fbId >= (int)mFrameBuffers.size() || fbId < -2) {
-+        if (sCoopWin.hwnd != nullptr && sCoopWin.visible) {
-+            ShowWindow(sCoopWin.hwnd, SW_HIDE);
-+            sCoopWin.visible = false;
++    if (index < 0 || index >= 3) {
++        return;
++    }
++    CoopWindow& win = sCoopWins[index];
++
++    if (fbA >= (int)mFrameBuffers.size()) {
++        fbA = -1;
++    }
++    if (fbB >= (int)mFrameBuffers.size()) {
++        fbB = -1;
++    }
++    if (state == 0) {
++        if (win.hwnd != nullptr && win.visible) {
++            ShowWindow(win.hwnd, SW_HIDE);
++            win.visible = false;
 +        }
 +        return;
 +    }
-+    if (sCoopWin.failed) {
++    if (sCoopShared.failed) {
 +        return;
 +    }
 +
-+    if (sCoopWin.hwnd == nullptr) {
-+        HINSTANCE inst = GetModuleHandleW(nullptr);
++    HINSTANCE inst = GetModuleHandleW(nullptr);
++    if (!sCoopShared.ready) {
 +        WNDCLASSEXW wc = { sizeof(wc) };
 +        wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
 +        wc.lpfnWndProc = CoopWndProc;
@@ -242,14 +744,47 @@ index 806a858e..93b23d7c 100644
 +        wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
 +        RegisterClassExW(&wc);
 +
++        ComPtr<ID3DBlob> vsBlob, psBlob, err;
++        bool ok = SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr,
++                                       "vs_main", "vs_4_0", 0, 0, &vsBlob, &err)) &&
++                  SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr,
++                                       "ps_main", "ps_4_0", 0, 0, &psBlob, &err)) &&
++                  SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
++                                                        &sCoopShared.vs)) &&
++                  SUCCEEDED(mDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr,
++                                                       &sCoopShared.ps));
++        if (ok) {
++            D3D11_SAMPLER_DESC sd = {};
++            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++            sd.MaxLOD = D3D11_FLOAT32_MAX;
++            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sCoopShared.sampler));
++        }
++        if (ok) {
++            ComPtr<ID3D11Device1> device1;
++            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
++            ok = SUCCEEDED(mDevice.As(&device1)) &&
++                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
++                                                             nullptr, &sCoopShared.state));
++        }
++        if (!ok) {
++            SPDLOG_ERROR("Co-op: couldn't set up the player windows");
++            sCoopShared = CoopWindowShared();
++            sCoopShared.failed = true;
++            return;
++        }
++        sCoopShared.ready = true;
++    }
++
++    if (win.hwnd == nullptr) {
 +        RECT r = { 0, 0, 960, 540 };
 +        AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-+        sCoopWin.hwnd = CreateWindowExW(0, wc.lpszClassName,
-+                                        L"Starship: Co-op Unleashed - Player 2   (double-click or F11: full screen)",
-+                                        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
-+                                        r.bottom - r.top, nullptr, nullptr, inst, nullptr);
++        win.hwnd = CreateWindowExW(0, L"StarshipCoopPlayer2", CoopWindowTitle(players, index).c_str(),
++                                   WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
++                                   r.bottom - r.top, nullptr, nullptr, inst, nullptr);
++        win.players = players;
 +
-+        bool ok = sCoopWin.hwnd != nullptr;
++        bool ok = win.hwnd != nullptr;
 +        ComPtr<IDXGIDevice> dxgiDevice;
 +        ComPtr<IDXGIAdapter> adapter;
 +        ComPtr<IDXGIFactory2> factory;
@@ -263,87 +798,69 @@ index 806a858e..93b23d7c 100644
 +            d.BufferCount = 2;
 +            d.Scaling = DXGI_SCALING_STRETCH;
 +            d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-+            if (FAILED(factory->CreateSwapChainForHwnd(mDevice.Get(), sCoopWin.hwnd, &d, nullptr, nullptr,
-+                                                       &sCoopWin.swapChain))) {
++            if (FAILED(factory->CreateSwapChainForHwnd(mDevice.Get(), win.hwnd, &d, nullptr, nullptr,
++                                                       &win.swapChain))) {
 +                d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; // older Windows
 +                d.BufferCount = 1;
-+                ok = SUCCEEDED(factory->CreateSwapChainForHwnd(mDevice.Get(), sCoopWin.hwnd, &d, nullptr, nullptr,
-+                                                               &sCoopWin.swapChain));
++                ok = SUCCEEDED(
++                    factory->CreateSwapChainForHwnd(mDevice.Get(), win.hwnd, &d, nullptr, nullptr, &win.swapChain));
 +            }
 +            if (ok) {
-+                factory->MakeWindowAssociation(sCoopWin.hwnd, DXGI_MWA_NO_ALT_ENTER);
++                factory->MakeWindowAssociation(win.hwnd, DXGI_MWA_NO_ALT_ENTER);
 +            }
-+        }
-+        if (ok) {
-+            ComPtr<ID3DBlob> vsBlob, psBlob, err;
-+            ok = SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr, "vs_main",
-+                                      "vs_4_0", 0, 0, &vsBlob, &err)) &&
-+                 SUCCEEDED(D3DCompile(kCoopBlitShader, strlen(kCoopBlitShader), nullptr, nullptr, nullptr, "ps_main",
-+                                      "ps_4_0", 0, 0, &psBlob, &err)) &&
-+                 SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
-+                                                       &sCoopWin.vs)) &&
-+                 SUCCEEDED(mDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr,
-+                                                      &sCoopWin.ps));
-+        }
-+        if (ok) {
-+            D3D11_SAMPLER_DESC sd = {};
-+            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-+            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-+            sd.MaxLOD = D3D11_FLOAT32_MAX;
-+            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sCoopWin.sampler));
-+        }
-+        if (ok) {
-+            ComPtr<ID3D11Device1> device1;
-+            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
-+            ok = SUCCEEDED(mDevice.As(&device1)) &&
-+                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
-+                                                             nullptr, &sCoopWin.state));
 +        }
 +        if (!ok) {
-+            SPDLOG_ERROR("Co-op: couldn't create the Player 2 window");
-+            if (sCoopWin.hwnd != nullptr) {
-+                DestroyWindow(sCoopWin.hwnd);
++            SPDLOG_ERROR("Co-op: couldn't create player window {}", index + 2);
++            if (win.hwnd != nullptr) {
++                DestroyWindow(win.hwnd);
 +            }
-+            sCoopWin = CoopSecondWindow();
-+            sCoopWin.failed = true;
++            win = CoopWindow();
 +            return;
 +        }
-+        SPDLOG_INFO("Co-op: Player 2 window created");
++        SPDLOG_INFO("Co-op: player window {} created", index + 2);
 +    }
 +
-+    if (!sCoopWin.visible) {
-+        ShowWindow(sCoopWin.hwnd, SW_SHOWNOACTIVATE);
-+        sCoopWin.visible = true;
++    if (players != 0 && players != win.players) {
++        win.players = players;
++        SetWindowTextW(win.hwnd, CoopWindowTitle(players, index).c_str());
++    }
++    if (!win.visible) {
++        ShowWindow(win.hwnd, SW_SHOWNOACTIVATE);
++        win.visible = true;
 +    }
 +
 +    MSG m;
-+    while (PeekMessageW(&m, sCoopWin.hwnd, 0, 0, PM_REMOVE)) {
++    while (PeekMessageW(&m, win.hwnd, 0, 0, PM_REMOVE)) {
 +        TranslateMessage(&m);
 +        DispatchMessageW(&m);
 +    }
-+    if (!sCoopWin.visible || IsIconic(sCoopWin.hwnd)) {
++    if (!win.visible || IsIconic(win.hwnd)) {
 +        return;
 +    }
 +
 +    RECT rc;
-+    GetClientRect(sCoopWin.hwnd, &rc);
++    GetClientRect(win.hwnd, &rc);
 +    UINT w = (UINT)(rc.right - rc.left);
 +    UINT h = (UINT)(rc.bottom - rc.top);
 +    if (w == 0 || h == 0) {
 +        return;
 +    }
-+    if (w != sCoopWin.width || h != sCoopWin.height || !sCoopWin.rtv) {
-+        sCoopWin.rtv.Reset();
-+        if (FAILED(sCoopWin.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) {
++    if (w != win.width || h != win.height || !win.rtv) {
++        // Nothing may still hold the old back buffer, or the resize fails and the window stops updating
++        win.rtv.Reset();
++        mContext->Flush();
++        HRESULT hr = win.swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0);
++        if (FAILED(hr)) {
++            SPDLOG_ERROR("Co-op: player window {} couldn't resize to {}x{} ({:#x})", index + 2, w, h, (unsigned)hr);
 +            return;
 +        }
 +        ComPtr<ID3D11Texture2D> backBuffer;
-+        if (FAILED(sCoopWin.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) ||
-+            FAILED(mDevice->CreateRenderTargetView(backBuffer.Get(), nullptr, &sCoopWin.rtv))) {
++        if (FAILED(win.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) ||
++            FAILED(mDevice->CreateRenderTargetView(backBuffer.Get(), nullptr, &win.rtv))) {
 +            return;
 +        }
-+        sCoopWin.width = w;
-+        sCoopWin.height = h;
++        win.width = w;
++        win.height = h;
 +    }
 +
 +    ComPtr<ID3D11DeviceContext1> ctx;
@@ -351,44 +868,1190 @@ index 806a858e..93b23d7c 100644
 +        return;
 +    }
 +    ComPtr<ID3DDeviceContextState> mainState;
-+    ctx->SwapDeviceContextState(sCoopWin.state.Get(), &mainState);
++    ctx->SwapDeviceContextState(sCoopShared.state.Get(), &mainState);
 +
 +    const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-+    ctx->ClearRenderTargetView(sCoopWin.rtv.Get(), black);
-+    if (fbId >= 0) {
-+        // 16:9, as large as fits, centered
-+        float vw = (float)w;
-+        float vh = vw * 9.0f / 16.0f;
-+        if (vh > (float)h) {
-+            vh = (float)h;
-+            vw = vh * 16.0f / 9.0f;
++    ctx->ClearRenderTargetView(win.rtv.Get(), black);
++    if (state == 2 && fbA >= 0) {
++        int tiles = (fbB >= 0) ? 2 : 1;
++        float aspect = (tileAspect > 0.1f) ? tileAspect : (16.0f / 9.0f);
++        // The tiles side by side, as large as fits, centered
++        float tw = (float)w / tiles;
++        float th = tw / aspect;
++        if (th > (float)h) {
++            th = (float)h;
++            tw = th * aspect;
 +        }
-+        D3D11_VIEWPORT vp = { ((float)w - vw) / 2.0f, ((float)h - vh) / 2.0f, vw, vh, 0.0f, 1.0f };
-+        ID3D11ShaderResourceView* srv = mTextures[mFrameBuffers[fbId].texture_id].resource_view.Get();
-+        ID3D11SamplerState* smp = sCoopWin.sampler.Get();
-+        ctx->OMSetRenderTargets(1, sCoopWin.rtv.GetAddressOf(), nullptr);
-+        ctx->RSSetViewports(1, &vp);
++        float x0 = ((float)w - tw * tiles) / 2.0f;
++        float y0 = ((float)h - th) / 2.0f;
++        ID3D11SamplerState* smp = sCoopShared.sampler.Get();
++        ctx->OMSetRenderTargets(1, win.rtv.GetAddressOf(), nullptr);
 +        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +        ctx->IASetInputLayout(nullptr);
-+        ctx->VSSetShader(sCoopWin.vs.Get(), nullptr, 0);
-+        ctx->PSSetShader(sCoopWin.ps.Get(), nullptr, 0);
-+        ctx->PSSetShaderResources(0, 1, &srv);
++        ctx->VSSetShader(sCoopShared.vs.Get(), nullptr, 0);
++        ctx->PSSetShader(sCoopShared.ps.Get(), nullptr, 0);
 +        ctx->PSSetSamplers(0, 1, &smp);
-+        ctx->Draw(3, 0);
++        for (int t = 0; t < tiles; t++) {
++            int fb = (t == 0) ? fbA : fbB;
++            // A thin black divider between two tiles
++            float gap = (tiles == 2) ? 1.0f : 0.0f;
++            D3D11_VIEWPORT vp = { x0 + tw * t + ((t == 1) ? gap : 0.0f), y0, tw - gap, th, 0.0f, 1.0f };
++            ID3D11ShaderResourceView* srv = mTextures[mFrameBuffers[fb].texture_id].resource_view.Get();
++            ctx->RSSetViewports(1, &vp);
++            ctx->PSSetShaderResources(0, 1, &srv);
++            ctx->Draw(3, 0);
++        }
 +        ID3D11ShaderResourceView* none = nullptr;
 +        ctx->PSSetShaderResources(0, 1, &none);
 +    }
++    // Let go of the window's back buffer (the state object would otherwise keep it bound, which blocks resizing)
++    ctx->OMSetRenderTargets(0, nullptr, nullptr);
 +    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
-+    sCoopWin.swapChain->Present(0, 0);
++    win.swapChain->Present(0, 0);
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// @coop: post effects. The game marks the frame twice: once when the 3D scene is finished, before the HUD is drawn
++// (stage 1: ambient occlusion, smoothing, sharpening, bloom, colour grading, vignette, film grain), and once when the
++// whole picture is finished (stage 2: scanlines). Screens without a 3D scene (title, map, menus) get stage 3 instead:
++// colour grading, vignette and grain only, so their text isn't blurred or made to glow. Each stage copies the frame, runs its passes in a device-context state of its own
++// (the main renderer's state is untouched) and draws the result back over the frame. All settings are CVars.
++// ---------------------------------------------------------------------------------------------------------------------
++namespace {
++struct PfxTarget {
++    Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
++    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
++    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
++    UINT w = 0;
++    UINT h = 0;
++};
++
++constexpr int kPfxMaxMips = 6;
++
++// The textures for one frame size (the main frame and each player's view can differ)
++struct PfxSet {
++    PfxTarget scene;  // copy of the frame
++    PfxTarget smooth; // after smoothing (FXAA)
++    PfxTarget mip[kPfxMaxMips];
++    PfxTarget tmp[kPfxMaxMips];
++    PfxTarget ao;    // ambient occlusion (r) and contact shadows (g)
++    PfxTarget aoTmp; // blur
++    PfxTarget light; // light from lasers and bombs
++    int mips = 0;
++};
++
++// Mirrors cbuffer P in the shader
++struct PfxCB {
++    float texel[4];  // 1/w, 1/h of the pass's input
++    float bloom[4];  // threshold, knee, strength, -
++    float bloomW0[4];
++    float bloomW1[4];
++    float grade[4];  // exposure, contrast, saturation, gamma
++    float grade2[4]; // temperature, tint, vibrance, -
++    float sharp[4];  // sharpen amount, smoothing amount, -, -
++    float vig[4];    // strength, size, softness, aspect
++    float grain[4];  // strength, size, seed, -
++    float scan[4];   // strength, lines, mask, -
++    float flags[4];  // bloom on, grading on, blur direction x, y
++    float ao[4];     // radius, strength, near, far
++    float ao2[4];    // width, height, tan(fov/2), on
++    float ao3[4];    // AO type, contact shadows on, shadow length, shadow strength
++    float sun[4];    // sun direction, number of lights
++    float shadow2[4]; // shade sides facing away from the sun, shadow blur step, thickness, AO scale (1 full, 2 half)
++    float tone[4];    // highlight protection, light contrast
++    float ground[4];  // the ground's plane in view space: its up direction and height (0 0 0: no ground)
++    float stereo[4];  // this eye's sideways shift for the horizon (share of half the width) and the same times the
++                      // distance that sits at the screen; 0 without stereo 3D. Then the cockpit's console: how far
++                      // its furthest part is (0: none), and its nearness
++};
++
++// What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
++// each view keeps its own
++constexpr int kPfxMaxLights = 32;
++struct PfxView {
++    float nearZ = 10.0f;
++    float farZ = 12800.0f;
++    float fovY = 45.0f;
++    float sun[3] = { 0.0f, 1.0f, 0.0f };
++    bool sunOn = false;
++    int count = 0;
++    float ground[4] = {}; // the ground's plane in view space (up direction, height), or zero
++    float lights[kPfxMaxLights][9] = {}; // view-space position, kind, size (reach), fade (brightness), colour
++                                         // (r < 0: the kind's colour from the menu)
++};
++PfxView sPfxViews[4];
++
++// The kinds of light and their default colour, brightness and reach (game units)
++struct PfxLightKind {
++    const char* name;
++    float r, g, b, bright, spread;
++};
++const PfxLightKind kPfxLightKinds[] = {
++    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },     { "Bomb", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f },
++    { "Blast", 1.0f, 0.75f, 0.45f, 10.0f, 3000.0f },    { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
++    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f },    { "Booster", 0.35f, 0.55f, 1.0f, 1.0f, 250.0f },
++    { "Ring", 1.0f, 0.82f, 0.3f, 1.0f, 300.0f },        { "Boss", 1.0f, 0.8f, 0.55f, 20.0f, 8000.0f },
++    { "Charge", 0.35f, 1.0f, 0.45f, 2.4f, 300.0f },     { "ChargeBurst", 0.35f, 1.0f, 0.45f, 3.0f, 700.0f },
++};
++
++struct PfxShared {
++    bool ready = false;
++    bool failed = false;
++    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> bright, down, blur, fxaa, composite, scan;
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> aoPs[2], aoBlur[2], lightPs[2]; // [1]: multisampled depth
++    Microsoft::WRL::ComPtr<ID3D11Buffer> lightCb;
++    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
++    Microsoft::WRL::ComPtr<ID3D11Buffer> cb;
++    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
++    std::map<uint64_t, PfxSet> sets;
++    uint32_t frame = 0;
++    int stereoEye = 0; // the eye drawn last (-1 left, 1 right, 0 no 3D)
++};
++PfxShared sPfx;
++
++const char* kPfxShader = R"(
++#ifndef AO_PASS
++#define AO_PASS 0
++#endif
++#if !AO_PASS
++Texture2D t0 : register(t0);
++Texture2D m0 : register(t1);
++Texture2D m1 : register(t2);
++Texture2D m2 : register(t3);
++Texture2D m3 : register(t4);
++Texture2D m4 : register(t5);
++Texture2D m5 : register(t6);
++Texture2D aoTex : register(t7);
++Texture2D lightTex : register(t8);
++#endif
++SamplerState sLin : register(s0);
++cbuffer P : register(b0) {
++    float4 uTexel; float4 uBloom; float4 uBloomW0; float4 uBloomW1; float4 uGrade; float4 uGrade2;
++    float4 uSharp; float4 uVig; float4 uGrain; float4 uScan; float4 uFlags; float4 uAo; float4 uAo2;
++    float4 uAo3; // AO type (1 SSAO, 2 HBAO), contact shadows on, shadow length, shadow strength
++    float4 uSun; // sun direction (towards it, view space), number of lights
++    float4 uShadow2; // shade sides facing away from the sun, shadow blur step (pixels), occluder thickness
++    float4 uTone;    // highlight protection (0 = off), light contrast (0 even, 1 normal, more: darks lit less)
++    float4 uGround;  // the ground's plane (view space): up direction, height. The ground has no depth
++    float4 uStereo;  // stereo 3D: this eye's sideways shift for the horizon, and that times the screen's distance;
++                     // what's nearer than z (the cockpit's console) has w times that second value instead
++};
++// Stereo 3D: this eye's sideways shift (times the distance) of something z away
++float stereoNear(float z) {
++    return uStereo.y * ((z < uStereo.z) ? uStereo.w : 1.0);
++}
++cbuffer LB : register(b1) {
++    float4 uLight[64]; // per light: position (view space), reach; colour
++};
++#if AO_PASS
++#ifndef MSAA
++#define MSAA 0
++#endif
++#if MSAA
++Texture2DMS<float> depthTex : register(t0);
++#else
++Texture2D<float> depthTex : register(t0);
++#endif
++Texture2D aoIn : register(t1);
++float loadDepth(int2 p) {
++    p = clamp(p, int2(0, 0), int2(uAo2.xy) - 1);
++#if MSAA
++    return depthTex.Load(p, 0);
++#else
++    return depthTex.Load(int3(p, 0));
++#endif
++}
++// Distance from the camera, in game units
++float linZ(float d) {
++    float n = uAo.z;
++    float f = uAo.w;
++    float z = d * 2.0 - 1.0;
++    return 2.0 * n * f / (f + n - z * (f - n));
++}
++float3 viewPos(int2 p) {
++    float z = linZ(loadDepth(p));
++    float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
++    // (stereo 3D: undo this eye's shift, so both eyes find the same place for the same thing)
++    float x = (ndc.x - uStereo.x) * z + stereoNear(z);
++    return float3(x * uAo2.z * (uAo2.x / uAo2.y), ndc.y * z * uAo2.z, z);
++}
++#endif
++struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
++VO vs_main(uint id : SV_VertexID) {
++    VO o;
++    float2 uv = float2((id << 1) & 2, id & 2);
++    o.uv = uv;
++    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
++    return o;
++}
++float3 toLin(float3 c) { return pow(max(c, 0.0), 2.2); }
++float3 toGam(float3 c) { return pow(max(c, 0.0), 1.0 / 2.2); }
++float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
++float hash(float2 p) {
++    float3 p3 = frac(float3(p.xyx) * 0.1031);
++    p3 += dot(p3, p3.yzx + 33.33);
++    return frac((p3.x + p3.y) * p3.z);
++}
++#if !AO_PASS
++float3 down4(Texture2D t, float2 uv, bool lin) {
++    float2 o = uTexel.xy;
++    float3 a = t.Sample(sLin, uv + float2(-o.x, -o.y)).rgb;
++    float3 b = t.Sample(sLin, uv + float2(o.x, -o.y)).rgb;
++    float3 c = t.Sample(sLin, uv + float2(-o.x, o.y)).rgb;
++    float3 d = t.Sample(sLin, uv + float2(o.x, o.y)).rgb;
++    if (lin) { a = toLin(a); b = toLin(b); c = toLin(c); d = toLin(d); }
++    return (a + b + c + d) * 0.25;
++}
++// Bright parts of the frame, at half size, in linear light. m0 is the scene as drawn: its alpha is each surface's
++// bloom weight (selective bloom; 1 everywhere when that's off). The threshold looks at the real brightness, then the
++// weight scales how much of it blooms, so a dimmed surface blooms less without looking any darker itself
++float4 ps_bright(VO i) : SV_Target {
++    float2 o = uTexel.xy;
++    float2 offs[4] = { float2(-o.x, -o.y), float2(o.x, -o.y), float2(-o.x, o.y), float2(o.x, o.y) };
++    float3 c = 0.0;
++    float3 cw = 0.0;
++    [unroll] for (int s = 0; s < 4; s++) {
++        float3 v = toLin(t0.Sample(sLin, i.uv + offs[s]).rgb);
++        c += v;
++        cw += v * m0.Sample(sLin, i.uv + offs[s]).a;
++    }
++    c *= 0.25;
++    cw *= 0.25;
++    float l = max(c.r, max(c.g, c.b));
++    float k = max(uBloom.y, 0.0001);
++    float soft = clamp(l - uBloom.x + k, 0.0, 2.0 * k);
++    soft = soft * soft / (4.0 * k + 0.00001);
++    return float4(cw * (max(soft, l - uBloom.x) / max(l, 0.0001)), 1.0);
++}
++float4 ps_down(VO i) : SV_Target { return float4(down4(t0, i.uv, false), 1.0); }
++float4 ps_blur(VO i) : SV_Target {
++    float2 d = uFlags.zw * uTexel.xy;
++    float3 c = t0.Sample(sLin, i.uv).rgb * 0.2270270270;
++    c += (t0.Sample(sLin, i.uv + d * 1.3846153846).rgb + t0.Sample(sLin, i.uv - d * 1.3846153846).rgb) * 0.3162162162;
++    c += (t0.Sample(sLin, i.uv + d * 3.2307692308).rgb + t0.Sample(sLin, i.uv - d * 3.2307692308).rgb) * 0.0702702703;
++    return float4(c, 1.0);
++}
++// Smoothing: FXAA
++float4 ps_fxaa(VO i) : SV_Target {
++    float2 px = uTexel.xy;
++    float3 rgbM = t0.Sample(sLin, i.uv).rgb;
++    float lNW = luma(t0.Sample(sLin, i.uv + float2(-1.0, -1.0) * px).rgb);
++    float lNE = luma(t0.Sample(sLin, i.uv + float2(1.0, -1.0) * px).rgb);
++    float lSW = luma(t0.Sample(sLin, i.uv + float2(-1.0, 1.0) * px).rgb);
++    float lSE = luma(t0.Sample(sLin, i.uv + float2(1.0, 1.0) * px).rgb);
++    float lM = luma(rgbM);
++    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
++    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
++    float2 dir = float2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
++    float reduce = max((lNW + lNE + lSW + lSE) * (0.25 / 8.0), 1.0 / 128.0);
++    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
++    dir = clamp(dir * rcpMin, -8.0, 8.0) * px;
++    float3 a = 0.5 * (t0.Sample(sLin, i.uv + dir * (1.0 / 3.0 - 0.5)).rgb +
++                      t0.Sample(sLin, i.uv + dir * (2.0 / 3.0 - 0.5)).rgb);
++    float3 b = a * 0.5 + 0.25 * (t0.Sample(sLin, i.uv - dir * 0.5).rgb + t0.Sample(sLin, i.uv + dir * 0.5).rgb);
++    float lB = luma(b);
++    float3 res = ((lB < lMin) || (lB > lMax)) ? a : b;
++    return float4(lerp(rgbM, res, uSharp.y), 1.0);
++}
++float4 ps_composite(VO i) : SV_Target {
++    float2 px = uTexel.xy;
++    float3 c = t0.Sample(sLin, i.uv).rgb;
++    if (uSharp.x > 0.0) {
++        float3 n = t0.Sample(sLin, i.uv + float2(0.0, -px.y)).rgb;
++        float3 s = t0.Sample(sLin, i.uv + float2(0.0, px.y)).rgb;
++        float3 e = t0.Sample(sLin, i.uv + float2(px.x, 0.0)).rgb;
++        float3 w = t0.Sample(sLin, i.uv + float2(-px.x, 0.0)).rgb;
++        float3 mn = min(c, min(min(n, s), min(e, w)));
++        float3 mx = max(c, max(max(n, s), max(e, w)));
++        // Sharpened, but never past the neighbours' range (no bright or dark halos)
++        c = clamp(c + (4.0 * c - n - s - e - w) * uSharp.x, mn, mx);
++    }
++    float3 lin = toLin(c);
++    if (uAo2.w > 0.0) {
++        float2 a = aoTex.Sample(sLin, i.uv).rg;
++        float occl = pow(saturate(a.r), uAo.y) * lerp(1.0, saturate(a.g), uAo3.w);
++        if (uAo2.w > 2.5) {
++            float aoOnly = pow(saturate(a.r), uAo.y);
++            return float4(toGam(aoOnly.xxx), 1.0); // "Show AO only"
++        }
++        if (uAo2.w > 1.5) {
++            return float4(toGam(occl.xxx), 1.0); // "Show shading only"
++        }
++        lin *= occl;
++    }
++    if (uSun.w > 0.0) {
++        float3 l = lightTex.Sample(sLin, i.uv).rgb;
++        // Light brightens the surface's own colour: dark texels stay dark and bright ones get brighter, so the
++        // texture keeps its detail. It eases off towards at most 3x as bright (soft, not a hard cut), and only a
++        // trace is added on its own, for black surfaces.
++        // Light contrast (uTone.y): 1 is that. Towards 0 the light is laid on evenly instead, dark texels as much
++        // as bright ones (flatter, washes the texture out); above 1 dark texels get less and less of it, so the
++        // light picks out the bright parts of the texture
++        float3 L = l * 1.5;
++        float lTop = max(L.r, max(L.g, L.b));
++        float3 gain = L / (1.0 + lTop * 0.5);
++        float3 boost = lin * gain;
++        float contrast = uTone.y;
++        if (contrast < 1.0) {
++            boost = lerp(gain * 0.35, boost, contrast);
++        } else if (contrast > 1.0) {
++            float texLum = dot(lin, float3(0.299, 0.587, 0.114));
++            boost *= pow(saturate(texLum * 2.0), contrast - 1.0);
++        }
++        float3 lit = lin + boost + l * 0.012;
++        // Too bright to show: scale the colour down as a whole rather than clipping each channel, so the light
++        // keeps its colour instead of going white
++        float top = max(lit.r, max(lit.g, lit.b));
++        if (top > 1.0) {
++            lit /= top;
++        }
++        lin = max(lin, lit);
++    }
++    if (uFlags.x > 0.0) {
++        float3 b = m0.Sample(sLin, i.uv).rgb * uBloomW0.x + m1.Sample(sLin, i.uv).rgb * uBloomW0.y +
++                   m2.Sample(sLin, i.uv).rgb * uBloomW0.z + m3.Sample(sLin, i.uv).rgb * uBloomW0.w +
++                   m4.Sample(sLin, i.uv).rgb * uBloomW1.x + m5.Sample(sLin, i.uv).rgb * uBloomW1.y;
++        lin += b * uBloom.z;
++    }
++    if (uFlags.y > 0.0) {
++        lin *= exp2(uGrade.x);
++        lin *= float3(1.0 + 0.15 * uGrade2.x, 1.0 + 0.1 * uGrade2.y, 1.0 - 0.15 * uGrade2.x);
++    }
++    float3 g = toGam(lin);
++    if (uFlags.y > 0.0) {
++        g = (g - 0.5) * uGrade.y + 0.5;
++        float l = luma(g);
++        g = lerp(l.xxx, g, uGrade.z);
++        float sat = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
++        g = lerp(l.xxx, g, 1.0 + uGrade2.z * (1.0 - saturate(sat)));
++    }
++    if (uTone.x > 0.0) {
++        // Highlight protection: above the knee, brightness rolls off smoothly towards white instead of clipping, so
++        // clouds and bright sprites keep their detail (hue is kept by scaling all three channels together)
++        float peak = max(g.r, max(g.g, g.b));
++        float knee = 1.0 - 0.6 * uTone.x;
++        if (peak > knee) {
++            float range = 1.0 - knee;
++            float rolled = knee + range * (1.0 - exp(-(peak - knee) / range));
++            g *= rolled / peak;
++        }
++    }
++    if (uFlags.y > 0.0) {
++        g = pow(saturate(g), 1.0 / uGrade.w);
++    }
++    if (uVig.x > 0.0) {
++        float2 d = (i.uv - 0.5) * float2(uVig.w, 1.0);
++        float r = length(d) / length(float2(uVig.w, 1.0) * 0.5);
++        g *= 1.0 - uVig.x * smoothstep(uVig.y, uVig.y + max(uVig.z, 0.01), r);
++    }
++    if (uGrain.x > 0.0) {
++        float n = hash(floor(i.pos.xy / max(uGrain.y, 1.0)) + uGrain.z) - 0.5;
++        float l = luma(g);
++        g += n * uGrain.x * (1.0 - abs(l * 2.0 - 1.0) * 0.6);
++    }
++    return float4(saturate(g), 1.0);
++}
++#endif
++#if AO_PASS
++// Surface direction from the neighbours on the flatter side
++// From a pixel to the one to sample, kept inside the picture (nothing is known past its edges)
++int2 sampleStep(int2 p, float2 step) {
++    return clamp(p + int2(step), int2(0, 0), int2(uAo2.xy) - 1) - p;
++}
++float3 viewNormal(int2 p, float3 P) {
++    float3 px1 = viewPos(p + int2(1, 0)) - P;
++    float3 px0 = P - viewPos(p - int2(1, 0));
++    float3 py1 = viewPos(p + int2(0, 1)) - P;
++    float3 py0 = P - viewPos(p - int2(0, 1));
++    float3 dx = (abs(px1.z) < abs(px0.z)) ? px1 : px0;
++    float3 dy = (abs(py1.z) < abs(py0.z)) ? py1 : py0;
++    float3 N = normalize(cross(dy, dx));
++    // What's visible faces the eye. (Not simply towards the picture: walls and floors along the view don't)
++    float3 toP = P - float3(stereoNear(P.z) * uAo2.z * (uAo2.x / uAo2.y), 0.0, 0.0);
++    return (dot(N, toP) > 0.0) ? -N : N;
++}
++// Ambient occlusion (r: 1 = open, 0 = fully hidden) and sun contact shadows (g: 1 = lit, 0 = shadowed)
++float4 ps_ao(VO i) : SV_Target {
++    // (at half resolution each AO pixel stands for 2x2 screen pixels: it's soft anyway, and costs a quarter)
++    int2 p = int2(i.pos.xy) * max(1, (int)(uShadow2.w + 0.5));
++    float d = loadDepth(p);
++    if (d >= 0.99999) {
++        return float4(1.0, 1.0, 1.0, 1.0);
++    }
++    float3 P = viewPos(p);
++    float3 N = viewNormal(p, P);
++    float R = uAo.x;
++    float rPix = clamp(R / (P.z * uAo2.z) * (uAo2.y * 0.5), 3.0, uAo2.y * 0.12);
++    // (stereo 3D: the same pattern on the same spot of a surface in both eyes, or it would shimmer)
++    float jstep = max(1.0, uShadow2.w);
++    float jx = p.x - round((uStereo.x - stereoNear(P.z) / P.z) * uAo2.x * 0.5 / jstep) * jstep;
++    float jit = hash(float2(jx, p.y));
++    float rot = jit * 6.2831853;
++    float ao = 1.0;
++    if (uAo3.x > 1.5) {
++        // HBAO: walk outwards in several directions and find how high the surroundings rise above the surface
++        const int DIRS = 6;
++        const int STEPS = 6;
++        float occ = 0.0;
++        [unroll] for (int k = 0; k < DIRS; k++) {
++            float a = (k + jit) * (6.2831853 / DIRS);
++            float2 dir = float2(cos(a), sin(a));
++            float top = 0.1; // ignore tiny bumps
++            float dirOcc = 0.0;
++            [unroll] for (int s = 0; s < STEPS; s++) {
++                float t = max(1.0, rPix * (s + frac(jit * 7.0 + s * 0.37)) / STEPS);
++                int2 o = sampleStep(p, dir * t);
++                float3 v = viewPos(p + o) - P;
++                float len = length(v) + 0.0001;
++                // (a sample that lands on this very pixel says nothing: only rounding errors, which look like occlusion)
++                float h = any(o) ? dot(v, N) / len : 0.0;
++                if (h > top) {
++                    dirOcc += (h - top) * saturate(1.0 - (len * len) / (R * R));
++                    top = h;
++                }
++            }
++            occ += dirOcc;
++        }
++        ao = 1.0 - occ / DIRS * 1.4;
++    } else if (uAo3.x > 0.5) {
++        // SSAO: count nearby points in front of the surface
++        const int COUNT = 12;
++        float occ = 0.0;
++        [unroll] for (int k = 0; k < COUNT; k++) {
++            float a = k * 2.3999632 + rot;
++            float r = rPix * sqrt((k + 0.5) / COUNT);
++            int2 o = sampleStep(p, float2(cos(a), sin(a)) * r);
++            float3 v = viewPos(p + o) - P;
++            float len = length(v) + 0.0001;
++            float fall = any(o) ? saturate(1.0 - len / (R * 1.5)) : 0.0;
++            occ += saturate(dot(v / len, N) - 0.15) * fall;
++        }
++        ao = 1.0 - occ / COUNT * 1.6;
++    }
++    float far = saturate((P.z - uAo.w * 0.2) / (uAo.w * 0.3)); // fog hides it far away
++    ao = lerp(saturate(ao), 1.0, far);
++)"
++// (split in two: MSVC limits each string literal piece to 16 KB)
++R"(
++    return float4(ao, 1.0, 1.0, 1.0); // (g: sun shadows, removed)
++}
++// The light from every laser, bomb and explosion reaching point P (view space) facing N
++float3 shadeLights(float3 P, float3 N) {
++    float3 sum = 0.0;
++    int n = (int)uSun.w;
++    [loop] for (int k = 0; k < 32; k++) {
++        if (k >= n) {
++            break;
++        }
++        float4 a = uLight[k * 2];
++        float3 v = a.xyz - P;
++        float dist = length(v) + 0.0001;
++        float att = saturate(1.0 - dist / a.w);
++        att *= att;
++        float ndl = saturate(dot(N, v / dist)) * 0.8 + 0.2;
++        sum += uLight[k * 2 + 1].rgb * att * ndl;
++    }
++    return sum;
++}
++// Light from lasers, bombs and explosions (added to the picture)
++float4 ps_lights(VO i) : SV_Target {
++    int2 p = int2(i.pos.xy);
++    float d = loadDepth(p);
++    float3 P;
++    float3 N;
++    float3 eye = float3(uStereo.y * uAo2.z * (uAo2.x / uAo2.y), 0.0, 0.0); // (stereo 3D: beside the camera)
++    if (d >= 0.99999) {
++        // Nothing with depth here: the sky, or the ground (drawn without depth). Where this pixel's ray meets the
++        // ground's plane, light that spot
++        float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
++        float3 ray = float3((ndc.x - uStereo.x) * uAo2.z * (uAo2.x / uAo2.y), ndc.y * uAo2.z, 1.0);
++        float dn = dot(uGround.xyz, ray);
++        float t = (dn < -0.00001) ? (uGround.w - dot(uGround.xyz, eye)) / dn : -1.0;
++        if ((dot(uGround.xyz, uGround.xyz) < 0.25) || (t <= 0.0) || (t > uAo.w)) {
++            return float4(0.0, 0.0, 0.0, 1.0);
++        }
++        P = eye + ray * t;
++        N = uGround.xyz;
++    } else {
++        P = viewPos(p);
++        N = viewNormal(p, P);
++        // Well below the ground's plane: a reflection in the water (the hills and ships are drawn mirrored under
++        // it). It shows the real thing above, lit the way that is, plus the light on the water's surface in front
++        float below = (dot(uGround.xyz, uGround.xyz) > 0.25) ? (uGround.w - dot(uGround.xyz, P)) : 0.0;
++        if (below > 30.0) {
++            float3 real = P + uGround.xyz * (2.0 * below);
++            float3 realN = N - uGround.xyz * (2.0 * dot(N, uGround.xyz));
++            float3 toP = P - eye;
++            float3 surf = eye + toP * ((uGround.w - dot(uGround.xyz, eye)) / dot(uGround.xyz, toP)); // where the ray
++                                                                                                     // meets the water
++            return float4(shadeLights(real, realN) * 0.8 + shadeLights(surf, uGround.xyz) * 0.5, 1.0);
++        }
++    }
++    return float4(shadeLights(P, N), 1.0);
++}
++// Blur that doesn't spread across depth edges
++float4 ps_aoblur(VO i) : SV_Target {
++    // AO texels (half resolution: each one 2x2 screen pixels, whose depth is read at the matching screen pixel)
++    int sc = max(1, (int)(uShadow2.w + 0.5));
++    int2 aoMax = int2(uAo2.xy) / sc - 1;
++    int2 ph = int2(i.pos.xy);
++    int2 dir = int2(uFlags.zw);
++    float z0 = linZ(loadDepth(ph * sc));
++    int stepAo = max(1, 2 / sc);
++    // AO is blurred a little, but not across depth edges
++    float2 sum = 0.0;
++    float2 wsum = 0.0;
++    [unroll] for (int k = -4; k <= 4; k++) {
++        int2 q = clamp(ph + dir * k * stepAo, int2(0, 0), aoMax);
++        float z = linZ(loadDepth(q * sc));
++        float w = exp(-abs(z - z0) / (0.03 * z0 + 1.0)) * (5.0 - abs(k));
++        sum.x += aoIn.Load(int3(q, 0)).r * w;
++        wsum.x += w;
++    }
++    return float4(sum.x / max(wsum.x, 0.0001), 1.0, 1.0, 1.0);
++}
++#endif
++#if !AO_PASS
++// Scanlines (and an optional aperture-grille mask), over the whole picture
++float4 ps_scan(VO i) : SV_Target {
++    float3 c = t0.Sample(sLin, i.uv).rgb;
++    float beam = 0.5 + 0.5 * cos(6.2831853 * (i.uv.y * uScan.y - 0.5));
++    // Bright lines spread into the gaps, like a real beam
++    beam = lerp(beam, 1.0, luma(c) * 0.35);
++    c *= lerp(1.0, beam, uScan.x) * (1.0 + uScan.x * 0.25);
++    if (uScan.z > 0.0) {
++        int m = (int)fmod(i.pos.x, 3.0);
++        float k = 1.0 - uScan.z;
++        float3 mask = (m == 0) ? float3(1.0, k, k) : ((m == 1) ? float3(k, 1.0, k) : float3(k, k, 1.0));
++        c *= mask * (1.0 + uScan.z * 0.6);
++    }
++    return float4(saturate(c), 1.0);
++}
++#endif
++)";
++
++} // namespace
++
++// @coop: the game describes a view (camera, sun direction in view space, lights) before marking its scene
++extern "C" void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
++                                    const float* lights, const float* ground) {
++    PfxView& v = sPfxViews[slot & 3];
++    for (int k = 0; k < 4; k++) {
++        v.ground[k] = (ground != nullptr) ? ground[k] : 0.0f;
++    }
++    if (nearZ > 0.0f && farZ > nearZ) {
++        v.nearZ = nearZ;
++        v.farZ = farZ;
++    }
++    if (fovY > 1.0f && fovY < 179.0f) {
++        v.fovY = fovY;
++    }
++    v.sunOn = (sun != nullptr);
++    if (sun != nullptr) {
++        v.sun[0] = sun[0];
++        v.sun[1] = sun[1];
++        v.sun[2] = sun[2];
++    }
++    v.count = std::clamp(count, 0, kPfxMaxLights);
++    if (lights != nullptr) {
++        memcpy(v.lights, lights, sizeof(float) * 9 * v.count);
++    }
++}
++
++namespace {
++bool PfxMake(ID3D11Device* dev, PfxTarget& t, UINT w, UINT h, DXGI_FORMAT format) {
++    D3D11_TEXTURE2D_DESC d = {};
++    d.Width = w;
++    d.Height = h;
++    d.MipLevels = 1;
++    d.ArraySize = 1;
++    d.Format = format;
++    d.SampleDesc.Count = 1;
++    d.Usage = D3D11_USAGE_DEFAULT;
++    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
++    t = PfxTarget();
++    if (FAILED(dev->CreateTexture2D(&d, nullptr, &t.tex)) ||
++        FAILED(dev->CreateShaderResourceView(t.tex.Get(), nullptr, &t.srv)) ||
++        FAILED(dev->CreateRenderTargetView(t.tex.Get(), nullptr, &t.rtv))) {
++        t = PfxTarget();
++        return false;
++    }
++    t.w = w;
++    t.h = h;
++    return true;
++}
++} // namespace
++
++void GfxRenderingAPIDX11::SetBloomWeight(float weight) {
++    mBloomWeight = weight;
++}
++
++// Selective bloom only while the scene's bloom will read (and then overwrite) the weights in the alpha channel
++bool GfxRenderingAPIDX11::BloomMaskReady() {
++    return !sPfx.failed && CVarGetInteger("gPostFx", 0) && CVarGetInteger("gPfxBloom", 0) &&
++           CVarGetInteger("gPfxBloomMask", 1);
++}
++
++void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
++    using Microsoft::WRL::ComPtr;
++    PfxProfScope profScope(mContext.Get()); // (STARSHIP_PFX_PROFILE only)
++
++    // The marker carries the stage and which player's view it is
++    const PfxView& view = sPfxViews[(stage >> 4) & 3];
++    stage &= 15;
++    if (!CVarGetInteger("gPostFx", 0) || sPfx.failed || fbId <= 0 || fbId >= (int)mFrameBuffers.size()) {
++        return;
++    }
++    // Stage 1: a 3D scene (everything). Stage 3: a screen without one (no AO, smoothing, sharpening or bloom).
++    const bool scene = (stage == 1) || (stage == 3);
++    const bool smooth = (stage == 1) && CVarGetInteger("gPfxSmooth", 0);
++    const bool sharpen = (stage == 1) && CVarGetInteger("gPfxSharpen", 0);
++    const bool bloom = (stage == 1) && CVarGetInteger("gPfxBloom", 0);
++    bool ao = (stage == 1) && CVarGetInteger("gPfxAO", 0); // (sun shadows were removed)
++    bool lights = (stage == 1) && CVarGetInteger("gPfxLights", 0) && (view.count > 0);
++    const bool grade = scene && CVarGetInteger("gPfxGrade", 0);
++    const bool vignette = scene && CVarGetInteger("gPfxVignette", 0);
++    const bool grain = scene && CVarGetInteger("gPfxGrain", 0);
++    const bool scan = (stage == 2) && CVarGetInteger("gPfxScanlines", 0);
++    const bool tone = scene && (CVarGetFloat("gPfxHighlights", 0.0f) > 0.0f); // works with grading on or off
++    if (!(smooth || sharpen || bloom || ao || lights || grade || vignette || grain || scan || tone)) {
++        return;
++    }
++
++    FramebufferDX11& fb = mFrameBuffers[fbId];
++    TextureData& src = mTextures[fb.texture_id];
++    if (!fb.render_target_view || !src.texture || src.width < 16 || src.height < 16) {
++        return;
++    }
++    if (!fb.has_depth_buffer || !fb.depth_stencil_srv) {
++        ao = false;
++        lights = false;
++    }
++
++    if (!sPfx.ready) {
++        auto ps = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) {
++            ComPtr<ID3DBlob> blob, err;
++            if (FAILED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, nullptr, nullptr, entry, "ps_4_0", 0, 0,
++                                  &blob, &err))) {
++                SPDLOG_ERROR("Post effects: shader {} failed: {}", entry,
++                             err ? (const char*)err->GetBufferPointer() : "?");
++                return false;
++            }
++            return SUCCEEDED(mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
++        };
++        ComPtr<ID3DBlob> vsBlob, err;
++        bool ok = SUCCEEDED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, nullptr, nullptr, "vs_main", "vs_4_0",
++                                       0, 0, &vsBlob, &err)) &&
++                  SUCCEEDED(mDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
++                                                        &sPfx.vs)) &&
++                  ps("ps_bright", sPfx.bright) && ps("ps_down", sPfx.down) && ps("ps_blur", sPfx.blur) &&
++                  ps("ps_fxaa", sPfx.fxaa) && ps("ps_composite", sPfx.composite) && ps("ps_scan", sPfx.scan);
++        // Ambient occlusion reads the depth buffer: one version for plain depth, one for multisampled depth
++        for (int ms = 0; ok && ms < 2; ms++) {
++            const D3D_SHADER_MACRO defs[] = { { "AO_PASS", "1" }, { "MSAA", ms ? "1" : "0" }, { nullptr, nullptr } };
++            auto aops = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) {
++                ComPtr<ID3DBlob> blob, err;
++                if (FAILED(D3DCompile(kPfxShader, strlen(kPfxShader), nullptr, defs, nullptr, entry, "ps_4_1", 0, 0,
++                                      &blob, &err))) {
++                    SPDLOG_ERROR("Post effects: shader {} failed: {}", entry,
++                                 err ? (const char*)err->GetBufferPointer() : "?");
++                    return false;
++                }
++                return SUCCEEDED(
++                    mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
++            };
++            ok = aops("ps_ao", sPfx.aoPs[ms]) && aops("ps_aoblur", sPfx.aoBlur[ms]) &&
++                 aops("ps_lights", sPfx.lightPs[ms]);
++        }
++        if (ok) {
++            D3D11_SAMPLER_DESC sd = {};
++            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++            sd.MaxLOD = D3D11_FLOAT32_MAX;
++            ok = SUCCEEDED(mDevice->CreateSamplerState(&sd, &sPfx.sampler));
++        }
++        if (ok) {
++            D3D11_BUFFER_DESC bd = {};
++            bd.ByteWidth = sizeof(PfxCB);
++            bd.Usage = D3D11_USAGE_DYNAMIC;
++            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
++            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++            ok = SUCCEEDED(mDevice->CreateBuffer(&bd, nullptr, &sPfx.cb));
++            bd.ByteWidth = sizeof(float) * 4 * 2 * kPfxMaxLights;
++            ok = ok && SUCCEEDED(mDevice->CreateBuffer(&bd, nullptr, &sPfx.lightCb));
++        }
++        if (ok) {
++            ComPtr<ID3D11Device1> device1;
++            D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
++            ok = SUCCEEDED(mDevice.As(&device1)) &&
++                 SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device),
++                                                             nullptr, &sPfx.state));
++        }
++        if (!ok) {
++            SPDLOG_ERROR("Post effects: couldn't set up; they stay off");
++            sPfx = PfxShared();
++            sPfx.failed = true;
++            return;
++        }
++        sPfx.ready = true;
++    }
++
++    // The textures for this frame size
++    const UINT W = src.width;
++    const UINT H = src.height;
++    // AO and shadows at half resolution unless "Full-resolution AO" is ticked (gPfxAOFull)
++    const UINT aoScale = CVarGetInteger("gPfxAOFull", 0) ? 1 : 2;
++    const UINT aoW = std::max(1u, W / aoScale);
++    const UINT aoH = std::max(1u, H / aoScale);
++    const uint64_t key = ((uint64_t)W << 32) | H | ((uint64_t)aoScale << 62);
++    auto found = sPfx.sets.find(key);
++    if (found == sPfx.sets.end()) {
++        if (sPfx.sets.size() >= 8) {
++            sPfx.sets.clear();
++        }
++        PfxSet set;
++        bool ok = PfxMake(mDevice.Get(), set.scene, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.smooth, W, H, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.ao, aoW, aoH, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.aoTmp, aoW, aoH, DXGI_FORMAT_R8G8B8A8_UNORM) &&
++                  PfxMake(mDevice.Get(), set.light, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT);
++        UINT mw = W / 2;
++        UINT mh = H / 2;
++        for (int m = 0; ok && m < kPfxMaxMips && mw >= 8 && mh >= 8; m++) {
++            ok = PfxMake(mDevice.Get(), set.mip[m], mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT) &&
++                 PfxMake(mDevice.Get(), set.tmp[m], mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT);
++            set.mips = m + 1;
++            mw /= 2;
++            mh /= 2;
++        }
++        if (!ok || set.mips == 0) {
++            SPDLOG_ERROR("Post effects: couldn't make textures for {}x{}", W, H);
++            return;
++        }
++        found = sPfx.sets.emplace(key, std::move(set)).first;
++    }
++    PfxSet& set = found->second;
++
++    // Copy the frame
++    if (fb.msaa_level > 1) {
++        mContext->ResolveSubresource(set.scene.tex.Get(), 0, src.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
++    } else {
++        mContext->CopyResource(set.scene.tex.Get(), src.texture.Get());
++    }
++
++    // Settings
++    PfxCB cb = {};
++    cb.bloom[0] = CVarGetFloat("gPfxBloomThreshold", 0.6f);
++    cb.bloom[1] = 0.25f;
++    cb.bloom[2] = CVarGetFloat("gPfxBloomStrength", 0.6f);
++    {
++        // Falloff: 0 = the glow spreads far, 1 = it stays tight around bright things
++        float f = 1.0f - 0.85f * CVarGetFloat("gPfxBloomFalloff", 0.5f);
++        float w[kPfxMaxMips] = {};
++        float sum = 0.0f;
++        for (int m = 0; m < set.mips; m++) {
++            w[m] = powf(f, (float)m);
++            sum += w[m];
++        }
++        for (int m = 0; m < kPfxMaxMips; m++) {
++            w[m] = (sum > 0.0f) ? w[m] / sum : 0.0f;
++        }
++        cb.bloomW0[0] = w[0];
++        cb.bloomW0[1] = w[1];
++        cb.bloomW0[2] = w[2];
++        cb.bloomW0[3] = w[3];
++        cb.bloomW1[0] = w[4];
++        cb.bloomW1[1] = w[5];
++    }
++    cb.grade[0] = CVarGetFloat("gPfxExposure", 0.0f);
++    cb.grade[1] = CVarGetFloat("gPfxContrast", 1.0f);
++    cb.grade[2] = CVarGetFloat("gPfxSaturation", 1.0f);
++    cb.grade[3] = std::max(0.1f, CVarGetFloat("gPfxGamma", 1.0f));
++    cb.grade2[0] = CVarGetFloat("gPfxTemperature", 0.0f);
++    cb.grade2[1] = CVarGetFloat("gPfxTint", 0.0f);
++    cb.grade2[2] = CVarGetFloat("gPfxVibrance", 0.0f);
++    cb.sharp[0] = sharpen ? CVarGetFloat("gPfxSharpenAmount", 0.3f) : 0.0f;
++    cb.sharp[1] = CVarGetFloat("gPfxSmoothAmount", 0.75f);
++    cb.vig[0] = vignette ? CVarGetFloat("gPfxVignetteStrength", 0.35f) : 0.0f;
++    cb.vig[1] = CVarGetFloat("gPfxVignetteSize", 0.5f);
++    cb.vig[2] = CVarGetFloat("gPfxVignetteSoftness", 0.5f);
++    cb.vig[3] = (float)W / (float)H;
++    cb.grain[0] = grain ? CVarGetFloat("gPfxGrainStrength", 0.05f) : 0.0f;
++    cb.grain[1] = CVarGetFloat("gPfxGrainSize", 1.5f) * std::max(1.0f, (float)H / 720.0f);
++    // (stereo 3D: the right eye repeats the left eye's grain, or it would shimmer)
++    static uint32_t sLeftFrame = 0;
++    if (mStereoShift > 0.0f) {
++        if (sPfx.stereoEye <= 0) {
++            sPfx.frame = sLeftFrame;
++        }
++    } else if (sPfx.stereoEye != -1) {
++        sLeftFrame = sPfx.frame;
++    }
++    sPfx.stereoEye = (mStereoShift > 0.0f) ? 1 : ((mStereoShift < 0.0f) ? -1 : 0);
++    cb.grain[2] = (float)(sPfx.frame++ % 997) * 1.618f;
++    cb.scan[0] = CVarGetFloat("gPfxScanlineStrength", 0.35f);
++    cb.scan[1] = (float)CVarGetInteger("gPfxScanlineCount", 240);
++    cb.scan[2] = CVarGetFloat("gPfxScanlineMask", 0.0f);
++    cb.flags[0] = bloom ? 1.0f : 0.0f;
++    cb.flags[1] = grade ? 1.0f : 0.0f;
++    cb.ao[0] = CVarGetFloat("gPfxAORadius", 80.0f);
++    cb.ao[1] = CVarGetFloat("gPfxAOStrength", 1.0f);
++    cb.ao[2] = view.nearZ;
++    cb.ao[3] = view.farZ;
++    cb.ao2[0] = (float)W;
++    cb.ao2[1] = (float)H;
++    cb.ao2[2] = tanf(view.fovY * 0.5f * 3.14159265f / 180.0f);
++    cb.ao2[3] = 0.0f;
++    cb.ao3[0] = CVarGetInteger("gPfxAO", 0) ? (CVarGetInteger("gPfxAOMode", 0) ? 2.0f : 1.0f) : 0.0f;
++    cb.ao3[1] = 0.0f; // sun shadows: removed
++    cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 600.0f);
++    cb.ao3[3] = cb.ao3[1] ? CVarGetFloat("gPfxShadowStrength", 0.6f) : 0.0f;
++    cb.sun[0] = view.sun[0];
++    cb.sun[1] = view.sun[1];
++    cb.sun[2] = view.sun[2];
++    cb.sun[3] = 0.0f;
++    cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
++    cb.tone[0] = tone ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
++    cb.tone[1] = std::clamp(CVarGetFloat("gPfxLightContrast", 1.0f), 0.0f, 3.0f);
++    memcpy(cb.ground, view.ground, sizeof(cb.ground));
++    cb.stereo[0] = mStereoShift;
++    cb.stereo[1] = mStereoShift * mStereoScreen;
++    cb.stereo[2] = mStereoConsoleFar * 1.01f;
++    cb.stereo[3] = mStereoConsoleNearness;
++    cb.shadow2[2] = CVarGetFloat("gPfxShadowThickness", 250.0f);
++    cb.shadow2[1] = (1.0f + CVarGetFloat("gPfxShadowSoftness", 0.5f) * 7.0f) * std::max(1.0f, (float)H / 720.0f);
++
++    ComPtr<ID3D11DeviceContext1> ctx;
++    if (FAILED(mContext.As(&ctx))) {
++        return;
++    }
++    ComPtr<ID3DDeviceContextState> mainState;
++    ctx->SwapDeviceContextState(sPfx.state.Get(), &mainState);
++
++    ID3D11SamplerState* smp = sPfx.sampler.Get();
++    ID3D11Buffer* cbuf = sPfx.cb.Get();
++    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++    ctx->IASetInputLayout(nullptr);
++    ctx->VSSetShader(sPfx.vs.Get(), nullptr, 0);
++    ctx->PSSetSamplers(0, 1, &smp);
++    ctx->PSSetConstantBuffers(0, 1, &cbuf);
++    ID3D11Buffer* lcbuf = sPfx.lightCb.Get();
++    ctx->PSSetConstantBuffers(1, 1, &lcbuf);
++
++    // One full-screen pass: inputs (t0...), into rtv (w x h), with inTexel the size of t0's texels
++    auto pass = [&](ID3D11PixelShader* ps, ID3D11ShaderResourceView* const* srvs, UINT count,
++                    ID3D11RenderTargetView* rtv, UINT w, UINT h, UINT inW, UINT inH) {
++        ID3D11ShaderResourceView* none[9] = {};
++        ctx->PSSetShaderResources(0, 9, none);
++        ctx->OMSetRenderTargets(1, &rtv, nullptr);
++        cb.texel[0] = 1.0f / (float)inW;
++        cb.texel[1] = 1.0f / (float)inH;
++        D3D11_MAPPED_SUBRESOURCE ms;
++        if (SUCCEEDED(ctx->Map(cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
++            memcpy(ms.pData, &cb, sizeof(cb));
++            ctx->Unmap(cbuf, 0);
++        }
++        D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
++        ctx->RSSetViewports(1, &vp);
++        ctx->PSSetShaderResources(0, count, srvs);
++        ctx->PSSetShader(ps, nullptr, 0);
++        ctx->Draw(3, 0);
++    };
++
++    if (stage == 2) {
++        PfxProfMark(mContext.Get(), kProfScan);
++        ID3D11ShaderResourceView* in = set.scene.srv.Get();
++        pass(sPfx.scan.Get(), &in, 1, fb.render_target_view.Get(), W, H, W, H);
++    } else {
++        ID3D11ShaderResourceView* image = set.scene.srv.Get();
++        PfxProfMark(mContext.Get(), kProfAO);
++        if (ao) {
++            // Occlusion from the depth buffer, then blurred across and down (but not across depth edges)
++            const int ms = (fb.msaa_level > 1) ? 1 : 0;
++            ID3D11ShaderResourceView* depth = fb.depth_stencil_srv.Get();
++            cb.shadow2[3] = (float)aoScale;
++            pass(sPfx.aoPs[ms].Get(), &depth, 1, set.ao.rtv.Get(), aoW, aoH, W, H);
++            ID3D11ShaderResourceView* in2[2] = { depth, set.ao.srv.Get() };
++            cb.flags[2] = 1.0f;
++            cb.flags[3] = 0.0f;
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.aoTmp.rtv.Get(), aoW, aoH, W, H);
++            in2[1] = set.aoTmp.srv.Get();
++            cb.flags[2] = 0.0f;
++            cb.flags[3] = 1.0f;
++            pass(sPfx.aoBlur[ms].Get(), in2, 2, set.ao.rtv.Get(), aoW, aoH, W, H);
++            // 1 normal, 2 "Show shading only" (AO and sun shadows), 3 "Show AO only"
++            cb.ao2[3] = CVarGetInteger("gPfxAOOnly", 0) ? 3.0f : (CVarGetInteger("gPfxAODebug", 0) ? 2.0f : 1.0f);
++        }
++        PfxProfMark(mContext.Get(), kProfLights);
++        if (lights) {
++            // Each light's colour, brightness and reach come from the menu, so they can be tuned while paused
++            float data[kPfxMaxLights * 8] = {};
++            int n = 0;
++            for (int k = 0; k < view.count; k++) {
++                const float* l = view.lights[k];
++                const int kind = std::clamp((int)l[3], 0, (int)(sizeof(kPfxLightKinds) / sizeof(kPfxLightKinds[0])) - 1);
++                const PfxLightKind& lk = kPfxLightKinds[kind];
++                char name[48];
++                auto get = [&](const char* what, float def) {
++                    snprintf(name, sizeof(name), "gPfxL%s%s", lk.name, what);
++                    return CVarGetFloat(name, def);
++                };
++                // (Light brightness: one slider that scales them all)
++                const float bright = get("Bright", lk.bright) * std::clamp(l[5], 0.0f, 2.5f) * // boosters go past 1
++                                     std::max(0.0f, CVarGetFloat("gPfxLightMaster", 1.0f));
++                const float reach = get("Spread", lk.spread) * std::max(0.1f, l[4]);
++                if (bright <= 0.0f || reach <= 1.0f) {
++                    continue;
++                }
++                float* o = &data[n * 8];
++                o[0] = l[0];
++                o[1] = l[1];
++                o[2] = l[2];
++                o[3] = reach;
++                const bool own = (l[6] >= 0.0f); // a player's shot: its own colour
++                o[4] = (own ? l[6] : get("R", lk.r)) * bright;
++                o[5] = (own ? l[7] : get("G", lk.g)) * bright;
++                o[6] = (own ? l[8] : get("B", lk.b)) * bright;
++                n++;
++            }
++            if (n > 0) {
++                D3D11_MAPPED_SUBRESOURCE lm;
++                if (SUCCEEDED(ctx->Map(lcbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &lm))) {
++                    memcpy(lm.pData, data, sizeof(data));
++                    ctx->Unmap(lcbuf, 0);
++                }
++                const int ms = (fb.msaa_level > 1) ? 1 : 0;
++                ID3D11ShaderResourceView* depth = fb.depth_stencil_srv.Get();
++                cb.sun[3] = (float)n;
++                pass(sPfx.lightPs[ms].Get(), &depth, 1, set.light.rtv.Get(), W, H, W, H);
++            }
++        }
++        PfxProfMark(mContext.Get(), kProfSmooth);
++        if (smooth) {
++            pass(sPfx.fxaa.Get(), &image, 1, set.smooth.rtv.Get(), W, H, W, H);
++            image = set.smooth.srv.Get();
++        }
++        PfxProfMark(mContext.Get(), kProfBloom);
++        if (bloom) {
++            // Bright parts at half size, then smaller and smaller copies, each blurred
++            // (the scene copy as well, for the bloom weights in its alpha: smoothing doesn't keep them)
++            ID3D11ShaderResourceView* brightIn[2] = { image, set.scene.srv.Get() };
++            pass(sPfx.bright.Get(), brightIn, 2, set.mip[0].rtv.Get(), set.mip[0].w, set.mip[0].h, W, H);
++            for (int m = 1; m < set.mips; m++) {
++                ID3D11ShaderResourceView* in = set.mip[m - 1].srv.Get();
++                pass(sPfx.down.Get(), &in, 1, set.mip[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m - 1].w,
++                     set.mip[m - 1].h);
++            }
++            for (int m = 0; m < set.mips; m++) {
++                ID3D11ShaderResourceView* in = set.mip[m].srv.Get();
++                cb.flags[2] = 1.0f;
++                cb.flags[3] = 0.0f;
++                pass(sPfx.blur.Get(), &in, 1, set.tmp[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m].w,
++                     set.mip[m].h);
++                in = set.tmp[m].srv.Get();
++                cb.flags[2] = 0.0f;
++                cb.flags[3] = 1.0f;
++                pass(sPfx.blur.Get(), &in, 1, set.mip[m].rtv.Get(), set.mip[m].w, set.mip[m].h, set.mip[m].w,
++                     set.mip[m].h);
++            }
++        }
++        ID3D11ShaderResourceView* in[9] = { image };
++        for (int m = 0; m < kPfxMaxMips; m++) {
++            // Unused levels: any valid texture (their weight is 0)
++            in[1 + m] = set.mip[(m < set.mips) ? m : 0].srv.Get();
++        }
++        in[7] = set.ao.srv.Get();
++        in[8] = set.light.srv.Get();
++        PfxProfMark(mContext.Get(), kProfComposite);
++        pass(sPfx.composite.Get(), in, 9, fb.render_target_view.Get(), W, H, W, H);
++    }
++
++    ID3D11ShaderResourceView* none[9] = {};
++    ctx->PSSetShaderResources(0, 9, none);
++    ctx->OMSetRenderTargets(0, nullptr, nullptr);
++    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
++}
++
++// @coop: stereo 3D. The game's commands are drawn once per eye, the menus are laid over each, and the two finished
++// window pictures are squeezed into the window, side by side or top and bottom, for a 3D TV to take apart again
++namespace {
++struct StereoShared {
++    bool ready = false;
++    bool failed = false;
++    Microsoft::WRL::ComPtr<ID3D11Texture2D> game;      // the left eye's game picture
++    Microsoft::WRL::ComPtr<ID3D11Texture2D> window[2]; // each eye's finished window
++    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> windowSrv[2];
++    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
++    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps[2]; // side by side, top and bottom
++    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
++    Microsoft::WRL::ComPtr<ID3DDeviceContextState> state;
++};
++StereoShared sStereo;
++
++const char* kStereoShader = R"(
++Texture2D tL : register(t0);
++Texture2D tR : register(t1);
++SamplerState sLin : register(s0);
++struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
++VO vs_main(uint id : SV_VertexID) {
++    VO o;
++    float2 uv = float2((id << 1) & 2, id & 2);
++    o.uv = uv;
++    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
++    return o;
++}
++// (each output pixel lands exactly between two source pixels, so the squeeze averages them)
++float4 ps_sbs(VO i) : SV_Target {
++    float2 uv = float2(i.uv.x * 2.0, i.uv.y);
++    float3 l = tL.SampleLevel(sLin, uv, 0.0).rgb;
++    float3 r = tR.SampleLevel(sLin, uv - float2(1.0, 0.0), 0.0).rgb;
++    return float4((uv.x < 1.0) ? l : r, 1.0);
++}
++float4 ps_tab(VO i) : SV_Target {
++    float2 uv = float2(i.uv.x, i.uv.y * 2.0);
++    float3 l = tL.SampleLevel(sLin, uv, 0.0).rgb;
++    float3 r = tR.SampleLevel(sLin, uv - float2(0.0, 1.0), 0.0).rgb;
++    return float4((uv.y < 1.0) ? l : r, 1.0);
++}
++)";
++
++// Copies src into dst, (re)made to match it first
++bool StereoCopy(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* src,
++                Microsoft::WRL::ComPtr<ID3D11Texture2D>& dst, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>* srv) {
++    D3D11_TEXTURE2D_DESC want;
++    D3D11_TEXTURE2D_DESC have = {};
++    src->GetDesc(&want);
++    if (dst) {
++        dst->GetDesc(&have);
++    }
++    if (!dst || (have.Width != want.Width) || (have.Height != want.Height) || (have.Format != want.Format)) {
++        want.Usage = D3D11_USAGE_DEFAULT;
++        want.BindFlags = D3D11_BIND_SHADER_RESOURCE;
++        want.CPUAccessFlags = 0;
++        want.MiscFlags = 0;
++        dst.Reset();
++        if (srv != nullptr) {
++            srv->Reset();
++        }
++        if (FAILED(dev->CreateTexture2D(&want, nullptr, &dst)) ||
++            ((srv != nullptr) && FAILED(dev->CreateShaderResourceView(dst.Get(), nullptr, srv->GetAddressOf())))) {
++            dst.Reset();
++            return false;
++        }
++    }
++    ctx->CopyResource(dst.Get(), src);
++    return true;
++}
++} // namespace
++
++void GfxRenderingAPIDX11::SetStereoView(float shift, float screen, float consoleFar, float consoleNearness) {
++    mStereoShift = shift;
++    mStereoScreen = screen;
++    mStereoConsoleFar = consoleFar;
++    mStereoConsoleNearness = consoleNearness;
++}
++
++bool GfxRenderingAPIDX11::StereoReady() {
++    using Microsoft::WRL::ComPtr;
++    if (sStereo.ready || sStereo.failed) {
++        return sStereo.ready;
++    }
++    auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& blob) {
++        ComPtr<ID3DBlob> err;
++        if (FAILED(D3DCompile(kStereoShader, strlen(kStereoShader), nullptr, nullptr, nullptr, entry, target, 0, 0,
++                              &blob, &err))) {
++            SPDLOG_ERROR("Stereo 3D: shader {} failed: {}", entry, err ? (const char*)err->GetBufferPointer() : "?");
++            return false;
++        }
++        return true;
++    };
++    ComPtr<ID3DBlob> vs, ps[2];
++    D3D11_SAMPLER_DESC sd = {};
++    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++    sd.MaxLOD = D3D11_FLOAT32_MAX;
++    ComPtr<ID3D11Device1> device1;
++    D3D_FEATURE_LEVEL level = mDevice->GetFeatureLevel();
++    sStereo.ready =
++        compile("vs_main", "vs_4_0", vs) && compile("ps_sbs", "ps_4_0", ps[0]) && compile("ps_tab", "ps_4_0", ps[1]) &&
++        SUCCEEDED(mDevice->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &sStereo.vs)) &&
++        SUCCEEDED(mDevice->CreatePixelShader(ps[0]->GetBufferPointer(), ps[0]->GetBufferSize(), nullptr,
++                                             &sStereo.ps[0])) &&
++        SUCCEEDED(mDevice->CreatePixelShader(ps[1]->GetBufferPointer(), ps[1]->GetBufferSize(), nullptr,
++                                             &sStereo.ps[1])) &&
++        SUCCEEDED(mDevice->CreateSamplerState(&sd, &sStereo.sampler)) && SUCCEEDED(mDevice.As(&device1)) &&
++        SUCCEEDED(device1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr,
++                                                    &sStereo.state));
++    if (!sStereo.ready) {
++        SPDLOG_ERROR("Stereo 3D: couldn't set up; it stays off");
++        sStereo = StereoShared();
++        sStereo.failed = true;
++    }
++    return sStereo.ready;
++}
++
++void GfxRenderingAPIDX11::StereoKeepEye(int fbId) {
++    StereoCopy(mDevice.Get(), mContext.Get(), mTextures[mFrameBuffers[fbId].texture_id].texture.Get(), sStereo.game,
++               nullptr);
++}
++
++void GfxRenderingAPIDX11::StereoSwapInEye(int fbId) {
++    if (sStereo.game) {
++        mContext->CopyResource(mTextures[mFrameBuffers[fbId].texture_id].texture.Get(), sStereo.game.Get());
++    }
++}
++
++void GfxRenderingAPIDX11::StereoKeepWindow(int eye) {
++    StereoCopy(mDevice.Get(), mContext.Get(), mTextures[mFrameBuffers[0].texture_id].texture.Get(),
++               sStereo.window[eye & 1], std::addressof(sStereo.windowSrv[eye & 1])); // (& would release it)
++}
++
++void GfxRenderingAPIDX11::StereoPresent(bool topBottom, bool swapEyes) {
++    using Microsoft::WRL::ComPtr;
++    FramebufferDX11& fb = mFrameBuffers[0];
++    TextureData& tex = mTextures[fb.texture_id];
++    ComPtr<ID3D11DeviceContext1> ctx;
++    ComPtr<ID3DDeviceContextState> mainState;
++    if (!sStereo.windowSrv[0] || !sStereo.windowSrv[1] || !fb.render_target_view || FAILED(mContext.As(&ctx))) {
++        return;
++    }
++    ctx->SwapDeviceContextState(sStereo.state.Get(), &mainState);
++    ID3D11ShaderResourceView* in[2] = { sStereo.windowSrv[swapEyes ? 1 : 0].Get(),
++                                        sStereo.windowSrv[swapEyes ? 0 : 1].Get() };
++    ID3D11ShaderResourceView* none[2] = {};
++    D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)tex.width, (float)tex.height, 0.0f, 1.0f };
++    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++    ctx->IASetInputLayout(nullptr);
++    ctx->VSSetShader(sStereo.vs.Get(), nullptr, 0);
++    ctx->PSSetShader(sStereo.ps[topBottom ? 1 : 0].Get(), nullptr, 0);
++    ctx->PSSetSamplers(0, 1, sStereo.sampler.GetAddressOf());
++    ctx->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), nullptr);
++    ctx->RSSetViewports(1, &vp);
++    ctx->PSSetShaderResources(0, 2, in);
++    ctx->Draw(3, 0);
++    ctx->PSSetShaderResources(0, 2, none);
++    ctx->OMSetRenderTargets(0, nullptr, nullptr);
++    ctx->SwapDeviceContextState(mainState.Get(), nullptr);
 +}
 +
  } // namespace Fast
  #endif
 diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-index bfe5f960..5a4cec47 100644
+index bfe5f960..0a9f9d2e 100644
 --- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
 +++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
-@@ -34,6 +34,9 @@ struct Coord {
+@@ -15,7 +15,8 @@ namespace Fast {
+ struct PerFrameCB {
+     uint32_t noise_frame;
+     float noise_scale;
+-    uint32_t padding[2]; // constant buffers must be multiples of 16 bytes in size
++    float screen_door;   // @coop: share of pixels left out by G_SCREENDOOR
++    uint32_t padding[1]; // constant buffers must be multiples of 16 bytes in size
+ };
+ 
+ struct PerDrawCB {
+@@ -34,6 +35,9 @@ struct Coord {
  struct TextureData {
      Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
      Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> resource_view;
@@ -398,15 +2061,32 @@ index bfe5f960..5a4cec47 100644
      Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_state;
      uint32_t width;
      uint32_t height;
-@@ -110,6 +113,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -90,6 +94,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     void Init() override;
+     void OnResize() override;
+     void StartFrame() override;
++    void SetScreenDoor(float hide) override;
+     void EndFrame() override;
+     void FinishRender() override;
+     int CreateFramebuffer() override;
+@@ -110,6 +115,16 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      void SetTextureFilter(FilteringMode mode) override;
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
-+    void UpdateSecondWindow(int fbId) override;
++    void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) override;
++    void PostProcess(int fbId, int stage) override;
++    void SetBloomWeight(float weight) override;
++    bool BloomMaskReady() override;
++    bool StereoReady() override;
++    void SetStereoView(float shift, float screen, float consoleFar, float consoleNearness) override;
++    void StereoKeepEye(int fbId) override;
++    void StereoSwapInEye(int fbId) override;
++    void StereoKeepWindow(int eye) override;
++    void StereoPresent(bool topBottom, bool swapEyes) override;
      ImTextureID GetTextureById(int id) override;
  
      PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
-@@ -156,6 +160,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+@@ -156,6 +171,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
      std::vector<struct TextureData> mTextures;
      int mCurrentTile;
      uint32_t mCurrentTextureIds[SHADER_MAX_TEXTURES];
@@ -414,6 +2094,38 @@ index bfe5f960..5a4cec47 100644
  
      std::vector<FramebufferDX11> mFrameBuffers;
  
+@@ -173,6 +189,12 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     struct ShaderProgramD3D11* mLastShaderProgram = nullptr;
+     uint32_t mLastVertexBufferStride = 0;
+     Microsoft::WRL::ComPtr<ID3D11BlendState> mLastBlendState = nullptr;
++    float mBloomWeight = 1.0f;     // @coop: blend factor: the bloom weight written to the scene's alpha
++    float mLastBloomWeight = -1.0f;
++    float mStereoShift = 0.0f; // @coop: see SetStereoView
++    float mStereoConsoleFar = 0.0f;
++    float mStereoConsoleNearness = 1.0f;
++    float mStereoScreen = 0.0f;
+     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> mLastResourceViews[SHADER_MAX_TEXTURES] = { nullptr, nullptr };
+     Microsoft::WRL::ComPtr<ID3D11SamplerState> mLastSamplerStates[SHADER_MAX_TEXTURES] = { nullptr, nullptr };
+ 
+diff --git a/src/graphic/Fast3D/backends/gfx_dxgi.cpp b/src/graphic/Fast3D/backends/gfx_dxgi.cpp
+index f530b373..9588a28a 100644
+--- a/src/graphic/Fast3D/backends/gfx_dxgi.cpp
++++ b/src/graphic/Fast3D/backends/gfx_dxgi.cpp
+@@ -477,6 +477,14 @@ static LRESULT CALLBACK gfx_dxgi_wnd_proc(HWND h_wnd, UINT message, WPARAM w_par
+             self->mIsMouseHovered = false;
+             self->mHasMousePosition = false;
+             break;
++        case WM_SETCURSOR:
++            // @coop: stereo 3D: only one eye would see the real cursor, so the menus draw their own (Gui::StartFrame)
++            if ((LOWORD(l_param) == HTCLIENT) &&
++                Ship::Context::GetInstance()->GetWindow()->GetGui()->StereoOn()) {
++                SetCursor(nullptr);
++                return TRUE;
++            }
++            return DefWindowProcW(h_wnd, message, w_param, l_param);
+         case WM_DROPFILES:
+             DragQueryFileA((HDROP)w_param, 0, fileName, 256);
+             Ship::Context::GetInstance()->GetFileDropMgr()->SetDroppedFile(fileName);
 diff --git a/src/graphic/Fast3D/backends/gfx_opengl.cpp b/src/graphic/Fast3D/backends/gfx_opengl.cpp
 index 79f3d569..fc51974a 100644
 --- a/src/graphic/Fast3D/backends/gfx_opengl.cpp
@@ -486,22 +2198,59 @@ index d5fd9002..b938020b 100644
  
      std::map<std::pair<uint64_t, uint32_t>, ShaderProgram> mShaderProgramPool;
 diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-index d95bcc0d..495b110e 100644
+index d95bcc0d..e0d1985c 100644
 --- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
 +++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
-@@ -71,6 +71,10 @@ class GfxRenderingAPI {
+@@ -51,6 +51,9 @@ class GfxRenderingAPI {
+     virtual void Init() = 0;
+     virtual void OnResize() = 0;
+     virtual void StartFrame() = 0;
++    // @coop: share of pixels the SCREEN_DOOR shaders leave out (G_SCREENDOOR); only Direct3D 11 draws it
++    virtual void SetScreenDoor(float hide) {
++    }
+     virtual void EndFrame() = 0;
+     virtual void FinishRender() = 0;
+     virtual int CreateFramebuffer() = 0;
+@@ -71,6 +74,37 @@ class GfxRenderingAPI {
      virtual void SetTextureFilter(FilteringMode mode) = 0;
      virtual FilteringMode GetTextureFilter() = 0;
      virtual void SetSrgbMode() = 0;
-+    // @coop: show an off-screen frame in a second window (fbId >= 0), a black second window (-2), or hide it (-1).
-+    // Only Direct3D 11 implements it.
-+    virtual void UpdateSecondWindow(int fbId) {
++    // @coop: extra player window `index` (0-2): state 0 hidden, 1 black, 2 shows frame fbA (and fbB beside it, if
++    // >= 0), each tile at tileAspect. players: bitmask of the players shown, for the title. Only Direct3D 11 has it.
++    virtual void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
++    }
++    // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them.
++    virtual void PostProcess(int fbId, int stage) {
++    }
++    // @coop: selective bloom. How much of what's drawn next counts toward bloom (0-1), kept in the scene's alpha
++    // channel; and whether the post effects will read it this frame (otherwise the alpha must stay 1)
++    virtual void SetBloomWeight(float weight) {
++    }
++    virtual bool BloomMaskReady() {
++        return false;
++    }
++    // @coop: stereo 3D (only Direct3D 11 has it; see Interpreter::mStereo)
++    virtual bool StereoReady() {
++        return false;
++    }
++    // The eye being drawn (its sideways shift for the horizon, as a share of half the view's width; 0: no 3D) and the
++    // distance of things that sit at the screen, for the post effects that work out where a pixel is in the scene.
++    // Anything nearer than consoleFar is the cockpit's console, drawn with that distance times consoleNearness
++    virtual void SetStereoView(float shift, float screen, float consoleFar, float consoleNearness) {
++    }
++    virtual void StereoKeepEye(int fbId) { // set frame fbId's picture aside
++    }
++    virtual void StereoSwapInEye(int fbId) { // put it back
++    }
++    virtual void StereoKeepWindow(int eye) { // set the finished window picture aside for eye 0 (left) or 1 (right)
++    }
++    virtual void StereoPresent(bool topBottom, bool swapEyes) { // pack both window pictures into the window
 +    }
      virtual ImTextureID GetTextureById(int id) = 0;
  
    protected:
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 720d1412..547a771d 100644
+index 720d1412..c60ce62b 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -1206,6 +1206,12 @@ float Interpreter::AdjXForAspectRatio(float x) const {
@@ -517,7 +2266,119 @@ index 720d1412..547a771d 100644
          return x;
      } else {
          return x * (4.0f / 3.0f) / ((float)mCurDimensions.width / (float)mCurDimensions.height);
-@@ -3617,6 +3623,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+@@ -1220,6 +1226,36 @@ extern "C" float vr_sky_fov_h();
+ extern "C" float vr_sky_fov_v();
+ extern "C" float vr_sky_decouple_rad();
+ 
++// @coop: stereo 3D: clip-space x of a point at distance w, for the eye being drawn. Things at mStereoScreen sit at
++// the screen (no shift), nearer ones in front of it and further ones behind it, up to mStereoStrength for the horizon
++float Interpreter::StereoShiftX(float x, float w) const {
++    if ((mStereoEye == 0.0f) || (mStereoMode == 0)) {
++        return x;
++    }
++    const float shift = mStereoEye * mStereoStrength;
++    if (mStereoMode == 2) {
++        // The sky: as far as it gets. Stretched a touch, so its edge never shows at the side of the view
++        return x * (1.0f + mStereoStrength) + shift * w;
++    }
++    if (mStereoMode == 3) {
++        return x + shift * mStereoHud * w;
++    }
++    if (mRsp->P_matrix[2][3] == 0.0f) {
++        return x; // not in perspective: it has no distance, so it stays at the screen
++    }
++    return x + shift * (w - mStereoScreen * mStereoNearness);
++}
++
++int Interpreter::StereoFrame() const {
++    return (mMsaaLevel > 1) ? mGameFbMsaaResolved : mGameFb;
++}
++
++// With MSAA, a frame the size of the window is laid out like the window itself (not in stereo 3D, where it's packed)
++bool Interpreter::GameFrameIsWindowSized() const {
++    return !mStereo && (mMsaaLevel > 1) && (mCurDimensions.width == mGameWindowViewport.width) &&
++           (mCurDimensions.height == mGameWindowViewport.height);
++}
++
+ // Scale the width and height value based on the ratio of the viewport to the native size
+ void Interpreter::AdjustWidthHeightForScale(uint32_t& width, uint32_t& height, uint32_t nativeWidth,
+                                             uint32_t nativeHeight) const {
+@@ -1283,6 +1319,10 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
+         }
+ 
+         x = AdjXForAspectRatio(x);
++        x = StereoShiftX(x, w); // @coop
++        if (mStereoConsole && (w > mStereoConsoleFar)) {
++            mStereoConsoleFar = w;
++        }
+ 
+         short U = v->tc[0] * mRsp->texture_scaling_factor.s >> 16;
+         short V = v->tc[1] * mRsp->texture_scaling_factor.t >> 16;
+@@ -1526,7 +1566,7 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     }
+ 
+     bool depth_test = (mRsp->geometry_mode & G_ZBUFFER) == G_ZBUFFER;
+-    bool depth_mask = (mRdp->other_mode_l & Z_UPD) == Z_UPD;
++    bool depth_mask = ((mRdp->other_mode_l & Z_UPD) == Z_UPD) && !mPfxGlow;
+     uint8_t depth_test_and_mask = (depth_test ? 1 : 0) | (depth_mask ? 2 : 0);
+     if (depth_test_and_mask != mRenderingState.depth_test_and_mask) {
+         Flush();
+@@ -1534,6 +1574,21 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+         mRenderingState.depth_test_and_mask = depth_test_and_mask;
+     }
+ 
++    // @coop: selective bloom weight for this triangle (1 outside the 3D scene, so the alpha stays 1 there)
++    uint8_t bloom_weight = 255;
++    if (mPfxBloomScene) {
++        int kind = mPfxBloomTag;
++        if (kind == 0) {
++            kind = (mRsp->geometry_mode & G_LIGHTING) ? 1 : 2; // lit surface / unlit (glows, shots, effects)
++        }
++        bloom_weight = mPfxBloomW[kind & 7];
++    }
++    if (bloom_weight != mRenderingState.bloom_weight) {
++        Flush();
++        mRapi->SetBloomWeight(bloom_weight / 255.0f);
++        mRenderingState.bloom_weight = bloom_weight;
++    }
++
+     bool zmode_decal = (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC;
+     if (zmode_decal != mRenderingState.decal_mode) {
+         Flush();
+@@ -1603,6 +1658,9 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     if (use_grayscale) {
+         cc_options |= SHADER_OPT(GRAYSCALE);
+     }
++    if (mRdp->screen_door > 0.0f) {
++        cc_options |= SHADER_OPT(SCREEN_DOOR);
++    }
+     if (mRdp->loaded_texture[0].masked) {
+         cc_options |= SHADER_OPT(TEXEL0_MASK);
+     }
+@@ -1930,8 +1988,7 @@ void Interpreter::AdjustVIewportOrScissor(XYWidthHeight* area) {
+         area->x *= RATIO_X(mActiveFrameBuffer, mCurDimensions);
+         area->y *= RATIO_Y(mActiveFrameBuffer, mCurDimensions);
+ 
+-        if (!mRendersToFb || (mMsaaLevel > 1 && mCurDimensions.width == mGameWindowViewport.width &&
+-                              mCurDimensions.height == mGameWindowViewport.height)) {
++        if (!mRendersToFb || GameFrameIsWindowSized()) {
+             area->x += mGameWindowViewport.x;
+             area->y += mGfxCurrentWindowDimensions.height - (mGameWindowViewport.y + mGameWindowViewport.height);
+         }
+@@ -2395,6 +2452,12 @@ void Interpreter::GfxDrawRectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_
+ 
+     ulxf = AdjXForAspectRatio(ulxf);
+     lrxf = AdjXForAspectRatio(lrxf);
++    // @coop: stereo 3D: parts of the sky and the HUD drawn as rectangles (not fades over the whole view)
++    if ((mStereoMode == 2) ||
++        ((mStereoMode == 3) && !((ulx <= 0) && (lrx >= (int32_t)(mNativeDimensions.width - 1) * 4)))) {
++        ulxf = StereoShiftX(ulxf, 1.0f);
++        lrxf = StereoShiftX(lrxf, 1.0f);
++    }
+ 
+     struct LoadedVertex* ul = &mRsp->loaded_vertices[MAX_VERTICES + 0];
+     struct LoadedVertex* ll = &mRsp->loaded_vertices[MAX_VERTICES + 1];
+@@ -3617,6 +3680,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
      F3DGfx* cmd = *cmd0;
      Interpreter* gfx = mInstance.lock().get();
      gfx->Flush();
@@ -525,7 +2386,7 @@ index 720d1412..547a771d 100644
  
      if (cmd->words.w1) {
          gfx->SetFrameBuffer((int32_t)cmd->words.w1, 1.0f);
-@@ -3633,6 +3640,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+@@ -3633,6 +3697,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
  bool gfx_reset_fb_handler_custom(F3DGfx** cmd0) {
      Interpreter* gfx = mInstance.lock().get();
      gfx->Flush();
@@ -533,7 +2394,139 @@ index 720d1412..547a771d 100644
      gfx->mFbActive = false;
      gfx->mActiveFrameBuffer = gfx->mFrameBuffers.end();
      gfx->mRapi->StartDrawToFramebuffer(gfx->mRendersToFb ? gfx->mGameFb : 0,
-@@ -4428,6 +4436,21 @@ void Interpreter::StartFrame() {
+@@ -3655,6 +3720,97 @@ bool gfx_copy_fb_handler_custom(F3DGfx** cmd0) {
+     return false;
+ }
+ 
++// @coop: post effects (bloom, colour grading, ...) on the framebuffer being drawn to
++// @coop: screen-door fade (G_SCREENDOOR). What was batched so far is drawn with the old value first.
++bool gfx_screen_door_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    float hide = (float)(cmd->words.w1 & 0xFF) / 255.0f;
++
++    if (hide != gfx->mRdp->screen_door) {
++        gfx->Flush();
++        gfx->mRdp->screen_door = hide;
++        gfx->mRapi->SetScreenDoor(hide);
++    }
++    return false;
++}
++
++bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    // Stage, plus which player's view this is (in the second word) for the view's own camera and lights
++    int stage = (C0(0, 8) & 15) | (int)((cmd->words.w1 & 3) << 4);
++    // @coop: stage 13: stereo 3D: a view's strength (second word, 0-65535)
++    if ((stage & 15) == 13) {
++        if (gfx->mStereo) {
++            gfx->mStereoStrength = (float)(cmd->words.w1 & 0xFFFF) / 65535.0f * 0.06f;
++        }
++        gfx->mStereoConsole = false;
++        gfx->mStereoConsoleFar = 0.0f;
++        return false;
++    }
++    // @coop: stage 12: stereo 3D: what's drawn next is flat (0), the 3D scene (1), the sky (2) or the HUD (3). First
++    // word: bits 8-15 how near the scene is (255: as drawn, 0: infinitely far). Second word: bits 8-9 which, bits
++    // 16-31 the distance that sits at the screen; bit 10: this is the cockpit's console
++    if ((stage & 15) == 12) {
++        gfx->mStereoMode = (uint8_t)((cmd->words.w1 >> 8) & 3);
++        gfx->mStereoNearness = (float)C0(8, 8) / 255.0f;
++        gfx->mStereoConsole = ((cmd->words.w1 >> 10) & 1) != 0;
++        if (gfx->mStereoConsole) {
++            gfx->mStereoConsoleNearness = gfx->mStereoNearness;
++        }
++        if (((cmd->words.w1 >> 16) & 0xFFFF) != 0) {
++            gfx->mStereoScreen = (float)((cmd->words.w1 >> 16) & 0xFFFF);
++        }
++        return false;
++    }
++    // @coop: stage 10: the 3D scene begins (selective bloom weights apply until its post effects); stage 11: what's
++    // drawn next is tagged (second word, bits 8-15: 0 lit/unlit by itself, 3 sky, 4 ground, 5 hull, 6 glow)
++    if ((stage & 15) == 10) {
++        gfx->mPfxBloomScene = gfx->mRapi->BloomMaskReady();
++        gfx->mPfxBloomTag = 0;
++        if (gfx->mPfxBloomScene) {
++            static const char* const kNames[7] = { nullptr,         "gPfxBloomLit",  "gPfxBloomUnlit", "gPfxBloomSky",
++                                                   "gPfxBloomGround", "gPfxBloomHull", "gPfxBloomGlow" };
++            static const float kDefaults[7] = { 1.0f, 0.5f, 1.0f, 0.3f, 0.6f, 0.35f, 1.0f };
++            for (int k = 1; k < 7; k++) {
++                float w = CVarGetFloat(kNames[k], kDefaults[k]);
++                w = (w < 0.0f) ? 0.0f : ((w > 1.0f) ? 1.0f : w);
++                gfx->mPfxBloomW[k] = (uint8_t)(w * 255.0f + 0.5f);
++            }
++        }
++        return false;
++    }
++    if ((stage & 15) == 11) {
++        gfx->mPfxBloomTag = (uint8_t)((cmd->words.w1 >> 8) & 7);
++        return false;
++    }
++    // Stages 8 and 9 bracket glowing shots (no depth writes in between) and draw nothing themselves
++    if ((stage & 15) == 8 || (stage & 15) == 9) {
++        gfx->mPfxGlow = ((stage & 15) == 8);
++        return false;
++    }
++    // Any other marker (scene, final, screen) ends the scene's bloom weights
++    gfx->mPfxBloomScene = false;
++    gfx->mPfxBloomTag = 0;
++    if ((stage & 15) == 2) {
++        gfx->mPfxGlow = false; // end of the frame
++    }
++    // (mActiveFrameBuffer is only valid while mFbActive. With anti-aliasing on, the picture so far is in the
++    // multisampled frame that belongs to it)
++    int fb = (gfx->mFbActive && gfx->mActiveFrameBuffer != gfx->mFrameBuffers.end())
++                 ? gfx->DrawFrameBuffer(gfx->mActiveFrameBuffer->first)
++                 : (gfx->mRendersToFb ? gfx->mGameFb : 0);
++
++    gfx->Flush();
++    if (fb != 0) {
++        gfx->mRapi->SetStereoView(gfx->mStereoEye * gfx->mStereoStrength, gfx->mStereoScreen,
++                                  gfx->mStereoConsoleFar, gfx->mStereoConsoleNearness);
++        gfx->mRapi->PostProcess(fb, stage);
++    }
++    return false;
++}
++
+ bool gfx_read_fb_handler_custom(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     F3DGfx* cmd = *cmd0;
+@@ -4128,6 +4284,8 @@ static constexpr UcodeHandler otrHandlers = {
+     { OTR_G_SETINTENSITY, { "G_SETINTENSITY", gfx_set_intensity_handler_custom } }, // G_SETINTENSITY (0x40)
+     { OTR_G_MOVEMEM_HASH, { "OTR_G_MOVEMEM_HASH", gfx_movemem_handler_otr } },      // OTR_G_MOVEMEM_HASH
+     { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
++    { OTR_G_POSTFX, { "G_POSTFX", gfx_postfx_handler_custom } },
++    { OTR_G_SCREENDOOR, { "G_SCREENDOOR", gfx_screen_door_handler_custom } },
+ };
+ 
+ static constexpr UcodeHandler f3dex2Handlers = {
+@@ -4388,6 +4546,9 @@ bool Interpreter::IsFrameReady() {
+ }
+ 
+ bool Interpreter::ViewportMatchesRendererResolution() {
++    if (mStereo) { // @coop: stereo 3D always draws to a frame of its own, to be packed with the other eye's
++        return false;
++    }
+ #ifdef __APPLE__
+     // Always treat the viewport as not matching the render resolution on mac
+     // to avoid issues with retina scaling.
+@@ -4402,6 +4563,14 @@ bool Interpreter::ViewportMatchesRendererResolution() {
+ 
+ void Interpreter::StartFrame() {
+     mVrCullingDisabled = CVarGetInteger("gVRDisableCulling", 0) != 0;
++    // @coop: stereo 3D
++    mStereo = CVarGetInteger("gStereo3D", 0) && mRapi->StereoReady();
++    mStereoEye = 0.0f;
++    mStereoMode = 0;
++    mStereoNearness = 1.0f;
++    mStereoHud = 1.0f - 1.0f / std::clamp(CVarGetFloat("gStereoHud", 0.8f), 0.4f, 10.0f);
++    mStereoStrength = mStereo ? std::clamp(CVarGetFloat("gStereoStrength", 0.4f), 0.0f, 1.0f) * 0.06f : 0.0f;
++
+     mWapi->GetDimensions(&mGfxCurrentWindowDimensions.width, &mGfxCurrentWindowDimensions.height, &mCurWindowPosX,
+                          &mCurWindowPosY);
+     if (mCurDimensions.height == 0) {
+@@ -4428,6 +4597,21 @@ void Interpreter::StartFrame() {
          }
      }
  
@@ -555,30 +2548,64 @@ index 720d1412..547a771d 100644
      mPrvDimensions = mCurDimensions;
      mPrevNativeDimensions = mNativeDimensions;
      if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
-@@ -4519,7 +4542,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4462,6 +4646,10 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+ 
+     mCurMtxReplacements = &mtx_replacements;
+ 
++    mStereoMode = 0;
++    mStereoConsole = false;
++    mStereoConsoleFar = 0.0f;
++    mRapi->SetStereoView(mStereoEye * mStereoStrength, mStereoScreen, 0.0f, 1.0f);
+     mRapi->UpdateFramebufferParameters(0, mGfxCurrentWindowDimensions.width, mGfxCurrentWindowDimensions.height, 1,
+                                        false, true, true, !mRendersToFb);
+     mRapi->StartFrame();
+@@ -4469,6 +4657,8 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     mRapi->ClearFramebuffer(false, true);
+     mRdp->viewport_or_scissor_changed = true;
+     mRenderingState.viewport = {};
++    mRdp->screen_door = 0.0f; // @coop: every frame starts with no screen-door fade
++    mRapi->SetScreenDoor(0.0f);
+     mRenderingState.scissor = {};
+ 
+     auto dbg = Ship::Context::GetInstance()->GetGfxDebugger();
+@@ -4519,7 +4709,22 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
      }
  }
  
-+// @coop: set by the game: which off-screen frame the second (Player 2) window shows; -1 hides it, -2 shows black
-+extern "C" int gCoopSecondWindowFb;
-+int gCoopSecondWindowFb = -1;
++// @coop: set by the game: the extra player windows (up to 3). State 0 hidden, 1 black, 2 shows one frame, or two side
++// by side, each tile at the given aspect ratio. Players: bitmask of the players shown, for the window title.
++extern "C" int gCoopExtraWindowState[3];
++extern "C" int gCoopExtraWindowFb[3][2];
++extern "C" float gCoopExtraWindowTileAspect[3];
++extern "C" int gCoopExtraWindowPlayers[3];
++int gCoopExtraWindowState[3] = { 0, 0, 0 };
++int gCoopExtraWindowFb[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } };
++float gCoopExtraWindowTileAspect[3] = { 16.0f / 9.0f, 16.0f / 9.0f, 16.0f / 9.0f };
++int gCoopExtraWindowPlayers[3] = { 0, 0, 0 };
 +
  void Interpreter::EndFrame() {
-+    mRapi->UpdateSecondWindow(gCoopSecondWindowFb);
++    for (int i = 0; i < 3; i++) {
++        mRapi->UpdateCoopWindow(i, gCoopExtraWindowState[i], gCoopExtraWindowFb[i][0], gCoopExtraWindowFb[i][1],
++                                gCoopExtraWindowTileAspect[i], gCoopExtraWindowPlayers[i]);
++    }
      mRapi->EndFrame();
      mWapi->SwapBuffersBegin();
      mRapi->FinishRender();
-@@ -4659,10 +4687,28 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+@@ -4658,11 +4863,31 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+     return fb;
  }
  
- void Interpreter::SetFrameBuffer(int fb, float noiseScale) {
-+    // @coop: a multisampled frame can't be shown directly, so with anti-aliasing on the drawing goes into a separate
-+    // one, and FinishFrameBuffer copies the smoothed picture into the frame that was asked for
++// @coop: a multisampled frame can't be shown directly, so with anti-aliasing on the drawing goes into a separate one,
++// and FinishFrameBuffer copies the smoothed picture into the frame that was asked for
++int Interpreter::DrawFrameBuffer(int fb) const {
 +    auto it = mFrameBuffers.find(fb);
-+    if ((mMsaaLevel > 1) && (it != mFrameBuffers.end()) && (it->second.msaa_fb >= 0)) {
-+        fb = it->second.msaa_fb;
-+    }
-     mRapi->StartDrawToFramebuffer(fb, noiseScale);
++    const bool multisampled = (mMsaaLevel > 1) && (it != mFrameBuffers.end()) && (it->second.msaa_fb >= 0);
++    return multisampled ? it->second.msaa_fb : fb;
++}
++
+ void Interpreter::SetFrameBuffer(int fb, float noiseScale) {
+-    mRapi->StartDrawToFramebuffer(fb, noiseScale);
++    mRapi->StartDrawToFramebuffer(DrawFrameBuffer(fb), noiseScale);
      mRapi->ClearFramebuffer(false, true);
  }
  
@@ -597,7 +2624,35 @@ index 720d1412..547a771d 100644
  void Interpreter::CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr) {
      // Do not copy again if we have already copied before
      if (copyOnce && hasCopiedPtr != nullptr && *hasCopiedPtr) {
-@@ -4915,6 +4961,27 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
+@@ -4696,8 +4921,7 @@ void Interpreter::CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, b
+ 
+     // When rendering to the main window buffer or MSAA is enabled with a buffer size equal to the view port,
+     // then the source coordinates must account for any docked ImGui elements
+-    if (fb_src_id == 0 || (mMsaaLevel > 1 && mCurDimensions.width == mGameWindowViewport.width &&
+-                           mCurDimensions.height == mGameWindowViewport.height)) {
++    if (fb_src_id == 0 || GameFrameIsWindowSized()) {
+         srcX0 = mGameWindowViewport.x;
+         srcY0 = mGameWindowViewport.y;
+         srcX1 = mGameWindowViewport.x + mGameWindowViewport.width;
+@@ -4730,8 +4954,7 @@ void Interpreter::AdjustPixelDepthCoordinates(float& x, float& y) {
+     x = x * RATIO_X(mActiveFrameBuffer, mCurDimensions) -
+         (mNativeDimensions.width * RATIO_X(mActiveFrameBuffer, mCurDimensions) - mCurDimensions.width) / 2;
+     y *= RATIO_Y(mActiveFrameBuffer, mCurDimensions);
+-    if (!mRendersToFb || (mMsaaLevel > 1 && mCurDimensions.width == mGameWindowViewport.width &&
+-                          mCurDimensions.height == mGameWindowViewport.height)) {
++    if (!mRendersToFb || GameFrameIsWindowSized()) {
+         x += mGameWindowViewport.x;
+         y += mGfxCurrentWindowDimensions.height - (mGameWindowViewport.y + mGameWindowViewport.height);
+     }
+@@ -4843,6 +5066,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint32_t shader_id1, struct CCFeat
+     cc_features->opt_alpha_threshold = (shader_id1 & SHADER_OPT(ALPHA_THRESHOLD)) != 0;
+     cc_features->opt_invisible = (shader_id1 & SHADER_OPT(INVISIBLE)) != 0;
+     cc_features->opt_grayscale = (shader_id1 & SHADER_OPT(GRAYSCALE)) != 0;
++    cc_features->opt_screen_door = (shader_id1 & SHADER_OPT(SCREEN_DOOR)) != 0;
+ 
+     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
+     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);
+@@ -4915,6 +5139,39 @@ extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t
      return Fast::mInstance.lock().get()->CreateFrameBuffer(width, height, native_width, native_height, resize);
  }
  
@@ -610,15 +2665,27 @@ index 720d1412..547a771d 100644
 +    }
 +}
 +
-+// @coop: let an off-screen frame cover another part of the screen (see FBInfo::native_width). It keeps its number, and
-+// StartFrame resizes it before anything is drawn again.
-+extern "C" void gfx_resize_framebuffer(int fb, uint32_t native_width, uint32_t native_height) {
++// @coop: give a resizable off-screen frame a new "native" size (the window size it is scaled against)
++extern "C" void gfx_create_framebuffer_resize(int fb, uint32_t width, uint32_t height, uint32_t native_width,
++                                              uint32_t native_height) {
 +    auto gfx = Fast::mInstance.lock().get();
 +    auto it = gfx->mFrameBuffers.find(fb);
-+    if (it != gfx->mFrameBuffers.end()) {
-+        it->second.native_width = native_width;
-+        it->second.native_height = native_height;
-+        gfx->mPrvDimensions = {}; // StartFrame only looks at the frames' sizes when the screen's size has changed
++    if (it == gfx->mFrameBuffers.end()) {
++        return;
++    }
++    uint32_t w = width;
++    uint32_t h = height;
++    it->second.orig_width = width;
++    it->second.orig_height = height;
++    it->second.native_width = native_width;
++    it->second.native_height = native_height;
++    if (it->second.resize) {
++        gfx->AdjustWidthHeightForScale(w, h, native_width, native_height);
++    }
++    if (w != it->second.applied_width || h != it->second.applied_height) {
++        gfx->mRapi->UpdateFramebufferParameters(fb, w, h, 1, true, true, true, true);
++        it->second.applied_width = w;
++        it->second.applied_height = h;
 +    }
 +}
 +
@@ -626,10 +2693,42 @@ index 720d1412..547a771d 100644
      Fast::mInstance.lock().get()->TextureCacheClear();
  }
 diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
-index 2ab8b12c..d0fc120e 100644
+index 2ab8b12c..d3f55c79 100644
 --- a/src/graphic/Fast3D/interpreter.h
 +++ b/src/graphic/Fast3D/interpreter.h
-@@ -351,6 +351,10 @@ struct FBInfo {
+@@ -77,6 +77,7 @@ enum class ShaderOpts {
+     TEXEL0_BLEND,
+     TEXEL1_BLEND,
+     USE_SHADER,
++    SCREEN_DOOR, // @coop: G_SCREENDOOR
+     MAX
+ };
+ 
+@@ -107,6 +108,7 @@ struct CCFeatures {
+     bool opt_alpha_threshold;
+     bool opt_invisible;
+     bool opt_grayscale;
++    bool opt_screen_door; // @coop
+     bool usedTextures[2];
+     bool used_masks[2];
+     bool used_blend[2];
+@@ -299,6 +301,7 @@ struct RDP {
+     uint32_t other_mode_l, other_mode_h;
+     uint64_t combine_mode;
+     bool grayscale;
++    float screen_door; // @coop: share of pixels hidden by G_SCREENDOOR (0 = off)
+     ShaderMod current_shader;
+ 
+     uint8_t prim_lod_fraction;
+@@ -339,6 +342,7 @@ struct ColorCombiner {
+ 
+ struct RenderingState {
+     uint8_t depth_test_and_mask; // 1: depth test, 2: depth mask
++    uint8_t bloom_weight;        // @coop: selective bloom weight (0-255) of what's being drawn
+     bool decal_mode;
+     bool alpha_blend;
+     struct XYWidthHeight viewport, scissor;
+@@ -351,6 +355,10 @@ struct FBInfo {
      uint32_t applied_width, applied_height; // Up-scaled for the viewport
      uint32_t native_width, native_height;   // Max "native" size of the screen, used for up-scaling
      bool resize;                            // Scale to match the viewport
@@ -640,14 +2739,61 @@ index 2ab8b12c..d0fc120e 100644
  };
  
  struct MaskedTextureEntry {
-@@ -405,6 +409,7 @@ class Interpreter {
+@@ -405,6 +413,8 @@ class Interpreter {
      int CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                            uint8_t resize);
      void SetFrameBuffer(int fb, float noiseScale);
-+    void FinishFrameBuffer(); // @coop
++    int DrawFrameBuffer(int fb) const; // @coop
++    void FinishFrameBuffer();          // @coop
      void CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr);
      void ResetFrameBuffer();
      void AdjustPixelDepthCoordinates(float& x, float& y);
+@@ -553,6 +563,30 @@ class Interpreter {
+     uintptr_t mSegmentPointers[MAX_SEGMENT_POINTERS]{};
+ 
+     bool mFbActive{};
++    bool mPfxGlow{}; // @coop: drawing shots: no depth writes, so post effects (AO, shadows) don't see them
++    // @coop: selective bloom. Between the game's "scene begins" marker and the scene's post effects, each draw
++    // writes a bloom weight into the alpha channel: by the tag the game set (sky, ground, hull...), or else by
++    // whether it's lit (surfaces) or unlit (glows, shots, explosions)
++    bool mPfxBloomScene{};
++    uint8_t mPfxBloomTag{};
++    uint8_t mPfxBloomW[8]{ 255, 255, 255, 255, 255, 255, 255, 255 };
++    // @coop: stereo 3D (gStereo3D). The game's commands are run once per eye; what's drawn in the 3D scene is moved
++    // sideways by how far away it is, and the two finished pictures are packed into one (side by side, or top and
++    // bottom) for a 3D TV
++    bool mStereo{};           // on for this frame
++    float mStereoEye{};       // the eye being drawn: -1 left, 1 right, 0 no 3D
++    float mStereoStrength{};  // how far the furthest things move, as a share of half the view's width
++    float mStereoScreen{};    // distance (game units) of things that sit exactly at the screen
++    float mStereoNearness{ 1.0f }; // the 3D scene: 1 as far as drawn, less: further, 0: infinitely far
++    bool mStereoConsole{};    // drawing something solid right at the eyes, with a nearness of its own (the cockpit)
++    float mStereoConsoleFar{};             // this view: how far away its furthest part is (0: none)
++    float mStereoConsoleNearness{ 1.0f };  // and that nearness
++    float mStereoHud{};       // how much of the strength moves the HUD (negative: in front of the screen)
++    uint8_t mStereoMode{};    // set by the game: 0 flat (menus), 1 the 3D scene, 2 sky (infinitely far), 3 HUD
++    float StereoShiftX(float x, float w) const;
++    int StereoFrame() const; // the frame holding the finished game picture
++    bool GameFrameIsWindowSized() const;
++
+     bool mRendersToFb{}; // game_renders_to_framebuffer;
+     std::map<int, FBInfo>::iterator mActiveFrameBuffer;
+     std::map<int, FBInfo> mFrameBuffers;
+diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
+index d212d59a..5e9ab40e 100644
+--- a/src/graphic/Fast3D/lus_gbi.h
++++ b/src/graphic/Fast3D/lus_gbi.h
+@@ -70,6 +70,10 @@ constexpr int8_t OTR_G_MOVEMEM_HASH = OPCODE(0x42);
+ constexpr int8_t OTR_G_LOAD_SHADER = OPCODE(0x43);
+ constexpr int8_t RDP_G_SETTILESIZE_INTERP = OPCODE(0x44);
+ constexpr int8_t RDP_G_SETTARGETINTERPINDEX = OPCODE(0x45);
++// @coop: post effects on the frame being drawn (w0 low byte: 1 = scene, before the HUD; 2 = final, whole picture)
++constexpr int8_t OTR_G_POSTFX = OPCODE(0x46);
++// @coop: screen-door fade for what is drawn next (w1: 0-255 of the pixels left out in an ordered pattern; 0 = off)
++constexpr int8_t OTR_G_SCREENDOOR = OPCODE(0x47);
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
 diff --git a/src/graphic/Fast3D/shaders/opengl/default.shader.fs b/src/graphic/Fast3D/shaders/opengl/default.shader.fs
 index 404caae6..9c02f071 100644
 --- a/src/graphic/Fast3D/shaders/opengl/default.shader.fs
@@ -687,3 +2833,106 @@ index 404caae6..9c02f071 100644
              @if(o_masks[i])
                  @if(opengles) 
                      vec2 maskSize@{i} = vec2(textureSize(uTexMask@{i}, 0));
+diff --git a/src/window/gui/Gui.cpp b/src/window/gui/Gui.cpp
+index 953d4514..3994f3b2 100644
+--- a/src/window/gui/Gui.cpp
++++ b/src/window/gui/Gui.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "Gui.h"
+ 
++#include <cmath>
+ #include <cstring>
+ #include <utility>
+ #include <string>
+@@ -590,10 +591,49 @@ void Gui::HandleMouseCapture() {
+     }
+ }
+ 
++// @coop: stereo 3D: each eye's picture fills half the window
++bool Gui::StereoOn() {
++    auto interpreter = mInterpreter.lock();
++    return (interpreter != nullptr) && interpreter->mStereo;
++}
++
++// @coop: stereo 3D: the menus are drawn in both halves, squeezed. Turn the mouse's place in either half into the
++// place it points at in the whole picture
++void Gui::StereoMapMouse() {
++    const bool on = StereoOn();
++    const bool topBottom = CVarGetInteger("gStereoFormat", 0) == 1;
++    const ImGuiViewport* vp = ImGui::GetMainViewport();
++    // (only when it's this that draws the cursor: the VR menu switches it on by itself)
++    if (on || mStereoCursor) {
++        mStereoCursor = on && GetMenuOrMenubarVisible();
++        mImGuiIo->MouseDrawCursor = mStereoCursor;
++    }
++    for (ImGuiInputEvent& e : ImGui::GetCurrentContext()->InputEventsQueue) {
++        if ((int)(e.EventId - mStereoLastMouseEvent) <= 0) {
++            continue; // left over from an earlier frame: done already
++        }
++        mStereoLastMouseEvent = e.EventId;
++        if (!on || (e.Type != ImGuiInputEventType_MousePos)) {
++            continue;
++        }
++        const float x = e.MousePos.PosX - vp->Pos.x;
++        const float y = e.MousePos.PosY - vp->Pos.y;
++        if ((x < 0.0f) || (y < 0.0f) || (x >= vp->Size.x) || (y >= vp->Size.y)) {
++            continue;
++        }
++        if (topBottom) {
++            e.MousePos.PosY = vp->Pos.y + fmodf(y * 2.0f, vp->Size.y);
++        } else {
++            e.MousePos.PosX = vp->Pos.x + fmodf(x * 2.0f, vp->Size.x);
++        }
++    }
++}
++
+ void Gui::StartFrame() {
+     HandleMouseCapture();
+     ImGuiBackendNewFrame();
+     ImGuiWMNewFrame();
++    StereoMapMouse();
+     ImGui::NewFrame();
+ }
+ 
+@@ -601,6 +641,18 @@ void Gui::EndFrame() {
+     // Draw the ImGui "viewports" which are the floating windows.
+     ImGui::Render();
+     ImGuiRenderDrawData(ImGui::GetDrawData());
++    if (StereoOn()) {
++        // @coop: stereo 3D: that was the right eye's window. Now the left eye's, then both into the window
++        auto interpreter = mInterpreter.lock();
++        Fast::GfxRenderingAPI* api = interpreter->GetCurrentRenderingAPI();
++        api->StereoKeepWindow(1);
++        api->StereoSwapInEye(interpreter->StereoFrame());
++        api->StartDrawToFramebuffer(0, 1);
++        api->ClearFramebuffer(true, true);
++        ImGuiRenderDrawData(ImGui::GetDrawData());
++        api->StereoKeepWindow(0);
++        api->StereoPresent(CVarGetInteger("gStereoFormat", 0) == 1, CVarGetInteger("gStereoSwap", 0) != 0);
++    }
+     ImGui::EndFrame();
+ }
+ 
+diff --git a/src/window/gui/Gui.h b/src/window/gui/Gui.h
+index e5d6a7d9..948591d3 100644
+--- a/src/window/gui/Gui.h
++++ b/src/window/gui/Gui.h
+@@ -100,6 +100,8 @@ class Gui {
+     void SetMenu(std::shared_ptr<GuiWindow> menu);
+     std::shared_ptr<GuiWindow> GetMenu();
+     bool GetMenuOrMenubarVisible();
++    bool StereoOn(); // @coop: stereo 3D is being drawn
++    void StereoMapMouse();
+     bool IsMouseOverAnyGuiItem();
+     bool IsMouseOverActivePopup();
+ 
+@@ -131,6 +133,8 @@ class Gui {
+     ImGuiIO* mImGuiIo;
+     std::map<std::string, std::shared_ptr<GuiWindow>> mGuiWindows;
+     std::weak_ptr<Fast::Interpreter> mInterpreter;
++    unsigned int mStereoLastMouseEvent = 0; // @coop
++    bool mStereoCursor = false;             // @coop: the menus' own cursor is on for stereo 3D
+ 
+   private:
+     GuiWindowInitData mImpl;

@@ -451,7 +451,7 @@ void Andross_80188A4C(AndBrain* this) {
 
                         AUDIO_PLAY_SFX(NA_SE_EN_KNOCK_DOWN, this->sfxSource, 4);
 
-                        this->health -= this->damage;
+                        this->health -= Coop_EnemyDmg(this->damage);
                         if ((this->health != 0) && (this->health <= 0)) {
                             gScreenFlashTimer = 8;
                             AUDIO_PLAY_SFX(NA_SE_EN_DOWN_IMPACT, this->sfxSource, 4);
@@ -715,7 +715,7 @@ void Andross_AndExplosion_Update(AndExplosion* this) {
     Vec3f vec;
     Vec3f displacement;
     Vec3f vel;
-    // @coop: was Player 1 only. Catching the closest player first gets both of them in the end
+    // @coop: was Player 1 only. Catching the closest player first gets them all in the end
     Player* player = Coop_NearestPlayer(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z);
 
     if ((fabsf(this->obj.pos.x - player->pos.x) < 2000.0f) && (fabsf(this->obj.pos.z - player->trueZpos) < 2000.0f)) {
@@ -745,7 +745,7 @@ void Andross_AndExplosion_Update(AndExplosion* this) {
             gRightWingHealth[player->num] = gLeftWingHealth[player->num] = 0;
             Player_ApplyDamage(player, 1, 60);
             Player_ApplyDamage(player, 2, 60);
-            if (player->num == 0) { // @coop: this timer ends the run; Player 2 going down doesn't
+            if (player->num == 0) { // @coop: when another player goes down, Coop_UpdatePlayer ends the run
                 this->timer_0BC = 10;
             }
             player->radioDamageTimer = 200;
@@ -1692,7 +1692,7 @@ void Andross_8018D0D8(AndAndross* this) {
     s32 i;
 
     for (i = 0; i < Coop_TargetCount(); i++) { // @coop: was Player 1 only
-        if ((gPlayer[i].mercyTimer == 0) && (gPlayer[i].state == PLAYERSTATE_ACTIVE) &&
+        if (Coop_IsTarget(i) && (gPlayer[i].mercyTimer == 0) && (gPlayer[i].state == PLAYERSTATE_ACTIVE) &&
             (fabsf(this->vwork[10].x - gPlayer[i].pos.x) < 700.0f) &&
             (fabsf(this->vwork[10].y - gPlayer[i].pos.y) < 700.0f)) {
             Player_ApplyDamage(&gPlayer[i], 0, 40);
@@ -1731,7 +1731,7 @@ void Andross_8018D2B0(AndAndross* this) {
         if ((this->dmgType != DMG_NONE) && (this->dmgPart == 0 || this->dmgPart == 1)) {
             this->dmgType = DMG_NONE;
             if (this->state < 12) {
-                this->health -= this->damage;
+                this->health -= Coop_EnemyDmg(this->damage);
                 this->timer_05C = 20;
                 if ((this->state == 9) || (this->state == 10)) {
                     if (this->health <= 0) {
@@ -1779,7 +1779,7 @@ void Andross_8018D2B0(AndAndross* this) {
         switch (this->dmgPart) {
             case 0:
                 if (this->state < 11) {
-                    this->swork[6] -= this->damage;
+                    this->swork[6] -= Coop_EnemyDmg(this->damage);
                     this->swork[0] = 30;
                     AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
                     if (this->swork[6] <= 0) {
@@ -1795,7 +1795,7 @@ void Andross_8018D2B0(AndAndross* this) {
 
             case 1:
                 if (this->state < 12) {
-                    this->swork[6] -= this->damage;
+                    this->swork[6] -= Coop_EnemyDmg(this->damage);
                     this->swork[1] = 30;
                     AUDIO_PLAY_SFX(NA_SE_OB_DAMAGE_M, this->sfxSource, 4);
                     if (this->swork[6] <= 0) {
@@ -1818,7 +1818,7 @@ void Andross_8018D2B0(AndAndross* this) {
                         sp68.y = this->vwork[0].y;
                         sp68.z = this->vwork[0].z;
 
-                        this->swork[4] -= this->damage;
+                        this->swork[4] -= Coop_EnemyDmg(this->damage);
 
                         if (this->swork[4] < 0) {
                             this->info.hitbox[16] = 0.0f;
@@ -1840,7 +1840,7 @@ void Andross_8018D2B0(AndAndross* this) {
                         sp68.y = this->vwork[1].y;
                         sp68.z = this->vwork[1].z;
 
-                        this->swork[5] -= this->damage;
+                        this->swork[5] -= Coop_EnemyDmg(this->damage);
 
                         if (this->swork[5] < 0) {
                             this->info.hitbox[22] = 0.0f;
@@ -3626,7 +3626,7 @@ void Andross_AndLaserEmitter_Update(AndLaserEmitter* this) {
 
     if (this->dmgType != DMG_NONE) {
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmg(this->damage);
         if (this->health <= 0) {
             func_effect_8007D0E0(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 5.0f);
             for (i = 0; i < 7; i++) {

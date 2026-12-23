@@ -290,6 +290,7 @@ void Title_Draw(void) {
         gCamera1Skipped = false;
     }
 
+    // @coop: Stereo_...: stereo 3D: the 3D scenes have depth; logos and text stay at the screen
     switch (sCutsceneState) {
         case TITLE_RANKING:
             Title_Ranking_Draw();
@@ -297,16 +298,18 @@ void Title_Draw(void) {
 
         case TITLE_SCREEN:
             Title_Matrix_Push();
+            Stereo_BeginCutscene();
             Title_Screen_Draw();
 
             Matrix_Pop(&gGfxMatrix);
+            Stereo_Mark(STEREO_FLAT);
 
             Title_StarfoxLogo_Draw();
             Title_CopyrightSymbol_Draw();
             Title_Copyright_Draw();
             Title_PressStart_Draw();
             Title_Matrix_Push();
-            Title_64Logo_Draw();
+            Title_64Logo_Draw(); // (flat, with the rest of the logo)
 
             Matrix_Pop(&gGfxMatrix);
             break;
@@ -314,22 +317,28 @@ void Title_Draw(void) {
         case TITLE_GREAT_FOX_TRAVELING:
             if (D_menu_801B8348) {
                 Title_Matrix_Push();
+                Stereo_BeginCutscene();
                 Title_CsGreatFoxTraveling_Draw();
 
                 Matrix_Pop(&gGfxMatrix);
+                Stereo_Mark(STEREO_FLAT);
 
                 Radio_Draw();
                 Title_TitleCard_Draw();
             }
+            Stereo_Mark(STEREO_SKY);
             Title_SunGlare_Draw();
+            Stereo_Mark(STEREO_FLAT);
             Title_Logos_Draw();
             break;
 
         case TITLE_CS_TEAM_RUNNING:
             Title_Matrix_Push();
+            Stereo_BeginCutscene();
             Title_CsTeamRunning_Draw();
 
             Matrix_Pop(&gGfxMatrix);
+            Stereo_Mark(STEREO_FLAT);
 
             if (sDrawTeamName) {
                 Title_TeamName_Draw();
@@ -338,27 +347,33 @@ void Title_Draw(void) {
 
         case TITLE_GREAT_FOX_CLOSE_UP:
             Title_Matrix_Push();
+            Stereo_BeginCutscene();
 
             Title_CsGreatFoxCloseUp_Draw();
 
             Matrix_Pop(&gGfxMatrix);
+            Stereo_Mark(STEREO_FLAT);
             break;
 
         case TITLE_TAKE_OFF:
             Title_Matrix_Push();
+            Stereo_BeginCutscene();
             Title_CsTakeOff_Draw();
 
             Matrix_Pop(&gGfxMatrix);
+            Stereo_Mark(STEREO_FLAT);
 
             Title_TitleCard_Draw();
             break;
 
         case TITLE_TAKE_OFF_SPACE:
             Title_Matrix_Push();
+            Stereo_BeginCutscene();
 
             Title_CsTakeOffSpace_Draw();
 
             Matrix_Pop(&gGfxMatrix);
+            Stereo_Mark(STEREO_FLAT);
             break;
     }
 

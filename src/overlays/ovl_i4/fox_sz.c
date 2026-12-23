@@ -494,9 +494,13 @@ bool SectorZ_GFoxArwingRepair(Player* player) {
             (fabsf(player->trueZpos) < 172.0f)) {
             player->state = PLAYERSTATE_GFOX_REPAIR;
             player->csState = 0;
-            gActors[SZ_GREAT_FOX].state = 20;
-            gAllRangeEventTimer--;
-            return true;
+            // @coop: the level's events (enemy waves, missiles) keep going for the other players
+            if (!gCoopMode) {
+                gActors[SZ_GREAT_FOX].state = 20;
+                gAllRangeEventTimer--;
+                return true;
+            }
+            return false;
         }
     }
     return false;
@@ -527,6 +531,14 @@ void SectorZ_UpdateEvents(ActorAllRange* this) {
             gAllRangeSpawnEvent = 1000000;
 
         case 2:
+            // @coop: any player flying into the hangar is repaired, each on their own
+            if (gCoopMode) {
+                for (i = 1; i < gCamCount; i++) {
+                    if (Coop_PlayerActive(i)) {
+                        SectorZ_GFoxArwingRepair(&gPlayer[i]);
+                    }
+                }
+            }
             if (!SectorZ_GFoxArwingRepair(player)) {
                 SectorZ_EnemyUpdate(this);
 
@@ -1754,7 +1766,7 @@ void SectorZ_SpaceJunkUpdate(SzSpaceJunk* this) {
     if (this->dmgType != DMG_NONE) {
         this->timer_0C6 = 20;
         this->dmgType = DMG_NONE;
-        this->health -= this->damage;
+        this->health -= this->damage; // @coop: obstacles are not made tougher
         AUDIO_PLAY_SFX(NA_SE_EN_DAMAGE_S, this->sfxSource, 4);
 
         if (this->health <= 0) {

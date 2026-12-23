@@ -1621,7 +1621,7 @@ void Venom1_Ve1Golemech_Update(Ve1Golemech* this) {
                 is4 = D_i1_8019A500[this->dmgPart];
                 if (sGoleMechLimbInfo[is4].unk_00 > 0) {
                     if ((is4 != 14) || (this->state != 0)) {
-                        sGoleMechLimbInfo[is4].unk_00 -= this->damage;
+                        sGoleMechLimbInfo[is4].unk_00 -= Coop_EnemyDmg(this->damage);
                         sGoleMechLimbInfo[is4].unk_02[2] = 15;
                         if (sGoleMechLimbInfo[is4].unk_00 <= 0) {
                             AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_S, this->sfxSource, 4);
@@ -1653,7 +1653,7 @@ void Venom1_Ve1Golemech_Update(Ve1Golemech* this) {
                     sGoleMechLimbInfo[15].flag |= 0x80;
 
                     if (this->health > 0) {
-                        this->health -= this->damage;
+                        this->health -= Coop_EnemyDmg(this->damage);
                         this->timer_05A = 18;
                         if (this->health <= 0) {
                             gScreenFlashTimer = 8;

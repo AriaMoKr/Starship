@@ -220,6 +220,7 @@ static void Controller_MergeVr(void) {
     }
     sNextController[0].err_no = 0;
 }
+bool CoopTest_OverridePad(s32 port, OSContPad* pad);
 
 void Controller_UpdateInput(void) {
     s32 i;
@@ -228,6 +229,10 @@ void Controller_UpdateInput(void) {
 
     for (i = 0; i < 4; i++) {
         gControllerPlugged[i] = osContGetStatus(i);
+        // @coop: automated tests can fly the ships (only with STARSHIP_COOP_BOT set, see CoopTest.c)
+        if (CoopTest_OverridePad(i, &sNextController[i])) {
+            gControllerPlugged[i] = 1;
+        }
         if ((gControllerPlugged[i] == 1) && (sNextController[i].err_no == 0)) {
             sPrevController[i] = gControllerHold[i];
             gControllerHold[i] = sNextController[i];

@@ -6,7 +6,7 @@
 #include "port/interpolation/FrameInterpolation.h"
 
 Vec3f sShotViewPos;
-// @coop: the last frame each shot was in either player's view (see Coop_OutOfSight)
+// @coop: the last frame each shot was in any player's view (see Coop_OutOfSight)
 static s32 sShotLastSeen[ARRAY_COUNT(gPlayerShots)];
 
 void PlayerShot_SetupEffect351(Effect* effect, f32 xPos, f32 yPos, f32 zPos) {
@@ -157,6 +157,8 @@ void PlayerShot_Impact(PlayerShot* shot) {
         } else {
             if (gVersusMode) {
                 var_v0_2 = shot->sourceId + 10;
+            } else if ((shot->sourceId >= 0) && (shot->sourceId < 4)) {
+                var_v0_2 = 20 + shot->sourceId; // @coop: the burst in its player's laser colour
             } else {
                 var_v0_2 = 12;
             }
@@ -807,7 +809,7 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                                 if ((actor->aiType >= AI360_WOLF) && (actor->aiType < AI360_ENEMY) &&
                                     (((gCurrentLevel == LEVEL_VENOM_2) &&
                                       (shot->sourceId <= NPC_SHOT_ID + AI360_PEPPY)) ||
-                                     ((gCurrentLevel != LEVEL_VENOM_2) && ((shot->sourceId == AI360_FOX) || (gCoopMode && (shot->sourceId == 1))))) &&
+                                     ((gCurrentLevel != LEVEL_VENOM_2) && ((shot->sourceId == AI360_FOX) || (Coop_IsPlayer(shot->sourceId) && (shot->sourceId > 0))))) &&
                                     (shot->obj.id != PLAYERSHOT_LOCK_ON) &&
                                     (fabsf(actor->obj.pos.x - shot->obj.pos.x) < 500.0f) &&
                                     (fabsf(actor->obj.pos.y - shot->obj.pos.y) < 300.0f) &&
@@ -838,8 +840,8 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
         // @coop: co-op players can shoot each other in all-range mode, for half damage (see below)
         if (gLevelMode == LEVELMODE_ALL_RANGE) {
             for (i = 0, player = gPlayer; i < gCamCount; i++, player++) {
-                // @coop: while Player 2 waits to rejoin their ship is gone, so nothing hits it
-                if (gCoopMode && (i == 1) && gCoopP2Hidden) {
+                // @coop: while a player waits to join, their ship isn't there, so nothing hits it
+                if (gCoopMode && (i > 0) && gCoopHidden[i]) {
                     continue;
                 }
                 test.x = 50.0f;
@@ -1014,9 +1016,9 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                     if (shot->obj.id == PLAYERSHOT_LOCK_SEARCH) {
                         Object_Kill(&shot->obj, shot->sfxSource);
                     } else {
-                        // @coop: Player 2's shots damage it as well
+                        // @coop: any player can damage the mothership (was Player 1 only; wingmen still can't)
                         if ((boss->obj.id == OBJ_BOSS_KA_SAUCERER) && (shot->sourceId != TEAM_ID_FOX) &&
-                            !(gCoopMode && (shot->sourceId == 1))) {
+                            !Coop_IsPlayer(shot->sourceId)) {
                             break;
                         }
                         boss->dmgType = DMG_BEAM;
@@ -1043,8 +1045,8 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                             }
                         }
                         if (boss->obj.id == OBJ_BOSS_SY_SHOGUN) {
-                            // @coop: the boss only gives its bonus to shooter 0, so Player 2 counts as that too
-                            boss->swork[19] = (gCoopMode && (shot->sourceId == 1)) ? 0 : shot->sourceId;
+                            // @coop: the boss only gives its bonus to shooter 0, so every player counts as that
+                            boss->swork[19] = Coop_IsPlayer(shot->sourceId) ? 0 : shot->sourceId;
                         }
                         boss->dmgPart = temp_v0 - 1;
                         if (boss->obj.id == OBJ_BOSS_AQ_UNK_301) {
@@ -1110,7 +1112,59 @@ void PlayerShot_DrawHitmark(PlayerShot* shot) {
     }
 }
 
+// @coop: each player's shot colour. In co-op every shot (lasers at any strength, charge shots, Landmaster shots,
+// muzzle flashes) is a lighter version of that player's engine colour: Player 1 blue, Player 2 red, Player 3 green,
+// Player 4 gold. In single player the shots keep the stock look, with the hyper laser purple.
+// Returns false for the stock look (no tint; r, g, b still hold the stock green, for the light a shot gives off)
+bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b) {
+    static const u8 sColors[4][3] = {
+        { 70, 140, 255 },  // Player 1: blue
+        { 255, 70, 60 },   // Player 2: red
+        { 90, 255, 110 },  // Player 3: green
+        { 255, 185, 40 },  // Player 4: gold
+    };
+    if ((player < 0) || (player >= 4)) {
+        return false;
+    }
+    if (gCoopMode && !gVersusMode) {
+        *r = sColors[player][0];
+        *g = sColors[player][1];
+        *b = sColors[player][2];
+        return true;
+    }
+    if (gLaserStrength[player] == LASERS_HYPER) {
+        *r = 190;
+        *g = 90;
+        *b = 255;
+        return true;
+    }
+    *r = 90;
+    *g = 255;
+    *b = 110;
+    return false;
+}
+
+static void PlayerShot_DrawLaserStock(PlayerShot* shot);
+
 void PlayerShot_DrawLaser(PlayerShot* shot) {
+    u8 r, g, b;
+    bool tint = false;
+
+    // Shots fired by a player (not by wingmen or enemies) are drawn in that player's colour
+    if ((shot->sourceId >= 0) && (shot->sourceId < 4) && (gCoopMode || (shot->sourceId == 0))) {
+        tint = Coop_ShotColor(shot->sourceId, &r, &g, &b);
+    }
+    if (tint) {
+        gDPSetGrayscaleColor(gMasterDisp++, r, g, b, 255);
+        gSPGrayscale(gMasterDisp++, true);
+    }
+    PlayerShot_DrawLaserStock(shot);
+    if (tint) {
+        gSPGrayscale(gMasterDisp++, false);
+    }
+}
+
+static void PlayerShot_DrawLaserStock(PlayerShot* shot) {
     f32 width;
     f32 length;
     u8 var_a1;
@@ -1419,7 +1473,16 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
                     Matrix_SetGfxMtx(&gMasterDisp);
                     RCP_SetupDL_68();
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
-                    gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 0);
+                    {
+                        // @coop: a Landmaster's shot in its player's colour
+                        u8 cr, cg, cb;
+
+                        if (gCoopMode && Coop_ShotColor(shot->sourceId, &cr, &cg, &cb)) {
+                            gDPSetEnvColor(gMasterDisp++, cr, cg, cb, 0);
+                        } else {
+                            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 0);
+                        }
+                    }
                     gSPClearGeometryMode(gMasterDisp++, G_CULL_BACK);
                     gSPDisplayList(gMasterDisp++, D_landmaster_3006940);
                 }
@@ -1492,7 +1555,15 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
                                 break;
                         }
                     } else {
-                        gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+                        // @coop: the charge shot is drawn in its player's laser colour, like their lasers
+                        u8 cr, cg, cb;
+
+                        if ((shot->sourceId >= 0) && (shot->sourceId < 4) &&
+                            Coop_ShotColor(shot->sourceId, &cr, &cg, &cb)) {
+                            gDPSetEnvColor(gMasterDisp++, cr, cg, cb, 255);
+                        } else {
+                            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+                        }
                     }
                     Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
                     Matrix_SetGfxMtx(&gMasterDisp);
@@ -2071,6 +2142,24 @@ void PlayerShot_ApplyExplosionDamage(PlayerShot* shot, s32 damage) {
     }
 }
 
+// @coop: is any player's bomb going off right now (and, with timed, still in its damaging part)?
+bool PlayerShot_AnyBombExploding(bool timed) {
+    s32 n;
+
+    for (n = 0; n < 4; n++) {
+        PlayerShot* b = &gPlayerShots[PLAYERSHOT_BOMB_SLOT(n)];
+
+        if ((b->obj.status != SHOT_FREE) && (b->unk_5C == 1) &&
+            (!timed || (b->timer > 0))) {
+            return true;
+        }
+        if (!gCoopMode) {
+            break; // single player: only slot 15, as in the original
+        }
+    }
+    return false;
+}
+
 void PlayerShot_UpdateBomb(PlayerShot* shot) {
     Vec3f test;
     f32 var_ft5;
@@ -2120,17 +2209,28 @@ void PlayerShot_UpdateBomb(PlayerShot* shot) {
             Math_SmoothStepToF(&shot->scale, shot->unk_48, 0.05f, 1.5f, 0.001f);
 
             if ((shot->timer > 0) && (shot->timer < 30)) {
-                if (!gVersusMode &&
-                    ((gPlayer[0].state == PLAYERSTATE_ACTIVE) || (gPlayer[0].state == PLAYERSTATE_U_TURN))) {
-                    test.x = gPlayer[0].pos.x - shot->obj.pos.x;
-                    test.y = gPlayer[0].pos.y - shot->obj.pos.y;
-                    test.z = gPlayer[0].trueZpos - shot->obj.pos.z;
+                // @coop: every player near the blast feels it on their own controller (was only Player 1)
+                s32 rp;
+
+                for (rp = 0; rp < (gCoopMode ? gCamCount : 1); rp++) {
+                    Player* near = &gPlayer[rp];
+
+                    if (gVersusMode && !gCoopMode) {
+                        break;
+                    }
+                    if ((near->state != PLAYERSTATE_ACTIVE) && (near->state != PLAYERSTATE_U_TURN)) {
+                        continue;
+                    }
+                    test.x = near->pos.x - shot->obj.pos.x;
+                    test.y = near->pos.y - shot->obj.pos.y;
+                    test.z = near->trueZpos - shot->obj.pos.z;
                     var_ft5 = VEC3F_MAG(&test) * 0.01f;
                     if (var_ft5 > 60.0f) {
                         var_ft5 = 60.0f;
                     }
                     var_ft5 = 60.0f - var_ft5;
-                    Math_SmoothStepToF(&D_ctx_801779A8[gMainController], var_ft5 + 5.0f, 1.0f, 3.0f, 0.0f);
+                    Math_SmoothStepToF(&D_ctx_801779A8[gCoopMode ? Coop_ControllerForPlayer(rp) : gMainController],
+                                       var_ft5 + 5.0f, 1.0f, 3.0f, 0.0f);
                 }
                 PlayerShot_SetBombLight(shot);
             }
@@ -2140,7 +2240,10 @@ void PlayerShot_UpdateBomb(PlayerShot* shot) {
                 if (shot->unk_58 < 0) {
                     shot->unk_58 = 0;
                     Object_Kill(&shot->obj, shot->sfxSource);
-                    gGroundClipMode = 0;
+                    // @coop: only once no other player's bomb is still going off
+                    if (!PlayerShot_AnyBombExploding(false)) {
+                        gGroundClipMode = 0;
+                    }
                 }
             }
             PlayerShot_ApplyExplosionDamage(shot, 50);
@@ -2390,9 +2493,14 @@ void PlayerShot_UpdateAll(void) {
     }
 }
 
+extern void Pfx_GlowBegin(void);
+extern void Pfx_GlowEnd(void);
+
 void PlayerShot_DrawAll(void) {
     s32 i;
 
+    Pfx_GlowBegin();
+    Pfx_BloomTag(PFX_BLOOM_GLOW); // @coop: lasers and bombs bloom in full
     for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
         gPlayerShots[i].index = i;
         if (gPlayerShots[i].obj.status != SHOT_FREE) {
@@ -2406,4 +2514,6 @@ void PlayerShot_DrawAll(void) {
             }
         }
     }
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
+    Pfx_GlowEnd();
 }

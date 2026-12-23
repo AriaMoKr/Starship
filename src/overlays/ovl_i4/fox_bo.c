@@ -860,6 +860,9 @@ s32 Bolse_8018E05C(BoBase* this, s32 index) {
     }
 
     for (j = 0; j < Coop_TargetCount(); j++) { // @coop: was Player 1 only
+        if (!Coop_IsTarget(j)) {
+            continue;
+        }
         // Set up for each player, because taking damage changes gCalcMatrix
         Matrix_RotateX(gCalcMatrix, -temp_fs1 * M_DTOR, MTXF_NEW);
         Matrix_RotateY(gCalcMatrix, (-var_fs0) * M_DTOR, MTXF_APPLY);
@@ -1835,7 +1838,8 @@ void Bolse_Effect397_Update(Effect397* this) {
         case 0:
             // @coop: was func_effect_8007A774 for Player 1 only. A barrel roll only protects the player doing it
             for (i = 0; i < Coop_TargetCount(); i++) {
-                if ((gPlayer[i].barrelRollAlpha == 0) && (fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 150.0f) &&
+                if (Coop_IsTarget(i) && (gPlayer[i].barrelRollAlpha == 0) &&
+                    (fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 150.0f) &&
                     (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 150.0f) &&
                     (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < 150.0f) && (gPlayer[i].mercyTimer == 0)) {
                     Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
@@ -1951,7 +1955,7 @@ void Bolse_BoBaseCore_Update(BoBaseCore* this) {
             }
 
             if (this->dmgPart < 8) {
-                this->swork[this->dmgPart] -= this->damage;
+                this->swork[this->dmgPart] -= Coop_EnemyDmg(this->damage);
                 if (this->swork[this->dmgPart] <= 0) {
                     this->swork[24 + this->dmgPart] = 30;
                     AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_M, this->sfxSource, 4);

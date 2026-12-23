@@ -13,6 +13,22 @@
 void Vr_DrawSkyDome(f32 ex, f32 ey, f32 ez); // src/engine/vr_skydome.c - draws the dome as world geometry
 s32 VrGame_IsCinematic(void);                // src/engine/fox_play.c - 1 during scripted/cutscene camera
 
+extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
+
+// @coop: in co-op a muzzle flash is in its player's shot colour: a pale core over the full colour. Returns false
+// outside co-op (the caller sets the stock colours)
+static bool Display_CoopMuzzleColor(s32 player, s32 alpha) {
+    u8 r, g, b;
+
+    if (!gCoopMode || !Coop_ShotColor(player, &r, &g, &b)) {
+        return false;
+    }
+    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, r + (255 - r) * 3 / 4, g + (255 - g) * 3 / 4, b + (255 - b) * 3 / 4,
+                    alpha);
+    gDPSetEnvColor(gMasterDisp++, r, g, b, alpha);
+    return true;
+}
+
 // f32 path1 = 0.0f;
 // f32 path2 = 0.0f;
 
@@ -403,8 +419,10 @@ void Display_LandmasterMuzzleFlash(Player* player) {
             Matrix_Scale(gGfxMatrix, 0.5f, 0.5f, 0.5f, MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
             RCP_SetupDL(&gMasterDisp, SETUPDL_67);
-            gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+            if (!Display_CoopMuzzleColor(player->num, 255)) {
+                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
+                gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 255);
+            }
             gSPDisplayList(gMasterDisp++, aOrbDL);
         }
     }
@@ -884,9 +902,12 @@ void Display_Arwing(Player* player, s32 reflectY) {
             Matrix_Translate(gGfxMatrix, 0.0f, -8.0f, 5.0f, MTXF_APPLY);
             Matrix_RotateY(gGfxMatrix, M_PI, MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
+            // @coop: stereo 3D: the console is about 20 units away, right at the eyes. Around the screen instead
+            Stereo_MarkConsole(20.0f / STEREO_COCKPIT_DISTANCE);
             gSPDisplayList(gMasterDisp++, aAwCockpitViewDL);
             Vr_DrawCockpitFloor(); // VR Cockpit: close the see-through gap under the interior, same frame
             Vr_DrawCockpitComm(); // VR Cockpit: the radio caller's portrait on the dash, same frame
+            Stereo_Mark(STEREO_SCENE);
             Matrix_Pop(&gGfxMatrix);
         }
     } else {
@@ -1079,9 +1100,16 @@ void Display_LandmasterEngineGlow_Draw(Player* player) {
         Matrix_Scale(gGfxMatrix, 0.9f * 0.9f, 0.9f * 0.63f, 1.0f, MTXF_APPLY);
     }
     Matrix_SetGfxMtx(&gMasterDisp);
-    if (gCoopMode && (player->num < 2)) {
-        // @coop: blue exhaust for Player 1, red for Player 2, on every level (normally red on planets, blue in space)
-        Display_DrawEngineGlow((player->num == 0) ? EG_BLUE : EG_RED);
+    if (gCoopMode && (player->num < 4)) {
+        // @coop: each player's exhaust has its own colour on every level (normally red on planets, blue in space):
+        // Player 1 blue, Player 2 red, Player 3 green, Player 4 gold
+        static const u8 sCoopGlow[4][3] = { { 0, 0, 255 }, { 255, 0, 0 }, { 0, 255, 0 }, { 255, 170, 0 } };
+
+        RCP_SetupDL(&gMasterDisp, SETUPDL_67);
+        gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 255);
+        gDPSetEnvColor(gMasterDisp++, sCoopGlow[player->num][0], sCoopGlow[player->num][1],
+                       sCoopGlow[player->num][2], 255);
+        gSPDisplayList(gMasterDisp++, aOrbDL);
     } else {
         Display_DrawEngineGlow(gLevelType);
     }
@@ -1174,6 +1202,17 @@ void Display_UnusedShield(Player* player) {
     }
 }
 
+// @coop: the charge building up on the nose is in that player's laser colour, like the charge shot it becomes
+static void Display_ChargeGlowColor(s32 player) {
+    u8 r, g, b;
+
+    if (Coop_ShotColor(player, &r, &g, &b)) {
+        gDPSetEnvColor(gMasterDisp++, r, g, b, 128);
+    } else {
+        gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+    }
+}
+
 void Display_ArwingLaserCharge(Player* player) {
     Vec3f spC4 = { 0.0f, -5.0f, 60.0f };
     Vec3f spB8 = { 0.0f, -14.0f, 60.0f };
@@ -1229,7 +1268,7 @@ void Display_ArwingLaserCharge(Player* player) {
                     break;
             }
         } else {
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+            Display_ChargeGlowColor(player->num);
         }
 
         Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
@@ -1273,8 +1312,10 @@ void Display_ArwingLaserCharge(Player* player) {
 
         switch (laserStrength) {
             case LASERS_SINGLE:
-                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
-                gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
+                if (!Display_CoopMuzzleColor(player->num, 128)) {
+                    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
+                    gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
+                }
                 if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
                     Matrix_MultVec3f(gCalcMatrix, &spB8, &sp94);
                 } else {
@@ -1300,7 +1341,8 @@ void Display_ArwingLaserCharge(Player* player) {
 
             case LASERS_TWIN:
             case LASERS_HYPER:
-                if (laserStrength == LASERS_TWIN) {
+                if (Display_CoopMuzzleColor(player->num, (laserStrength == LASERS_TWIN) ? 128 : 160)) {
+                } else if (laserStrength == LASERS_TWIN) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
                     gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
                 } else {
@@ -1383,7 +1425,7 @@ void Display_LandmasterLaserCharge(Player* player) {
                     break;
             }
         } else {
-            gDPSetEnvColor(gMasterDisp++, 0, 255, 0, 128);
+            Display_ChargeGlowColor(player->num);
         }
 
         Matrix_RotateZ(gGfxMatrix, gGameFrameCount * 53.0f * M_DTOR, MTXF_APPLY);
@@ -1722,7 +1764,10 @@ void Display_Player_Update(Player* player, s32 reflectY) {
         } else {
             Matrix_Copy(&D_display_80161418[player->num], gGfxMatrix);
         }
+        // @coop: the ship's hull blooms less (its engine glow and lasers are drawn separately, in full)
+        Pfx_BloomTag(PFX_BLOOM_HULL);
         Display_DrawPlayer(player, reflectY);
+        Pfx_BloomTag(PFX_BLOOM_AUTO);
         Matrix_Pop(&gGfxMatrix);
     }
 }
@@ -1837,10 +1882,14 @@ void Display_ActorMarks(void) {
                 Matrix_Pop(&gGfxMatrix);
                 FrameInterpolation_RecordCloseChild();
             }
-            gTeamArrowsViewPos[i].x = gTeamArrowsViewPos[i].y = 0;
-            gTeamArrowsViewPos[i].z = 100.0f;
         }
         gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
+    }
+    // @coop: cleared after every view, also on the frames the marks blink off. Otherwise a mark left by the last
+    // player's view (in their camera's space) showed up in the wrong place in Player 1's view: a flickering ghost
+    for (i = 0; i < ARRAY_COUNT(gTeamArrowsViewPos); i++) {
+        gTeamArrowsViewPos[i].x = gTeamArrowsViewPos[i].y = 0;
+        gTeamArrowsViewPos[i].z = 100.0f;
     }
 }
 
@@ -1966,6 +2015,8 @@ void Display_CsLevelCompleteHandleCamera(Player* player) {
             break;
     }
 }
+
+extern void Pfx_MarkSceneEarly(void);
 
 void Display_Update(void) {
     s32 i;
@@ -2167,6 +2218,9 @@ void Display_Update(void) {
             }
         }
     }
+    // @coop: selective bloom weights from here until the scene's post effects
+    Pfx_BloomBegin();
+    Stereo_Mark(STEREO_BEGIN); // @coop: stars, sky and sun are infinitely far away
     // Sky layering. The dome replaces only the flat STARFIELD (it has its own stars / gradient, and the
     // screen-space starfield can't be world-anchored on pitch). The level's 2D backdrop panorama always
     // draws ON TOP of it - Sector Z's nebula, Area 6's planet Venom, the Venom cloud banks ARE those
@@ -2212,10 +2266,13 @@ void Display_Update(void) {
             drawBackdrop = !vr_sky_dome_active() || (CVarGetInteger("gVRLevelBackdrop", 1) != 0);
         }
         if (drawBackdrop) {
+            Pfx_BloomTag(PFX_BLOOM_SKY);
             Background_DrawBackdrop();
+            Pfx_BloomTag(PFX_BLOOM_AUTO);
         }
     }
     Background_DrawSun();
+    Stereo_Mark(STEREO_SCENE);
 
     Matrix_Push(&gGfxMatrix);
     {
@@ -2224,6 +2281,7 @@ void Display_Update(void) {
     }
 
     if ((gLevelType == LEVELTYPE_PLANET) || (gCurrentLevel == LEVEL_BOLSE)) {
+        Pfx_BloomTag(PFX_BLOOM_GROUND);
         if ((gCurrentLevel == LEVEL_TITANIA) &&
             ((gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO) || (gPlayer[0].unk_19C != 0))) {
             Matrix_Push(&gGfxMatrix);
@@ -2236,6 +2294,7 @@ void Display_Update(void) {
             D_bg_8015F964 = false;
             Background_DrawGround();
         }
+        Pfx_BloomTag(PFX_BLOOM_AUTO);
     }
 
     Lights_SetOneLight(&gMasterDisp, gLight2x, gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR, gAmbientG,
@@ -2329,8 +2388,8 @@ void Display_Update(void) {
         }
     }
 
-    if ((gCurrentLevel == LEVEL_AQUAS) && (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
-        Aquas_801AA20C();
+    if ((gCurrentLevel == LEVEL_AQUAS) && (gPlayer[gPlayerNum].state == PLAYERSTATE_ACTIVE)) {
+        Aquas_801AA20C(&gPlayer[gPlayerNum]); // @coop: the viewing player's own reticle
     }
 
     if (((gCurrentLevel == LEVEL_CORNERIA) || (gCurrentLevel == LEVEL_VENOM_ANDROSS)) &&
@@ -2340,6 +2399,14 @@ void Display_Update(void) {
 
     BonusText_DrawAll();
     Matrix_Pop(&gGfxMatrix);
+
+    // @port: post effects stop here, so the lens flare is part of the scene but the reticles, lock-on and wingman
+    // markers stay crisp and true to colour
+    Stereo_Mark(STEREO_SKY);
+    Background_DrawLensFlare();
+    Pfx_MarkSceneEarly();
+    Stereo_Mark(STEREO_SCENE);
+
     Display_ActorMarks();
     Display_LockOnIndicator();
 
@@ -2347,7 +2414,9 @@ void Display_Update(void) {
         // VR: optional clear view - some players prefer the cockpit without the canopy glass
         // (gVRCockpitGlass, default on). Flat play always keeps it.
         if (!vr_is_active() || (CVarGetInteger("gVRCockpitGlass", 1) != 0)) {
+            Stereo_Mark(STEREO_FLAT); // (so close to the eye that it would tear apart in 3D)
             Display_CockpitGlass();
+            Stereo_Mark(STEREO_SCENE);
         }
     }
 
@@ -2368,11 +2437,11 @@ void Display_Update(void) {
         Turret_Draw(gPlayer);
     }
 
-    Background_DrawLensFlare();
-
+    Stereo_Mark(gVersusMode ? STEREO_HUD : STEREO_FLAT);
     if (gVersusMode && ((camPlayer->state == PLAYERSTATE_ACTIVE) || (camPlayer->state == PLAYERSTATE_U_TURN))) {
         HUD_Draw();
         HUD_EdgeArrows_Update();
+        Stereo_Mark(STEREO_FLAT);
     }
 
     if (bigJump) {
@@ -2383,7 +2452,11 @@ void Display_Update(void) {
     }
 
     Matrix_Pop(&gGfxMatrix);
-    Display_DrawHelpAlert();
+    // @coop: the "help me" alert is aimed with Player 1's camera and its timer runs while it's drawn: Player 1's
+    // view only
+    if (!gCoopMode || (gPlayerNum == 0)) {
+        Display_DrawHelpAlert();
+    }
     sPlayersVisible[gPlayerNum] = false;
     Matrix_Pop(&gGfxMatrix);
 

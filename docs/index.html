@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Fox 64 Co-op for PC: Split-Screen Campaign for 2 to 4 Players | Starship: Co-op Unleashed</title>
+<meta name="description" content="Play Star Fox 64 co-op on PC and Steam Deck. Starship: Co-op Unleashed adds a local split-screen campaign for 2 to 4 players to the Starship PC port. Free and open source; bring your own ROM.">
+<link rel="canonical" href="https://rionrage.github.io/starfox64-starship-coop/">
+<meta name="theme-color" content="#0b1026">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Starship: Co-op Unleashed">
+<meta property="og:title" content="Star Fox 64 Co-op for PC: Split-Screen Campaign for 2 to 4 Players">
+<meta property="og:description" content="Fly the whole Star Fox 64 campaign with up to three friends: local split-screen co-op for Windows, Steam Deck and Linux. Free and open source.">
+<meta property="og:url" content="https://rionrage.github.io/starfox64-starship-coop/">
+<meta property="og:image" content="https://rionrage.github.io/starfox64-starship-coop/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Two Arwings flying through Corneria on a split screen">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Star Fox 64 Co-op for PC: Split-Screen Campaign for 2 to 4 Players">
+<meta name="twitter:description" content="Fly the whole Star Fox 64 campaign with up to three friends on PC and Steam Deck. Free and open source.">
+<meta name="twitter:image" content="https://rionrage.github.io/starfox64-starship-coop/social-preview.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Starship: Co-op Unleashed",
+  "alternateName": ["Star Fox 64 Co-op", "Star Fox 64 split screen co-op"],
+  "description": "A local split-screen co-op campaign for 2 to 4 players for Star Fox 64 on PC, built on the Starship native PC port.",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Windows 10, Windows 11, Linux, SteamOS",
+  "url": "https://rionrage.github.io/starfox64-starship-coop/",
+  "downloadUrl": "https://github.com/RionRage/starfox64-starship-coop/releases/latest",
+  "image": "https://rionrage.github.io/starfox64-starship-coop/social-preview.png",
+  "author": { "@type": "Person", "name": "RionRage" },
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Can you play Star Fox 64 co-op?",
+      "acceptedAnswer": { "@type": "Answer", "text": "The original game has no co-op campaign, only a versus mode. Starship: Co-op Unleashed adds one: up to three friends fly the whole campaign with you on a split screen." } },
+    { "@type": "Question", "name": "Is there a Star Fox 64 split-screen mode on PC?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Co-op Unleashed runs natively on Windows 10 and 11 with side-by-side, over-and-under, and separate-window layouts." } },
+    { "@type": "Question", "name": "Does Star Fox 64 co-op work on Steam Deck?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Linux download installs it and adds it to Steam with Proton, so it plays from Game Mode." } },
+    { "@type": "Question", "name": "Is it free, and do I need the game?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It is free and open source. You need your own Star Fox 64 ROM (US version); none is included." } }
+  ]
+}
+</script>
+<style>
+  :root { --bg: #0b1026; --panel: #141b3a; --text: #e8ecff; --muted: #a9b3d9; --accent: #ffd25a; --blue: #4c8bf5; --red: #ff5a5a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
+         background: radial-gradient(1200px 600px at 70% -10%, #23306b 0%, var(--bg) 60%) fixed, var(--bg); }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 64px 0 32px; text-align: center; }
+  h1 { font-size: clamp(2rem, 5vw, 3.3rem); line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 1.2rem; margin: 0 auto 28px; max-width: 720px; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 14px 22px; border-radius: 10px; font-weight: 700; text-decoration: none; color: #0b1026; background: var(--accent); }
+  .btn.alt { background: transparent; color: var(--text); border: 2px solid #3a4682; }
+  .note { color: var(--muted); font-size: 0.92rem; margin-top: 14px; }
+  .hero { width: 100%; height: auto; border-radius: 14px; border: 1px solid #2b3670; box-shadow: 0 20px 60px rgba(0,0,0,.5); display: block; margin: 36px auto 0; }
+  section { padding: 44px 0 8px; }
+  h2 { font-size: 1.7rem; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid #263066; border-radius: 12px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.08rem; }
+  .card p { margin: 0; color: var(--muted); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .shots { align-items: start; }
+  .shots figure { margin: 0; }
+  .shots img { width: 100%; border-radius: 10px; border: 1px solid #2b3670; display: block; }
+  .shots figcaption { color: var(--muted); font-size: .92rem; margin-top: 6px; }
+  ol li { margin-bottom: 8px; }
+  details { background: var(--panel); border: 1px solid #263066; border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 700; }
+  details p { color: var(--muted); margin: 10px 0 0; }
+  footer { color: var(--muted); font-size: .88rem; padding: 48px 0 40px; border-top: 1px solid #222b5a; margin-top: 48px; }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>Star Fox 64 <span>Co-op</span> for PC</h1>
+  <p class="tag">Fly the whole campaign with up to three friends. Local split screen for 2 to 4 players for Windows, Steam Deck and Linux: free and open source.</p>
+  <div class="btns">
+    <a class="btn" href="https://github.com/RionRage/starfox64-starship-coop/releases/latest/download/Starship-Coop-Unleashed-Setup.exe">Download for Windows</a>
+    <a class="btn alt" href="https://github.com/RionRage/starfox64-starship-coop/releases/download/v0.9.0/Starship-Coop-Unleashed-SteamDeck-Linux.tar.gz">Steam Deck / Linux</a>
+    <a class="btn alt" href="https://github.com/RionRage/starfox64-starship-coop">Source on GitHub</a>
+  </div>
+  <p class="note">You need your own Star Fox 64 ROM (US version). No game files are included.</p>
+  <img class="hero" src="screenshots/four-players.png" width="1600" height="900" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour">
+</header>
+
+<main class="wrap">
+  <section>
+    <h2>Up to four pilots. One epic campaign.</h2>
+    <p><strong>Starship: Co-op Unleashed</strong> turns Star Fox 64 into a couch co-op game. Your friends join the squadron and fly every planet, every boss and every branching route with you. It's built on <a href="https://github.com/HarbourMasters/Starship">Starship</a>, the native Star Fox 64 PC port by HarbourMasters, and modded by RionRage.</p>
+    <div class="grid">
+      <div class="card"><h3>The full campaign, together</h3><p>Everyone flies every mission, cutscene and route with you.</p></div>
+      <div class="card"><h3>Every pilot is a real player</h3><p>Your own lasers, bombs, shields, lock-on, HUD and radar.</p></div>
+      <div class="card"><h3>Shared pace, fair for everyone</h3><p>On-rails levels move at one speed, and any player can boost or brake.</p></div>
+      <div class="card"><h3>Pick your screen</h3><p>One screen, a 2x2 grid, or a window per player for more monitors.</p></div>
+      <div class="card"><h3>New looks</h3><p>Optional bloom, ambient occlusion and lights in every player's colour, plus stereo 3D for 3D TVs.</p></div>
+      <div class="card"><h3>Controller-first</h3><p>Xbox, PlayStation and Steam Input pads. The menu works with a controller too.</p></div>
+      <div class="card"><h3>Automatic updates</h3><p>New versions install themselves; your saves and settings are kept.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Screenshots</h2>
+    <div class="shots">
+      <figure><img src="screenshots/four-players-city.png" loading="lazy" alt="Four players over Corneria City with the post effects on"><figcaption>Four players over Corneria City, with the optional post effects and lights.</figcaption></figure>
+      <figure><img src="screenshots/three-players.png" loading="lazy" alt="Three players: Player 1 on top, Players 2 and 3 below"><figcaption>Three players: Player 1 on top, Players 2 and 3 below.</figcaption></figure>
+      <figure><img src="screenshots/side-by-side.png" loading="lazy" alt="Two players side by side in Corneria"><figcaption>Two players side by side.</figcaption></figure>
+      <figure><img src="screenshots/all-range-radar.png" loading="lazy" alt="Katina all-range mode with each player's own radar"><figcaption>All-range mode: each player has their own radar.</figcaption></figure>
+      <figure><img src="screenshots/over-under-16x9.png" loading="lazy" alt="Over-and-under widescreen split screen"><figcaption>Over and under, 16:9 each.</figcaption></figure>
+      <figure><img src="screenshots/two-windows.png" loading="lazy" alt="Player 2 in a separate window for a second monitor"><figcaption>Player 2 in their own window, ready for a second screen.</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How to play</h2>
+    <ol>
+      <li><strong>Download</strong> the installer for your system above.</li>
+      <li><strong>Point it at your ROM</strong> when asked. The first launch sets the game up in about a minute.</li>
+      <li><strong>Plug in a controller per player</strong> and start a new game. Controller 1 is Fox; controller N is Player N.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>FAQ</h2>
+    <details><summary>Can you play Star Fox 64 co-op?</summary><p>The original game has no co-op campaign, only a versus mode. Co-op Unleashed adds one: up to three friends fly the whole campaign with you on a split screen.</p></details>
+    <details><summary>Is there a Star Fox 64 split-screen mode on PC?</summary><p>Yes, this is one. It runs natively on Windows 10 and 11 (not in an emulator), with several screen layouts for 2, 3 or 4 players.</p></details>
+    <details><summary>Does it work on Steam Deck?</summary><p>Yes. The Linux download installs it and adds it to Steam with Proton, so you can play from Game Mode with more controllers.</p></details>
+    <details><summary>Is it free? Do I need the game?</summary><p>It's free and open source. You need your own Star Fox 64 ROM (US version); none is included or downloaded.</p></details>
+    <details><summary>How is this different from Starship?</summary><p>Starship is HarbourMasters' one-player PC port. Co-op Unleashed builds on it and adds the co-op campaign, split screen, per-player HUDs and upgrades, and automatic updates. Starship's high frame rates, widescreen and mods all still work.</p></details>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Starship: Co-op Unleashed is modded by RionRage and built on <a href="https://github.com/HarbourMasters/Starship">Starship</a> by HarbourMasters and the Star Fox 64 decompilation project.</p>
+  <p>This project includes no Nintendo assets and no ROM; you must provide your own legally dumped copy. Star Fox is a trademark of Nintendo. This project is not affiliated with or endorsed by Nintendo.</p>
+</footer>
+</body>
+</html>

@@ -1967,7 +1967,7 @@ void Solar_801A3C4C(SoVulkain* this) {
 
     if ((this->swork[SO_SWK_2] == 0) && (this->swork[SO_SWK_3] == 0) &&
         ((this->dmgPart == 8) || (this->dmgPart == -1))) {
-        this->health -= this->damage;
+        this->health -= Coop_EnemyDmg(this->damage);
         if (this->health < 0) {
             this->health = 0;
         }
@@ -1984,7 +1984,7 @@ void Solar_801A3C4C(SoVulkain* this) {
     if ((this->dmgPart >= 1) && (this->dmgPart <= 3) && (this->swork[SO_SWK_2] != 0)) {
         AUDIO_PLAY_SFX(NA_SE_EN_SOBOSS_DAMAGE, this->sfxSource, 4);
 
-        this->swork[SO_SWK_2] -= this->damage;
+        this->swork[SO_SWK_2] -= Coop_EnemyDmg(this->damage);
         if (this->swork[SO_SWK_2] < 0) {
             this->swork[SO_SWK_2] = 0;
         }
@@ -2002,7 +2002,7 @@ void Solar_801A3C4C(SoVulkain* this) {
     if ((this->dmgPart >= 4) && (this->dmgPart <= 6) && (this->swork[SO_SWK_3] != 0)) {
         AUDIO_PLAY_SFX(NA_SE_EN_SOBOSS_DAMAGE, this->sfxSource, 4);
 
-        this->swork[SO_SWK_3] -= this->damage;
+        this->swork[SO_SWK_3] -= Coop_EnemyDmg(this->damage);
         if (this->swork[SO_SWK_3] < 0) {
             this->swork[SO_SWK_3] = 0;
         }

@@ -22,6 +22,32 @@ void Graphics_PushFrame(Gfx* data) {
 }
 
 extern "C" void Timer_Update();
+extern "C" void SaveState_Run(void);
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+// @coop: set when the player count changed: once the window closes and everything is saved, the game starts again
+// (the new count needs a fresh start). See CoopRestartTick in notification.cpp
+extern "C" bool gCoopRestartAfterExit = false;
+
+static void Coop_Relaunch() {
+#ifdef _WIN32
+    wchar_t exe[MAX_PATH];
+    wchar_t dir[MAX_PATH];
+    if ((GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0) || (GetCurrentDirectoryW(MAX_PATH, dir) == 0)) {
+        return;
+    }
+    std::wstring cmd = GetCommandLineW(); // same arguments as this run
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {};
+    if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+#endif
+}
 
 #if defined(__ANDROID__)
 // src/port/AndroidBootstrap.cpp - first-boot APK asset extraction + ROM discovery.
@@ -42,6 +68,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
 
 void push_frame() {
+    SaveState_Run(); // (between frames: nothing of the game's is running)
     Graphics_ThreadUpdate();
     GameEngine::StartAudioFrame();
     GameEngine::Instance->StartFrame();
@@ -90,5 +117,8 @@ int main(int argc, char *argv[]) {
     }
     GameEngine::Instance->Destroy();
     GameEngine_TerminateVr(); // release OpenXR last so no runtime thread keeps the process alive
+    if (gCoopRestartAfterExit) {
+        Coop_Relaunch();
+    }
     return 0;
 }

@@ -386,6 +386,19 @@ void DrawSettingsMenu(){
         }
 #endif
 
+        UIWidgets::CVarSliderInt("Scenery draw distance: %d%%", "gSceneryDrawDistance", 100, 400, 100, {
+            .tooltip = "How far ahead buildings, trees, rocks, Meteo's asteroids and other scenery appear in on-rails "
+                       "levels, so they come into view in the distance instead of popping in. 100% is the original "
+                       "game. Enemies still appear exactly when they always do. Raising it works in the pause menu "
+                       "too; lowering it takes effect as you fly on."
+        });
+        UIWidgets::CVarCheckbox("Fade in scenery", "gSceneryFadeIn", {
+            .tooltip = "Buildings, trees, rocks, asteroids and other scenery fade in over a moment when they appear in the "
+                       "distance, instead of popping in. It's a fine dither pattern, not see-through blending, so "
+                       "nothing ever shows through anything else. Enemies and other objects are not faded. "
+                       "Direct3D 11 only."
+        });
+
         { // FPS Slider
             const int minFps = 30;
             static int maxFps = 360;
@@ -1127,7 +1140,451 @@ static const char* coopLayouts[] = {
     "Over and under (widescreen)",
     "Over and under (16:9 each)",
     "Separate window for Player 2 (16:9 each)",
+    "Side by side (16:9 each)",
 };
+static const char* coopPlayerCounts[] = { "2 players", "3 players", "4 players" };
+static const char* coopLayouts3[] = {
+    "One window (P1 on top 16:9, P2 + P3 below 4:3)",
+    "Three windows (one per player, 16:9)",
+    "Two windows (P1 + P2 side by side 4:3, P3 alone 16:9)",
+};
+static const char* coopLayouts4[] = {
+    "One window (2x2 grid, 16:9 each)",
+    "Four windows (one per player, 16:9)",
+    "Two windows (two players side by side 4:3 in each)",
+};
+static const char* coopEnemyHealth[] = { "Normal", "Double (2x)", "Triple (3x)", "Quadruple (4x)" };
+
+// @coop: post effects, all hand-tweakable. They run on the 3D scene before the HUD is drawn (scanlines go over the
+// whole picture). DirectX 11 only.
+struct PfxFloat {
+    const char* cvar;
+    float def;
+};
+static const PfxFloat sPfxFloats[] = {
+    { "gPfxBloomStrength", 0.6f },  { "gPfxBloomFalloff", 0.5f },     { "gPfxBloomThreshold", 0.6f },
+    { "gPfxSmoothAmount", 0.75f },  { "gPfxSharpenAmount", 0.3f },    { "gPfxExposure", 0.0f },
+    { "gPfxContrast", 1.0f },       { "gPfxSaturation", 1.0f },       { "gPfxVibrance", 0.0f },
+    { "gPfxTemperature", 0.0f },    { "gPfxTint", 0.0f },             { "gPfxGamma", 1.0f },
+    { "gPfxVignetteStrength", 0.35f }, { "gPfxVignetteSize", 0.5f },  { "gPfxVignetteSoftness", 0.5f },
+    { "gPfxGrainStrength", 0.05f }, { "gPfxGrainSize", 1.5f },        { "gPfxScanlineStrength", 0.35f },
+    { "gPfxScanlineMask", 0.0f },      { "gPfxAORadius", 80.0f },       { "gPfxAOStrength", 1.0f },
+    { "gPfxShadowStrength", 0.6f },    { "gPfxShadowLength", 600.0f },  { "gPfxShadowSoftness", 0.5f },
+    { "gPfxShadowThickness", 250.0f }, { "gPfxLightFade", 0.3f }, { "gPfxLightMaster", 1.0f }, { "gPfxLightContrast", 1.0f }, { "gPfxLBossFade", 4.0f },
+    { "gPfxHighlights", 0.0f },
+    // Selective bloom: each kind of surface's share of the bloom (keep in step with gfx_postfx_handler_custom)
+    { "gPfxBloomSky", 0.3f },      { "gPfxBloomGround", 0.6f },     { "gPfxBloomHull", 0.35f },
+    { "gPfxBloomLit", 0.5f },      { "gPfxBloomUnlit", 1.0f },      { "gPfxBloomGlow", 1.0f },
+};
+static const char* sPfxToggles[] = { "gPfxBloom",     "gPfxSmooth", "gPfxSharpen", "gPfxGrade",
+                                     "gPfxVignette",  "gPfxGrain",  "gPfxScanlines", "gPfxAO",
+                                     "gPfxAODebug",   "gPfxAOOnly",    "gPfxAOMode", "gPfxLights", "gPfxAOFull" };
+// Light from shots and blasts: colour, brightness and spread (reach, in game units) for each kind. Keep in step with
+// kPfxLightKinds in libultraship's gfx_direct3d11.cpp
+struct PfxLightDef {
+    const char* key;
+    const char* title;
+    const char* tooltip;
+    float r, g, b, bright, spread;
+    float maxBright, maxSpread; // slider ranges
+    const char* group;          // heading shown before this one (or null)
+    const char* ownColour;      // the game picks the colour (described here); null: a colour picker
+};
+static const PfxLightDef sPfxLightDefs[] = {
+    { "Laser", "Player lasers", "Every player's lasers. Each lights things in the same colour as that player's shots: "
+      "in co-op their engine colour, in single player green (purple with the hyper laser)", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f, 20.0f, 4000.0f, "Shots",
+      "each player's shot colour" },
+    { "Charge", "Charge shots", "A charge shot on its way, in its player's shot colour", 0.35f, 1.0f, 0.45f, 2.4f,
+      300.0f, 30.0f, 4000.0f, nullptr, "each player's shot colour" },
+    { "ChargeBurst", "Charge shot bursts", "A charge shot bursting: grows with the burst, then fades with it, in its "
+      "player's shot colour", 0.35f, 1.0f, 0.45f, 3.0f, 700.0f, 30.0f, 10000.0f, nullptr,
+      "each player's shot colour" },
+    { "Enemy", "Enemy shots", "Enemy lasers and plasma", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f, 20.0f, 4000.0f, nullptr,
+      nullptr },
+    { "Bomb", "Bomb (flying)", "A bomb on its way", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f, 50.0f, 10000.0f, "Bombs",
+      nullptr },
+    { "Blast", "Bomb blast", "A bomb going off: grows with the blast, then fades with it", 1.0f, 0.75f, 0.45f,
+      10.0f, 3000.0f, 50.0f, 10000.0f, nullptr, "light orange, then light blue, then blue" },
+    { "Explosion", "Explosions", "Enemies and bosses blowing up", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f, 30.0f, 6000.0f,
+      "Explosions", nullptr },
+    { "Boss", "Boss explosions", "The huge explosion when a boss is destroyed: a blinding flash and a shockwave "
+      "sweeping over the ground while the spheres burst, fireballs circling them, cooling to embers that keep glowing "
+      "after the spheres are gone (Boss explosion fade). It lasts as long as the spheres do", 1.0f, 0.8f, 0.55f,
+      20.0f, 8000.0f, 80.0f, 30000.0f, nullptr, "the explosion's own colours, from its texture" },
+    { "Booster", "Boosters", "Every player's engines: brighter while boosting, dimmer while braking", 0.35f, 0.55f,
+      1.0f, 1.0f, 250.0f, 20.0f, 3000.0f, "Ships and rings", "each player's engine colour" },
+    { "Ring", "Rings", "Gold rings glow yellow, silver rings white, with a little flicker", 1.0f, 0.82f, 0.3f, 1.0f,
+      300.0f, 20.0f, 3000.0f, nullptr, "yellow for gold, white for silver" },
+};
+static void PfxLightCVar(char* out, size_t size, const char* key, const char* what) {
+    snprintf(out, size, "gPfxL%s%s", key, what);
+}
+
+static void PfxResetAll() {
+    for (auto& f : sPfxFloats) {
+        CVarSetFloat(f.cvar, f.def);
+    }
+    for (auto t : sPfxToggles) {
+        CVarSetInteger(t, 0);
+    }
+    for (auto& l : sPfxLightDefs) {
+        char n[48];
+        const char* what[] = { "R", "G", "B", "Bright", "Spread" };
+        const float def[] = { l.r, l.g, l.b, l.bright, l.spread };
+        for (int i = 0; i < 5; i++) {
+            PfxLightCVar(n, sizeof(n), l.key, what[i]);
+            CVarSetFloat(n, def[i]);
+        }
+    }
+    CVarSetInteger("gPfxScanlineCount", 240);
+    CVarSetInteger("gPfxBloomMask", 1);
+}
+
+// "Recommended look": bloom, smoothing, sharpening, gentle grading, HBAO and dynamic lights. The AO and light
+// values are RionRage's tuning (19 Dec 2026); everything not listed is at its normal default
+static void PfxRecommendedLook() {
+    static const char* sOn[] = { "gPostFx", "gPfxBloom", "gPfxSmooth", "gPfxSharpen",
+                                 "gPfxGrade", "gPfxAO",   "gPfxLights", "gPfxAOFull" };
+    static const struct {
+        const char* cvar;
+        float value;
+    } sValues[] = {
+        { "gPfxContrast", 1.05f },           { "gPfxVibrance", 0.2f },
+        // Ambient occlusion
+        { "gPfxAORadius", 80.0f },           { "gPfxAOStrength", 1.44f },
+        // Lights from shots, bombs, explosions and engines
+        { "gPfxLLaserBright", 5.47f },       { "gPfxLLaserSpread", 550.0f },     { "gPfxLEnemyBright", 4.09f },
+        { "gPfxLEnemySpread", 523.0f },      { "gPfxLBombR", 0.35f },            { "gPfxLBombG", 0.78f },
+        { "gPfxLBombB", 1.0f },              { "gPfxLBombBright", 3.49f },       { "gPfxLBombSpread", 1752.0f },
+        { "gPfxLBlastBright", 16.83f },      { "gPfxLBlastSpread", 10000.0f },   { "gPfxLExplosionR", 1.0f },
+        { "gPfxLExplosionG", 0.74f },        { "gPfxLExplosionB", 0.3f },        { "gPfxLExplosionBright", 6.76f },
+        { "gPfxLExplosionSpread", 2674.0f }, { "gPfxLBoosterBright", 6.54f },
+        // Charge shots as they looked when they shared the laser and explosion lights
+        { "gPfxLChargeBright", 8.75f },      { "gPfxLChargeSpread", 550.0f },    { "gPfxLChargeBurstBright", 6.76f },
+        { "gPfxLChargeBurstSpread", 2674.0f },
+    };
+    PfxResetAll();
+    for (auto c : sOn) {
+        CVarSetInteger(c, 1);
+    }
+    CVarSetInteger("gPfxAOMode", 1); // HBAO
+    for (auto& v : sValues) {
+        CVarSetFloat(v.cvar, v.value);
+    }
+}
+
+static void PfxHeading(const char* text) {
+    UIWidgets::PaddedSeparator();
+    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", text);
+}
+
+static void PfxSlider(const char* label, const char* cvar, float min, float max, float def, bool on,
+                      const char* tooltip, const char* format = "%.2f") {
+    UIWidgets::CVarSliderFloat(label, cvar, min, max, def, {
+        .tooltip = tooltip,
+        .disabled = !on,
+        .disabledTooltip = "Turn this effect on first",
+        .format = format,
+    });
+}
+
+void DrawPostFxMenu() {
+    if (UIWidgets::BeginMenu("Post Effects")) {
+        ImGui::Dummy(ImVec2(300, 0.0f));
+        UIWidgets::CVarCheckbox("Post effects", "gPostFx", {
+                .tooltip = "Turns all the effects below on or off at once. In a level they're drawn on the 3D scene "
+                           "only, so the HUD stays crisp (scanlines cover the whole picture). On the title, map and "
+                           "menus only colour grading, vignette, grain and scanlines apply. DirectX 11 only.",
+            });
+        const bool master = CVarGetInteger("gPostFx", 0) != 0;
+        if (UIWidgets::Button("Recommended look", { .tooltip = "Bloom, smoothing, sharpening, gentle colour grading, "
+                                                               "ambient occlusion (HBAO) and lights from shots, bombs, "
+                                                               "explosions and engines" })) {
+            PfxRecommendedLook();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (UIWidgets::Button("Reset all to defaults", { .tooltip = "Every effect off, every slider back to its "
+                                                                    "default" })) {
+            PfxResetAll();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (!master) {
+            ImGui::TextDisabled("Tick \"Post effects\" to see the effects below");
+        }
+
+        PfxHeading("Bloom");
+        UIWidgets::CVarCheckbox("Bloom", "gPfxBloom", { .tooltip = "Lasers, explosions, engines and the sun glow" });
+        bool on = CVarGetInteger("gPfxBloom", 0) != 0;
+        PfxSlider("Bloom strength", "gPfxBloomStrength", 0.0f, 2.0f, 0.6f, on, "How bright the glow is");
+        PfxSlider("Bloom falloff", "gPfxBloomFalloff", 0.0f, 1.0f, 0.5f, on,
+                  "How quickly the glow fades: low spreads it wide and soft, high keeps it tight around bright "
+                  "things");
+        PfxSlider("Bloom threshold", "gPfxBloomThreshold", 0.0f, 1.0f, 0.6f, on,
+                  "How bright something must be to glow. Lower makes more of the picture glow");
+        if (ImGui::TreeNode("Bloom per material")) {
+            ImGui::BeginDisabled(!on);
+            UIWidgets::CVarCheckbox("Bloom per material", "gPfxBloomMask",
+                                    { .tooltip = "Bright surfaces (clouds, ship hulls, the Great Fox) glow less than "
+                                                 "real light sources. Only the glow changes: surfaces keep their "
+                                                 "own brightness and colour",
+                                      .defaultValue = true });
+            ImGui::EndDisabled();
+            const bool mask = on && CVarGetInteger("gPfxBloomMask", 1);
+            ImGui::TextDisabled("How much of each one's brightness glows (1 = all of it)");
+            PfxSlider("Sky and clouds", "gPfxBloomSky", 0.0f, 1.0f, 0.3f, mask,
+                      "Sky backdrops and cloud layers");
+            PfxSlider("Ground", "gPfxBloomGround", 0.0f, 1.0f, 0.6f, mask, "Planet and base surfaces");
+            PfxSlider("Ship hulls", "gPfxBloomHull", 0.0f, 1.0f, 0.35f, mask,
+                      "The players' ships and the Great Fox (not their engines or lasers)");
+            PfxSlider("Other lit surfaces", "gPfxBloomLit", 0.0f, 1.0f, 0.5f, mask,
+                      "Enemies, buildings and anything else shaded by the sun");
+            PfxSlider("Unlit things", "gPfxBloomUnlit", 0.0f, 1.0f, 1.0f, mask,
+                      "Things not shaded by the sun: most glows, lights, the sun, stars and effects");
+            PfxSlider("Lasers and explosions", "gPfxBloomGlow", 0.0f, 1.0f, 1.0f, mask,
+                      "Every laser, bomb, enemy shot and explosion");
+            ImGui::TreePop();
+        }
+
+        PfxHeading("Ambient occlusion");
+        UIWidgets::CVarCheckbox("Ambient occlusion", "gPfxAO",
+                                { .tooltip = "Soft shading where surfaces meet: in canyons, under ships, around "
+                                             "buildings. Uses the depth of the 3D scene" });
+        on = CVarGetInteger("gPfxAO", 0) != 0;
+        {
+            ImGui::BeginDisabled(!on);
+            int mode = CVarGetInteger("gPfxAOMode", 0);
+            ImGui::Text("Type:");
+            ImGui::SameLine();
+            if (ImGui::RadioButton("SSAO", mode == 0)) {
+                CVarSetInteger("gPfxAOMode", 0);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Classic screen-space AO: softer, cheaper");
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("HBAO", mode == 1)) {
+                CVarSetInteger("gPfxAOMode", 1);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Horizon-based AO: more accurate in corners and under things, fewer halos");
+            }
+            ImGui::EndDisabled();
+        }
+        PfxSlider("AO strength", "gPfxAOStrength", 0.0f, 3.0f, 1.0f, on, "How dark the shading gets");
+        PfxSlider("AO radius", "gPfxAORadius", 10.0f, 400.0f, 80.0f, on,
+                  "How far the shading reaches, in game units (an Arwing is about 100)", "%.0f");
+        UIWidgets::CVarCheckbox("Full-resolution AO", "gPfxAOFull",
+                                { .tooltip = "Works out the shading for every pixel. Off (the default) does it at half "
+                                             "resolution, which looks almost the same and is about four times faster",
+                                  .disabled = !on,
+                                  .disabledTooltip = "Turn ambient occlusion on first" });
+        UIWidgets::CVarCheckbox("Show AO only", "gPfxAOOnly",
+                                { .tooltip = "Shows just the ambient occlusion in grey. Turn it off to play",
+                                  .disabled = !on,
+                                  .disabledTooltip = "Turn ambient occlusion on first" });
+
+        PfxHeading("Lights from shots and blasts");
+        UIWidgets::CVarCheckbox("Dynamic lights", "gPfxLights",
+                                { .tooltip = "Lasers, bombs and explosions light up the ground, walls and ships "
+                                             "around them. Pause the game to tune them" });
+        on = CVarGetInteger("gPfxLights", 0) != 0;
+        PfxSlider("Fade time", "gPfxLightFade", 0.0f, 1.5f, 0.3f, on,
+                  "Seconds a light takes to fade out after its shot or blast is gone", "%.2f s");
+        PfxSlider("Light brightness (all)", "gPfxLightMaster", 0.0f, 3.0f, 1.0f, on,
+                  "Scales the brightness of every light below at once: 1 keeps them as set, 0.5 halves them all, 2 "
+                  "doubles them", "%.2fx");
+        PfxSlider("Light contrast", "gPfxLightContrast", 0.0f, 3.0f, 1.0f, on,
+                  "How much the lights favour the bright parts of a texture. 1: light brightens each texel's own "
+                  "colour, so dark parts stay darker. Lower: the light is laid on evenly, dark parts as much as "
+                  "bright ones (flatter; 0 can wash textures out). Higher: dark parts get even less light, so it "
+                  "picks out the texture's bright detail", "%.2f");
+        for (auto& l : sPfxLightDefs) {
+            char n[48];
+            float col[3];
+            const char* rgb[] = { "R", "G", "B" };
+            const float def[] = { l.r, l.g, l.b };
+            ImGui::PushID(l.key);
+            if (l.group != nullptr) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.4f, on ? 1.0f : 0.5f), "-- %s --", l.group);
+            }
+            ImGui::BeginDisabled(!on);
+            ImGui::Text("%s", l.title);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", l.tooltip);
+            }
+            for (int i = 0; i < 3; i++) {
+                PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+                col[i] = CVarGetFloat(n, def[i]);
+            }
+            if (l.ownColour != nullptr) {
+                ImGui::TextDisabled("Colour: %s", l.ownColour);
+            } else if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
+                for (int i = 0; i < 3; i++) {
+                    PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+                    CVarSetFloat(n, col[i]);
+                }
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            ImGui::EndDisabled();
+            PfxLightCVar(n, sizeof(n), l.key, "Bright");
+            PfxSlider("Brightness", n, 0.0f, l.maxBright, l.bright, on, "How strong the light is");
+            PfxLightCVar(n, sizeof(n), l.key, "Spread");
+            PfxSlider("Spread", n, 20.0f, l.maxSpread, l.spread, on,
+                      "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
+            if (strcmp(l.key, "Boss") == 0) {
+                PfxSlider("Boss explosion fade", "gPfxLBossFade", 0.0f, 15.0f, 4.0f, on,
+                          "Seconds the boss explosion's light takes to fade out after the fireball is gone", "%.1f s");
+            }
+            ImGui::PopID();
+        }
+
+        PfxHeading("Smoothing and sharpening");
+        UIWidgets::CVarCheckbox("Smoothing (FXAA)", "gPfxSmooth",
+                                { .tooltip = "Softens jagged edges. Cheap; works with or without MSAA" });
+        on = CVarGetInteger("gPfxSmooth", 0) != 0;
+        PfxSlider("Smoothing amount", "gPfxSmoothAmount", 0.0f, 1.0f, 0.75f, on, "How much edges are smoothed");
+        UIWidgets::CVarCheckbox("Sharpening", "gPfxSharpen",
+                                { .tooltip = "Crisper textures and edges, without bright or dark halos" });
+        on = CVarGetInteger("gPfxSharpen", 0) != 0;
+        PfxSlider("Sharpen amount", "gPfxSharpenAmount", 0.0f, 1.0f, 0.3f, on, "How strong the sharpening is");
+
+        PfxHeading("Colour grading");
+        UIWidgets::CVarCheckbox("Colour grading", "gPfxGrade", { .tooltip = "Brightness, contrast and colour" });
+        on = CVarGetInteger("gPfxGrade", 0) != 0;
+        PfxSlider("Exposure", "gPfxExposure", -2.0f, 2.0f, 0.0f, on, "Overall brightness, in stops");
+        PfxSlider("Contrast", "gPfxContrast", 0.5f, 1.5f, 1.0f, on, "1 = unchanged");
+        PfxSlider("Highlight protection", "gPfxHighlights", 0.0f, 1.0f, 0.0f, true,
+                  "Keeps bright things (clouds, sprites, explosions) from blowing out to flat white: their brightest "
+                  "parts roll off smoothly instead of clipping. Raise it if clouds lose their detail. Works even with "
+                  "Colour grading off");
+        PfxSlider("Saturation", "gPfxSaturation", 0.0f, 2.0f, 1.0f, on, "Colour strength. 0 = black and white");
+        PfxSlider("Vibrance", "gPfxVibrance", -1.0f, 1.0f, 0.0f, on,
+                  "Like saturation, but mostly boosts dull colours and leaves strong ones alone");
+        PfxSlider("Temperature", "gPfxTemperature", -1.0f, 1.0f, 0.0f, on, "Cooler (blue) or warmer (orange)");
+        PfxSlider("Tint", "gPfxTint", -1.0f, 1.0f, 0.0f, on, "Magenta or green");
+        PfxSlider("Gamma", "gPfxGamma", 0.5f, 2.0f, 1.0f, on, "Above 1 lifts the shadows and midtones");
+
+        PfxHeading("Vignette");
+        UIWidgets::CVarCheckbox("Vignette", "gPfxVignette", { .tooltip = "Darkens the edges of the picture" });
+        on = CVarGetInteger("gPfxVignette", 0) != 0;
+        PfxSlider("Vignette strength", "gPfxVignetteStrength", 0.0f, 1.0f, 0.35f, on, "How dark the edges get");
+        PfxSlider("Vignette size", "gPfxVignetteSize", 0.0f, 1.0f, 0.5f, on,
+                  "How far from the middle the darkening starts");
+        PfxSlider("Vignette softness", "gPfxVignetteSoftness", 0.0f, 1.0f, 0.5f, on, "How gradual the edge is");
+
+        PfxHeading("Film grain");
+        UIWidgets::CVarCheckbox("Film grain", "gPfxGrain", { .tooltip = "Moving noise, like film" });
+        on = CVarGetInteger("gPfxGrain", 0) != 0;
+        PfxSlider("Grain strength", "gPfxGrainStrength", 0.0f, 0.3f, 0.05f, on, "How visible the grain is", "%.3f");
+        PfxSlider("Grain size", "gPfxGrainSize", 1.0f, 4.0f, 1.5f, on, "Size of the grain specks");
+
+        PfxHeading("Scanlines (test)");
+        UIWidgets::CVarCheckbox("Scanlines", "gPfxScanlines",
+                                { .tooltip = "Old-TV lines over the whole picture, HUD included" });
+        on = CVarGetInteger("gPfxScanlines", 0) != 0;
+        PfxSlider("Scanline strength", "gPfxScanlineStrength", 0.0f, 1.0f, 0.35f, on, "How dark the gaps are");
+        UIWidgets::CVarSliderInt("Scanline count", "gPfxScanlineCount", 120, 1080, 240, {
+                .tooltip = "Lines from top to bottom. 240 is what the N64 drew",
+                .disabled = !on,
+                .disabledTooltip = "Turn this effect on first",
+            });
+        PfxSlider("RGB mask", "gPfxScanlineMask", 0.0f, 1.0f, 0.0f, on,
+                  "Red, green and blue stripes like a CRT's shadow mask. Best at high resolutions");
+
+        UIWidgets::PaddedSeparator();
+        ImGui::TextDisabled("N64-style texture filtering: Graphics > Texture Filter");
+        ImGui::TextDisabled("(Three-Point is the N64's own; it's the default)");
+
+        ImGui::EndMenu();
+    }
+}
+
+static const char* stereoFormats[] = { "Side by side", "Top and bottom" };
+static const char* groundFlickerModes[] = { "Off", "On (N64-like)", "On (no vanishing)" };
+
+// Two players' screen layout: in the Co-op menu, and in the 3D menu
+static void CoopLayoutCombo(const char* label) {
+    UIWidgets::CVarCombobox(label, "gCoopLayout", coopLayouts, {
+            .tooltip = "Side by side (4:3): two 4:3 screens next to each other.\n"
+                       "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
+                       "window.\n"
+                       "Over and under (16:9 each): Player 1 on top, Player 2 below, each a 16:9 picture, "
+                       "centered with black bars at the sides.\n"
+                       "Separate window: Player 1 stays in this window and Player 2 gets a window of its own "
+                       "that you can drag to another monitor. Both are 16:9. Double-click the Player 2 window "
+                       "(or press F11 in it) for full screen; closing it goes back to side by side. "
+                       "DirectX only.\n"
+                       "Side by side (16:9 each): two 16:9 pictures next to each other, with black bars above and "
+                       "below.",
+            .defaultIndex = 0,
+        });
+}
+
+void DrawStereoMenu() {
+    if (UIWidgets::BeginMenu("3D")) {
+        ImGui::Dummy(ImVec2(300, 0.0f));
+        UIWidgets::CVarCheckbox("Stereo 3D", "gStereo3D", {
+                .tooltip = "For 3D TVs and projectors: draws the game once for each eye and packs both into one "
+                           "picture. Put the game in full screen, then switch your TV to the same 3D format with its "
+                           "remote. This menu shows in both halves; the mouse works in either. For two players, the "
+                           "over and under layouts suit 3D best (pick one below). DirectX 11 only, and it takes "
+                           "about twice the work to draw."
+            });
+        const bool on = CVarGetInteger("gStereo3D", 0) != 0;
+        UIWidgets::CVarCombobox("3D format", "gStereoFormat", stereoFormats, {
+                .tooltip = "Match it to your TV's 3D mode. Side by side suits active glasses (powered, they need "
+                           "charging). Top and bottom suits passive glasses (light, like in a cinema).",
+                .defaultIndex = 0,
+            });
+        UIWidgets::CVarCheckbox("Swap eyes", "gStereoSwap",
+                                { .tooltip = "Tick this if near things look far away and far things look near" });
+        if (CVarGetInteger("gCoopPlayers", 2) == 2) {
+            CoopLayoutCombo("Two-player screens");
+        }
+        UIWidgets::Spacer(0);
+        const char* strengthTip = "How deep the picture goes. Turn it down if your eyes get tired or far things look "
+                                  "doubled";
+        PfxSlider("Flying: 3D strength", "gStereoStrength", 0.0f, 1.0f, 0.4f, on, strengthTip);
+        PfxSlider("Flying: screen distance", "gStereoScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. 1 is your own ship. Lower: everything goes deeper into the TV. "
+                  "Higher: your ship and nearby things come out of it");
+        PfxSlider("Cockpit: 3D strength", "gStereoCockpitStrength", 0.0f, 1.0f, 0.4f, on, strengthTip);
+        PfxSlider("Cockpit: screen distance", "gStereoCockpitScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. At 1 nearly everything outside is behind the cockpit's frame. "
+                  "Higher: near things come out of the screen");
+        PfxSlider("Cutscenes: 3D strength", "gStereoCutsceneStrength", 0.0f, 1.0f, 0.25f, on, strengthTip);
+        PfxSlider("Cutscenes: screen distance", "gStereoCutsceneScreen", 0.3f, 3.0f, 1.0f, on,
+                  "What sits right at the screen. 1 is what the camera looks at. Lower: everything goes deeper into "
+                  "the TV. Higher: more of it comes out");
+        UIWidgets::Spacer(0);
+        PfxSlider("HUD depth", "gStereoHud", 0.5f, 3.0f, 0.8f, on,
+                  "Where the shield, bombs, radio and other displays float. 1 is at the screen, lower in front of it, "
+                  "higher behind it");
+        UIWidgets::CVarCombobox("Ground flicker fix", "gZFightingMode", groundFlickerModes, {
+                .tooltip = "Keeps flat details on the ground (roads, markings) from flickering against it. On by "
+                           "itself in 3D",
+                .defaultIndex = on ? 1u : 0u,
+            });
+        if (UIWidgets::Button("Recommended 3D settings", { .tooltip = "Puts the sliders above back" })) {
+            for (const char* name : { "gStereoStrength", "gStereoScreen", "gStereoCockpitStrength",
+                                      "gStereoCockpitScreen", "gStereoCutsceneStrength", "gStereoCutsceneScreen",
+                                      "gStereoHud", "gZFightingMode" }) {
+                CVarClear(name);
+            }
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        UIWidgets::Spacer(0);
+        ImGui::TextDisabled("Post effects work in 3D. Menus and the map stay at the screen");
+        ImGui::TextDisabled("Extra player windows (separate monitors) aren't in 3D");
+        ImGui::EndMenu();
+    }
+}
+
+extern "C" void SaveState_Request(int what);
+extern "C" bool SaveState_Have(void);
 
 void DrawCoopMenu() {
     if (UIWidgets::BeginMenu("Co-op")) {
@@ -1135,27 +1592,76 @@ void DrawCoopMenu() {
         ImGui::Text(COOP_PRODUCT_NAME);
         ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
         UIWidgets::Spacer(0);
-        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
-                .tooltip = "Player 2 (the second controller) takes Falco's place in the campaign. "
-                           "Takes effect when the next level starts."
+        if (UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
+                .tooltip = "Up to 3 friends fly the campaign with you, each on their own screen. Falco, Slippy "
+                           "and Peppy still fly, talk and need rescuing as usual. Controller N is Player N. "
+                           "The game restarts to apply it (see below)."
+            })) {
+            Notification::CoopPlayerCountChanged(true);
+        }
+        UIWidgets::Spacer(0);
+        {
+            int players = std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+            int index = players - 2;
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::Combo("Players", &index, coopPlayerCounts, IM_ARRAYSIZE(coopPlayerCounts))) {
+                CVarSetInteger("gCoopPlayers", index + 2);
+                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                Notification::CoopPlayerCountChanged(true);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("How many people are flying. The game restarts to apply it (see below).");
+            }
+            UIWidgets::CVarCheckbox("Double-tap for player count", "gCoopDoubleTap",
+                                    { .tooltip = "Double-tap (or double-click) the game screen to switch between 1, "
+                                                 "2, 3 and 4 players. A note shows the new count.",
+                                      .defaultValue = true });
+            UIWidgets::CVarCheckbox("Restart when the player count changes", "gCoopAutoRestart",
+                                    { .tooltip = "A new player count needs a fresh start, so the game closes and "
+                                                 "opens again by itself 3 seconds after you last change it (in the "
+                                                 "menu or by double-tapping). Settings and saves are kept. Off: the "
+                                                 "new count starts with the next level instead.",
+                                      .defaultValue = true });
+        }
+        UIWidgets::Spacer(0);
+        if (CVarGetInteger("gCoopPlayers", 2) >= 3) {
+            bool four = CVarGetInteger("gCoopPlayers", 2) >= 4;
+            UIWidgets::CVarCombobox("Screen layout ", "gCoopLayoutMulti", std::span<const char*>(four ? coopLayouts4 : coopLayouts3, 3), {
+                .tooltip = "One screen: everyone on this window.\n"
+                           "Own windows: Player 1 stays here, every other player gets a window of their own (drag "
+                           "them to other monitors). Double-click a window (or press F11 in it) for full screen; "
+                           "closing one goes back to one screen.\n"
+                           "Two windows: Players 1 and 2 here, the rest in a second window. DirectX only.",
+                .defaultIndex = 0,
+            });
+        } else
+            CoopLayoutCombo("Screen layout");
+        UIWidgets::Spacer(0);
+        UIWidgets::CVarCombobox("Enemy health", "gCoopEnemyHealth", coopEnemyHealth, {
+                .tooltip = "Makes enemies and bosses tougher for a bigger team. Health bars look the same; they "
+                           "just go down more slowly. Co-op only.",
+                .defaultIndex = 0,
+            });
+        UIWidgets::CVarCheckbox("Independent Flight Controls (Experimental)", "gCoopIndependentFlight", {
+                .tooltip = "On-rails levels: the Arwing, the Landmaster and the Blue Marine. Off: everyone flies at "
+                           "one shared pace, and anyone's boost or brake sets it (in the Landmaster and Blue Marine, "
+                           "Player 1's). On: boosting moves only you ahead and braking lets only you fall "
+                           "behind, within limits; you ease back into formation afterwards. The level, enemies and "
+                           "scripted events still follow the team. Somersaults only ever move the player doing them. "
+                           "Takes effect right away, no restart needed.",
+                .defaultValue = false
             });
         UIWidgets::Spacer(0);
-        UIWidgets::CVarCombobox("Screen layout", "gCoopLayout", coopLayouts, {
-                .tooltip = "Side by side: two 4:3 screens next to each other.\n"
-                           "Over and under (widescreen): Player 1 on top, Player 2 below, each as wide as the "
-                           "window.\n"
-                           "Over and under (16:9 each): Player 1 on top, Player 2 below, each a 16:9 picture, "
-                           "centered with black bars at the sides.\n"
-                           "Separate window: Player 1 stays in this window and Player 2 gets a window of its own "
-                           "that you can drag to another monitor. Both are 16:9. Double-click the Player 2 window "
-                           "(or press F11 in it) for full screen; closing it goes back to side by side. "
-                           "DirectX only.",
-                .defaultIndex = 0,
+        UIWidgets::CVarCheckbox("God mode", "gCoopGodMode", {
+                .tooltip = "No player takes damage: shields never drop, so nobody goes down. Takes effect right "
+                           "away. (Same as Cheats > Invincible.)",
+                .defaultValue = false
             });
         if (vr_is_active()) {
             // @vrcoop
-            ImGui::TextWrapped("In VR, Player 1 flies in the headset and Player 2's view (16:9) fills the desktop "
-                               "window, whatever the layout says. The layout is for playing without VR.");
+            ImGui::TextWrapped("In VR two can play: Player 1 flies in the headset and Player 2's view (16:9) fills the "
+                               "desktop window. A third and fourth player and the screen layout are for playing "
+                               "without VR.");
         }
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
@@ -1165,6 +1671,18 @@ void DrawCoopMenu() {
         if (ImGui::Button("Check for updates now")) {
             CoopUpdate_StartCheck(true);
         }
+        UIWidgets::Spacer(0);
+        ImGui::Text("Save state");
+        if (ImGui::Button("Save state (F5)")) {
+            SaveState_Request(1);
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!SaveState_Have());
+        if (ImGui::Button("Load state (F7)")) {
+            SaveState_Request(2);
+        }
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Saves the exact moment. Kept until you quit the game");
         ImGui::EndMenu();
     }
 }
@@ -1192,9 +1710,9 @@ void DrawCheatsMenu() {
         UIWidgets::CVarCheckbox("Self destruct button", "gHit64SelfDestruct", {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
             });
-        UIWidgets::CVarCheckbox("Split-screen co-op (P2 flies as Falco)", "gCoopSplitscreen", {
-                .tooltip = "Player 2 (controller port 2) takes Falco's place in the campaign, on the bottom half "
-                           "of the screen. Takes effect when the next level starts."
+        UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
+                .tooltip = "Up to 4 players fly the campaign together (see the Co-op menu). "
+                           "Takes effect when the next level starts."
             });
         UIWidgets::CVarCheckbox("Start with Falco dead", "gHit64FalcoDead", {
                 .tooltip = "Start the level with with Falco dead."
@@ -1379,6 +1897,14 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawCheatsMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawPostFxMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawStereoMenu();
 
         ImGui::SetCursorPosY(0.0f);
 

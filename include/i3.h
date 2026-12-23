@@ -87,7 +87,7 @@ void Solar_801A8BE8(ActorCutscene*);
 void Solar_LevelComplete(Player* player);
 
 void Aquas_InitLevel(void);
-void Aquas_801AA20C(void);
+void Aquas_801AA20C(Player* player);
 void Aquas_UpdateCamera(Player*);
 void Aquas_BlueMarineMove(Player*);
 void Aquas_801ABA40(PlayerShot*);

@@ -1230,6 +1230,8 @@ void Background_DrawLensFlare(void) {
             Matrix_RotateX(gGfxMatrix, M_PI / 2, MTXF_APPLY);
         }
         Matrix_SetGfxMtx(&gMasterDisp);
+        // @coop: stereo 3D: the flares sit between the sun (infinitely far) and the lens, as in the VR version
+        Stereo_MarkScene(0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f));
         alpha = *lensFlareAlpha;
         if (i >= 5) {
             alpha *= alphaMod;
@@ -1351,6 +1353,14 @@ void AllRangeGround_Draw(void) {
     }
 }
 
+extern void Pfx_GroundDrawn(f32 y);
+
+// @coop: the ground is drawn without depth, so ambient occlusion treats it as sky and doesn't shade it. It stays that
+// way: many models dip a little below the ground (canyon walls, buildings, trees), and ground depth would cut them off.
+// The dynamic lights are told where the ground is instead (it's flat, at the height it's drawn at below)
+static void Background_GroundDepth(void) {
+}
+
 void Background_DrawGround(void) {
     f32 sp1D4;
     s32 i;
@@ -1429,6 +1439,8 @@ void Background_DrawGround(void) {
 
     Matrix_Push(&gGfxMatrix);
     Matrix_Translate(gGfxMatrix, gPlayer[gPlayerNum].xPath, -3.0f + gCameraShakeY, sp1D4, MTXF_APPLY);
+    // @coop: tell the dynamic lights where the (flat) ground is, also while a boss explosion changes how it's drawn
+    Pfx_GroundDrawn(-3.0f + gCameraShakeY);
 
     if (gFovYMode == 2) {
         Matrix_Scale(gGfxMatrix, 1.2f, 1.2f, 1.0f, MTXF_APPLY);
@@ -1442,6 +1454,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             if (gLevelMode == LEVELMODE_ON_RAILS) {
@@ -1757,6 +1770,7 @@ void Background_DrawGround(void) {
 
         case LEVEL_AQUAS:
             RCP_SetupDL(&gMasterDisp, SETUPDL_20);
+            Background_GroundDepth();
             sp1C0 = D_AQ_600AB10;
             gSPFogPosition(gMasterDisp++, gFogNear, gFogFar);
 
@@ -1969,6 +1983,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             AllRangeGround_Draw();
@@ -1979,6 +1994,7 @@ void Background_DrawGround(void) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
             } else {
                 RCP_SetupDL_20(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
+                Background_GroundDepth();
             }
 
             AllRangeGround_Draw();
