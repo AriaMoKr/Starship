@@ -21,6 +21,9 @@ void Rand_Init(void) {
 f32 Rand_ZeroOne(void) {
     // LTODO: On these platforms, something corrupts the seeds, causing one of them to be 0.
     // This is a workaround to circumvent this issue, that needs to be fixed.
+    // @vrcoop: that was Matrix_Pop writing below the frame smoothing's stack, which lies right behind the seeds in
+    // memory (on Windows too), and is fixed there (sys_matrix.c). A seed can't turn into 0 by itself, so this is only
+    // a safety net now.
 #if defined(__SWITCH__) || defined(__linux__)
     if ((sRandSeed1 == 0) || (sRandSeed2 == 0) || (sRandSeed2 == 0)) {
         Rand_Init();

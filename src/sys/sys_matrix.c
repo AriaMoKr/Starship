@@ -60,6 +60,15 @@ void Matrix_Push(Matrix** mtxStack) {
 
 // Removes the top matrix of the stack
 void Matrix_Pop(Matrix** mtxStack) {
+    // @vrcoop: and never go below the start of a stack. The replay for the frames in between (FrameInterpolation.cpp)
+    // can pop more than it pushes, and what it then wrote below its stack landed on the seeds of the game's random
+    // numbers, stored near it in memory: they were no longer evenly spread, and the same flight went differently with
+    // another renderer, window or frame rate. Nothing that's drawn comes from that stack, so this changes no picture.
+    if ((*mtxStack == &sGfxMatrixStack[0]) || (*mtxStack == &sCalcMatrixStack[0]) ||
+        (*mtxStack == &sInterpolationMatrixStack[0])) {
+        return;
+    }
+
     FrameInterpolation_RecordMatrixPop(mtxStack);
     (*mtxStack)--;
 }
