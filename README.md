@@ -190,6 +190,9 @@ Unleashed changes in `patches/libultraship-coop-unleashed.patch`, and this fork'
 `patches/libultraship-vr-coop.patch`. CMake applies all three, in that order, to the `libultraship` submodule when you
 configure. On Windows it also installs the OpenXR loader through vcpkg.
 
+[tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
+second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.
+
 This fork's version label is in `properties.h.in`. `packaging\make-release.ps1` makes Co-op Unleashed's installers and
 hasn't been adapted to this fork. The in-game update check reads this repository's releases (`COOP_GITHUB_REPO` in
 `include/coop_version.h`) and offers only a release tagged newer than `v` + `COOP_VERSION` (now `v0.9.6.1`).
