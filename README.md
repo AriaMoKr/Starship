@@ -103,11 +103,21 @@ enhancements and cheats.
 
 ## Building from source
 
-Build it the same way as Starship: see [docs/BUILDING.md](docs/BUILDING.md). The changes to libultraship are kept as
-patches: RaYRoD's VR changes in `patches/libultraship-vr.patch`, the Co-op Unleashed changes in
-`patches/libultraship-coop-unleashed.patch`, and this fork's VR co-op changes in `patches/libultraship-vr-coop.patch`.
-CMake applies all three, in that order, to the `libultraship` submodule when you configure. On Windows it also
-installs the OpenXR loader through vcpkg.
+Get this repository with its submodules:
+
+```sh
+git clone --recursive https://github.com/AriaMoKr/Starship.git
+cd Starship
+```
+
+Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.md](docs/BUILDING.md) from the step after
+cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
+co-op nor VR.
+
+The changes to libultraship are kept as patches: RaYRoD's VR changes in `patches/libultraship-vr.patch`, the Co-op
+Unleashed changes in `patches/libultraship-coop-unleashed.patch`, and this fork's VR co-op changes in
+`patches/libultraship-vr-coop.patch`. CMake applies all three, in that order, to the `libultraship` submodule when you
+configure. On Windows it also installs the OpenXR loader through vcpkg.
 
 This fork's version label is in `properties.h.in`. `packaging\make-release.ps1` makes Co-op Unleashed's installers and
 hasn't been adapted to this fork. The in-game update check reads this repository's releases (`COOP_GITHUB_REPO` in
