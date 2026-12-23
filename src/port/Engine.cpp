@@ -90,7 +90,11 @@ GameEngine::GameEngine() {
     const std::string assets_path = Ship::Context::LocateFileAcrossAppDirs("starship.o2r");
 
 #ifdef _WIN32
-    AllocConsole();
+    // @vrcoop: the terminal window shows how far the extraction of a ROM is, so it opens only while there is no game
+    // data yet. It used to open at every start, and a click into it while the game was starting held the game up.
+    if (!std::filesystem::exists(main_path)) {
+        AllocConsole();
+    }
 #endif
 
     // @coop: a ROM the installer copied in as baserom.z64 is extracted right away, with no file picker
