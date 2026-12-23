@@ -913,6 +913,50 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     }
 }
 
+// @vrcoop test (CoopTest.c, STARSHIP_COOP_FAKEPADS=<1-3>): plugs in that many virtual gamepads, which take turns
+// pushing their stick in their own direction (pad 1 right, pad 2 up, pad 3 left), so the pad log shows which player
+// each one drives
+extern "C" void CoopTest_FakePads(int count, unsigned frame) {
+    static std::vector<SDL_Joystick*> sPads;
+    static const char* sNames[3] = { "Coop Test Pad 1", "Coop Test Pad 2", "Coop Test Pad 3" };
+    count = (std::clamp)(count, 0, 3);
+    while ((int)sPads.size() < count) {
+        SDL_VirtualJoystickDesc desc = {};
+        desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        desc.naxes = SDL_CONTROLLER_AXIS_MAX;
+        desc.nbuttons = SDL_CONTROLLER_BUTTON_DPAD_RIGHT + 1;
+        desc.button_mask = (1u << (SDL_CONTROLLER_BUTTON_DPAD_RIGHT + 1)) - 1;
+        desc.axis_mask = (1u << SDL_CONTROLLER_AXIS_MAX) - 1;
+        desc.name = sNames[sPads.size()];
+        int id = SDL_JoystickAttachVirtualEx(&desc);
+        SDL_Joystick* joy = nullptr;
+        for (int i = 0; (id >= 0) && (i < SDL_NumJoysticks()); i++) {
+            if (SDL_JoystickGetDeviceInstanceID(i) == id) {
+                joy = SDL_JoystickOpen(i);
+            }
+        }
+        if (joy == nullptr) {
+            SPDLOG_ERROR("[cooptest] could not add a test pad: {}", SDL_GetError());
+            return;
+        }
+        for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) {
+            const bool trigger = (a == SDL_CONTROLLER_AXIS_TRIGGERLEFT) || (a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+            SDL_JoystickSetVirtualAxis(joy, a, trigger ? SDL_JOYSTICK_AXIS_MIN : 0);
+        }
+        SPDLOG_INFO("[cooptest] test pad {} plugged in (id {})", sPads.size() + 1, SDL_JoystickInstanceID(joy));
+        sPads.push_back(joy);
+    }
+    // One pad at a time, for half a second each
+    const int active = (int)((frame / 15) % (unsigned)(count * 2));
+    for (int k = 0; k < (int)sPads.size(); k++) {
+        const bool on = (active == k * 2);
+        SDL_JoystickSetVirtualAxis(sPads[k], SDL_CONTROLLER_AXIS_LEFTX,
+                                   !on ? 0 : ((k == 0) ? SDL_JOYSTICK_AXIS_MAX : ((k == 2) ? SDL_JOYSTICK_AXIS_MIN : 0)));
+        SDL_JoystickSetVirtualAxis(sPads[k], SDL_CONTROLLER_AXIS_LEFTY, (on && (k == 1)) ? SDL_JOYSTICK_AXIS_MIN : 0);
+    }
+}
+
 extern "C" float GameEngine_GetAspectRatio() {
     auto interpreter = GameEngine_GetInterpreter();
     return CoopAspect(interpreter->mCurDimensions.aspect_ratio);

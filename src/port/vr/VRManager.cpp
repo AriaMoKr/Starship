@@ -68,10 +68,12 @@ struct Stereo3DSet {
     float worldScale;
     float eyeSpacing;
 };
-constexpr Stereo3DSet kStereo3DSets[3] = {
+constexpr Stereo3DSet kStereo3DSets[4] = {
     { "flying", 36.4f, 3.03f },
     { "cockpit", 33.6f, 1.78f },
     { "cutscene", 32.4f, 0.55f },
+    // @vrcoop: the title intro's Great Fox shot: the cutscene depth with more eye spacing
+    { "title Great Fox", 32.4f, 1.6f },
 };
 // The 3D in use: eases towards the settings of the current mode (flying, cockpit, cutscene)
 float sCurWorldScale = 0.0f;
@@ -574,7 +576,7 @@ bool CreateActions() {
     bool anyProfileAccepted = false;
     // The Steam Frame's own controllers have a D-pad and bumpers, and all four face buttons on the right
     if (sState.frameControllers) {
-        const std::vector<XrActionSuggestedBinding> frameBindings = {
+        std::vector<XrActionSuggestedBinding> frameBindings = {
             { sState.moveAction, ToPath("/user/hand/left/input/thumbstick") },
             { sState.lookAction, ToPath("/user/hand/right/input/thumbstick") },
             { sState.triggerAction, ToPath("/user/hand/left/input/trigger/value") },
@@ -595,13 +597,25 @@ bool CreateActions() {
             { sState.hapticAction, ToPath("/user/hand/right/output/haptic") },
             { sState.aimAction, ToPath("/user/hand/right/input/aim/pose") },
         };
+        // @vrcoop: the grips (right: boost, left: brake). If the runtime turns them down, the rest still goes in
+        const size_t withoutGrips = frameBindings.size();
+        frameBindings.push_back({ sState.gripAction, ToPath("/user/hand/left/input/squeeze/value") });
+        frameBindings.push_back({ sState.gripAction, ToPath("/user/hand/right/input/squeeze/value") });
         XrInteractionProfileSuggestedBinding suggested = { XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
         suggested.interactionProfile = ToPath("/interaction_profiles/valve/frame_controller_valve");
         suggested.countSuggestedBindings = (uint32_t)frameBindings.size();
         suggested.suggestedBindings = frameBindings.data();
-        if (XrCheck(xrSuggestInteractionProfileBindings(sState.instance, &suggested), "Steam Frame bindings")) {
-            VR_LOG_INFO("Controller bindings suggested for the Steam Frame controllers");
+        if (XR_SUCCEEDED(xrSuggestInteractionProfileBindings(sState.instance, &suggested))) {
+            VR_LOG_INFO("Controller bindings suggested for the Steam Frame controllers (grips: boost / brake)");
             anyProfileAccepted = true;
+        } else {
+            frameBindings.resize(withoutGrips);
+            suggested.countSuggestedBindings = (uint32_t)frameBindings.size();
+            suggested.suggestedBindings = frameBindings.data();
+            if (XrCheck(xrSuggestInteractionProfileBindings(sState.instance, &suggested), "Steam Frame bindings")) {
+                VR_LOG_INFO("Controller bindings suggested for the Steam Frame controllers (without the grips)");
+                anyProfileAccepted = true;
+            }
         }
     }
     // Meta Quest (Touch) controllers and the like share this layout, which SteamVR also maps other controllers to.
@@ -716,7 +730,7 @@ void ReleaseVirtualGamepad() {
 // Ease into the 3D of the current mode (flying, cockpit, cutscene)
 void UpdateStereoSet() {
     static int sLastMode = -1;
-    const int mode = (std::clamp)((int)VR_3DMode(), 0, 2);
+    const int mode = (std::clamp)((int)VR_3DMode(), 0, 3);
     const Stereo3DSet& set = kStereo3DSets[mode];
     if (sCurWorldScale <= 0.0f) {
         sCurWorldScale = set.worldScale;

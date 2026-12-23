@@ -12,6 +12,11 @@
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
 //   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
+//   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
+//                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
+//                                    each one drives
+//   STARSHIP_COOP_BOT_HUMAN_P1=1     the bots leave Player 1 alone (a person plays it, e.g. in the VR headset): no
+//                                    flying, menu presses, intro skips or pauses for Player 1
 //
 // The test log lines all start with "[cooptest]" in logs/Starship.log.
 
@@ -169,6 +174,10 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
             sSyncTimer--;
         } else {
             sSyncEvent = 0;
+        }
+        // STARSHIP_COOP_BOT_HUMAN_P1=1: a person plays Player 1
+        if (CoopTest_Env("STARSHIP_COOP_BOT_HUMAN_P1") != NULL) {
+            return false;
         }
     }
 
@@ -430,6 +439,16 @@ void CoopTest_Monitor(void) {
                     gPlayer[i].shields = 255;
                 }
             }
+        }
+    }
+
+    // STARSHIP_COOP_FAKEPADS=<n>: virtual test gamepads
+    {
+        static u32 sFakeFrame = 0;
+        const char* fake = CoopTest_Env("STARSHIP_COOP_FAKEPADS");
+        if (fake != NULL) {
+            extern void CoopTest_FakePads(int count, unsigned frame);
+            CoopTest_FakePads(atoi(fake), sFakeFrame++);
         }
     }
 

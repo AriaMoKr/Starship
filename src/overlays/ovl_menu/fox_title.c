@@ -1266,7 +1266,10 @@ void Title_CsGreatFoxTraveling_Update(void) {
 
 void Title_CsGreatFoxTraveling_Draw(void) {
     if (sTitleCorneria.draw) {
+        // @vrcoop: in the headset the planet Great Fox heads for sits infinitely far away, like the stars
+        gSPVRDepth(gMasterDisp++, 0);
         Title_Corneria_Draw(-700.0f);
+        gSPVRDepth(gMasterDisp++, 255);
     }
     Title_GreatFox_Draw();
 }
