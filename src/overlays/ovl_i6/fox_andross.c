@@ -1608,7 +1608,7 @@ void Andross_Effect396_Update(Effect396* this) {
                 Math_SmoothStepToF(&this->vel.y, 0.0f, 0.05f, 1.0f, 0);
                 Math_SmoothStepToF(&this->vel.z, 70.0f, 0.05f, 2.0f, 0);
 
-                func_effect_8007A774(&gPlayer[0], this, 100.0f);
+                Coop_EffectHitPlayers(this, 100.0f);
 
                 if (this->unk_44 != 0) {
                     func_effect_8007D0E0(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 10.0f);
@@ -1620,7 +1620,7 @@ void Andross_Effect396_Update(Effect396* this) {
             break;
 
         case 1:
-            func_effect_8007A774(&gPlayer[0], this, 100.0f);
+            Coop_EffectHitPlayers(this, 100.0f);
             if (this->unk_44 != 0) {
                 func_effect_8007D0E0(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 10.0f);
                 Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_EN_EXPLOSION_S);

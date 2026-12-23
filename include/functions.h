@@ -282,6 +282,7 @@ void Effect_SetupTimedSfxAtPos(Effect* , Vec3f* pos, u32 sfxId);
 void Effect_SpawnTimedSfxAtPos(Vec3f* pos, s32 sfxId);
 void Effect_TimedSfx_Update(Effect*);
 bool func_effect_8007A774(Player*, Effect*, f32);
+bool Coop_EffectHitPlayers(Effect*, f32); // @coop: the same check for every player still flying
 void Effect_Effect359_Spawn(f32 xPos, f32 yPos, f32 zPos, f32 scale1, u8, u8, u16);
 void Effect_Effect359_Update(Effect359*);
 void Effect_Effect359_Draw(Effect*);

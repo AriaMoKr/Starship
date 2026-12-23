@@ -524,11 +524,19 @@ extern "C" Gfx* gVrSkyDomeGfx;           // the built dome DL (null until built)
 extern "C" Gfx* gCoopVrP2Commands; // Player 2's list for this frame, or NULL
 extern "C" int gCoopVrP2Fb;        // the off-screen frame it draws into
 
+extern "C" bool gCoopMode; // src/engine/fox_context.c
+
+// @vrcoop: the rule Game_Update assigns the gamepads by: a co-op level in progress keeps them, also when co-op is
+// switched off in the middle of it
+static bool VrCoopPadsAssigned() {
+    return (CVarGetInteger("gCoopSplitscreen", 0) == 1) || gCoopMode;
+}
+
 // @vrcoop: the headset's gamepad shortcuts (view mode, the menus, the menu pointer) are Player 1's. With split-screen
 // co-op on, a gamepad Coop_AssignGamepads gave to Player 2 (port 1 ignores it) doesn't reach them. With co-op off,
 // every gamepad counts, as before.
 static bool VrPadIsPlayer1s(int joystickIndex) {
-    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
+    if (!VrCoopPadsAssigned()) {
         return true;
     }
     auto deck = Ship::Context::GetInstance()->GetControlDeck();
@@ -565,7 +573,7 @@ static void VrUnlistImGuiMenuGamepads() {
 }
 
 static void VrListImGuiMenuGamepads() {
-    if (CVarGetInteger("gCoopSplitscreen", 0) != 1) {
+    if (!VrCoopPadsAssigned()) {
         VrUnlistImGuiMenuGamepads();
         return;
     }

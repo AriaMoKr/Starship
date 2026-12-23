@@ -724,7 +724,7 @@ void Meteo_Effect369_Update(Effect369* this) {
         Object_Kill(&this->obj, this->sfxSource);
     }
 
-    func_effect_8007A774(gPlayer, this, 90.0f);
+    Coop_EffectHitPlayers(this, 90.0f);
 }
 
 void Meteo_Effect370_Setup2(Effect370* this, f32 x, f32 y, f32 z, f32 xRot, f32 yRot, f32 zRot, f32 scale) {
@@ -788,7 +788,7 @@ void Meteo_Effect370_Update(Effect370* this) {
             Object_Kill(&this->obj, this->sfxSource);
         }
     }
-    func_effect_8007A774(gPlayer, this, 60.0f);
+    Coop_EffectHitPlayers(this, 60.0f);
 }
 
 void Meteo_Effect371_Update(Effect371* this) {
@@ -830,7 +830,7 @@ void Meteo_Effect371_Update(Effect371* this) {
         }
     }
 
-    func_effect_8007A774(gPlayer, this, 100.0f);
+    Coop_EffectHitPlayers(this, 100.0f);
 }
 
 void Meteo_801892F0(MeCrusher* this, s32 dmgPart) {

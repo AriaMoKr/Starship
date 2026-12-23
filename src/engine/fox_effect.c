@@ -1048,8 +1048,9 @@ bool func_effect_8007A774(Player* player, Effect* this, f32 arg2) {
 // @coop: enemy fire hits every player, not only Player 1. The original checks for Player 1 are kept as they were;
 // these run the same checks for the other players still flying.
 
-// func_effect_8007A774 for Player 1 and then each other player; stops at the first hit
-static bool Coop_EffectHitPlayers(Effect* this, f32 range) {
+// func_effect_8007A774 for Player 1 and then each other player; stops at the first hit.
+// @vrcoop: not static, for the levels' own effects (Meteo's boss, Solar, Andross), which checked only Player 1
+bool Coop_EffectHitPlayers(Effect* this, f32 range) {
     s32 i;
 
     if (func_effect_8007A774(&gPlayer[0], this, range)) {
