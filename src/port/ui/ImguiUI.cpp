@@ -1281,8 +1281,12 @@ void DrawCoopMenu() {
                                       .defaultValue = true });
         }
         UIWidgets::Spacer(0);
-        if (CVarGetInteger("gCoopPlayers", 2) >= 3) {
-            bool four = CVarGetInteger("gCoopPlayers", 2) >= 4;
+        // @vrcoop: with the headset in use, the layouts are for the players on the monitor (one fewer)
+        const int monitorPlayers = CVarGetInteger("gCoopPlayers", 2) - (VR::IsActive() ? 1 : 0);
+        if (monitorPlayers <= 1) {
+            ImGui::TextDisabled("Player 2 has the whole window (16:9)");
+        } else if (monitorPlayers >= 3) {
+            bool four = monitorPlayers >= 4;
             UIWidgets::CVarCombobox("Screen layout ", "gCoopLayoutMulti", std::span<const char*>(four ? coopLayouts4 : coopLayouts3, 3), {
                 .tooltip = "One screen: everyone on this window.\n"
                            "Own windows: Player 1 stays here, every other player gets a window of their own (drag "
@@ -1293,6 +1297,13 @@ void DrawCoopMenu() {
             });
         } else
             CoopLayoutCombo("Screen layout");
+        UIWidgets::CVarCheckbox("Every view 16:9", "gCoopAll169", {
+            .tooltip = "Gives every player a 16:9 view in the layouts that otherwise use 4:3 or stretched ones: two "
+                       "players side by side or over and under, three players in one window (Player 1 on top, "
+                       "Players 2 and 3 below), and the pairs in the two-window layouts. The views get smaller to "
+                       "keep the shape, with black bars around them",
+            .defaultValue = false,
+        });
         UIWidgets::Spacer(0);
         UIWidgets::CVarCombobox("Enemy health", "gCoopEnemyHealth", coopEnemyHealth, {
                 .tooltip = "Makes enemies and bosses tougher for a bigger team. Health bars look the same; they "

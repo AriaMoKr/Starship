@@ -1261,6 +1261,15 @@ static void Coop_PlanSideBySide(CoopViewPlan* plan, s32 a, s32 b, f32 aspect, s3
     Coop_PlanSet(&plan[b], 160.0f, y, viewW, viewH, window);
 }
 
+// @vrcoop: two 16:9 views side by side, as large as the window allows, centered (views a and b)
+static void Coop_PlanSideBySide169(CoopViewPlan* plan, s32 a, s32 b, f32 aspect, s32 window) {
+    f32 w = MIN(120.0f * aspect, SCREEN_HEIGHT * (16.0f / 9.0f));
+    f32 h = w * (9.0f / 16.0f);
+
+    Coop_PlanSet(&plan[a], 160.0f - w, 120.0f - h / 2.0f, w, h, window);
+    Coop_PlanSet(&plan[b], 160.0f, 120.0f - h / 2.0f, w, h, window);
+}
+
 // One 16:9 view filling a window
 static void Coop_PlanFull169(CoopViewPlan* plan, f32 aspect, s32 window) {
     f32 w;
@@ -1277,6 +1286,8 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layo
     f32 w;
     f32 h;
     s32 i;
+    // @vrcoop: "Every view 16:9" (gCoopAll169): the layouts that have 4:3 or stretched views use 16:9 ones instead
+    bool all169 = CVarGetInteger("gCoopAll169", 0) != 0;
 
     if (players <= 1) {
         // @vrcoop: one player on the monitor, beside the headset: the whole window, 16:9
@@ -1289,6 +1300,11 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layo
 
         if ((layout < COOP_LAYOUT_SIDE_BY_SIDE) || (layout > COOP_LAYOUT_SIDE_BY_SIDE_169)) {
             layout = COOP_LAYOUT_SIDE_BY_SIDE;
+        }
+        if (all169) {
+            layout = (layout == COOP_LAYOUT_SIDE_BY_SIDE) ? COOP_LAYOUT_SIDE_BY_SIDE_169
+                     : (layout == COOP_LAYOUT_OVER_UNDER)  ? COOP_LAYOUT_OVER_UNDER_169
+                                                           : layout;
         }
         *layoutKey = 20 + layout;
         switch (layout) {
@@ -1324,7 +1340,7 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layo
         if ((layout < COOP_MULTI_ONE_SCREEN) || (layout > COOP_MULTI_TWO_WINDOWS)) {
             layout = COOP_MULTI_ONE_SCREEN;
         }
-        *layoutKey = players * 10 + layout;
+        *layoutKey = players * 10 + layout + (all169 ? 500 : 0);
         switch (layout) {
             case COOP_MULTI_OWN_WINDOWS:
                 for (i = 0; i < players; i++) {
@@ -1332,25 +1348,40 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layo
                 }
                 break;
             case COOP_MULTI_TWO_WINDOWS:
-                Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                if (all169) {
+                    Coop_PlanSideBySide169(plan, 0, 1, aspect, 0);
+                } else {
+                    Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                }
                 if (players == 4) {
-                    Coop_PlanSideBySide(plan, 2, 3, aspect, 1);
+                    if (all169) {
+                        Coop_PlanSideBySide169(plan, 2, 3, aspect, 1);
+                    } else {
+                        Coop_PlanSideBySide(plan, 2, 3, aspect, 1);
+                    }
                 } else {
                     Coop_PlanFull169(&plan[2], aspect, 1);
                 }
                 break;
             default:
-                if (players == 4) {
-                    // 2x2 grid, every view 16:9, as large as fits
+                if ((players == 4) || all169) {
+                    // 2x2 grid, every view 16:9, as large as fits (@vrcoop: 3 players with "Every view 16:9":
+                    // Player 1 centered on top, Players 2 and 3 below)
                     h = 120.0f;
                     w = h * (16.0f / 9.0f);
                     if (2.0f * w > 240.0f * aspect) {
                         w = 120.0f * aspect;
                         h = w * (9.0f / 16.0f);
                     }
-                    for (i = 0; i < 4; i++) {
-                        Coop_PlanSet(&plan[i], (i % 2 == 0) ? (160.0f - w) : 160.0f,
-                                     (i < 2) ? (120.0f - h) : 120.0f, w, h, 0);
+                    if (players == 4) {
+                        for (i = 0; i < 4; i++) {
+                            Coop_PlanSet(&plan[i], (i % 2 == 0) ? (160.0f - w) : 160.0f,
+                                         (i < 2) ? (120.0f - h) : 120.0f, w, h, 0);
+                        }
+                    } else {
+                        Coop_PlanSet(&plan[0], 160.0f - w / 2.0f, 120.0f - h, w, h, 0);
+                        Coop_PlanSet(&plan[1], 160.0f - w, 120.0f, w, h, 0);
+                        Coop_PlanSet(&plan[2], 160.0f, 120.0f, w, h, 0);
                     }
                 } else {
                     // Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3; the top half and the
