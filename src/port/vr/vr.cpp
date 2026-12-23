@@ -2049,6 +2049,10 @@ extern "C" float vr_sky_fov_v(void) { return 0.0f; }
 extern "C" float vr_sky_decouple_rad(void) { return 0.0f; }
 extern "C" bool vr_sky_remap_active(void) { return false; }
 extern "C" void vr_set_sky_camera(const float e[3], const float a[3], const float u[3]) { (void)e; (void)a; (void)u; }
+// @vrcoop: the renderer (libultraship-vr.patch) calls these two on every platform, so without them the game didn't link
+// here. 2 = stock fog, the same answer as on Windows while VR isn't running; the coefficients are then never asked for.
+extern "C" int  vr_fog_mode(void) { return 2; }
+extern "C" void vr_fog_linear_coeffs(float* mul, float* off) { *mul = 0.0f; *off = 0.0f; }
 extern "C" bool vr_passthrough_supported(void) { return false; }
 extern "C" bool vr_passthrough_active(void) { return false; }
 extern "C" int  vr_overlay_width(void) { return 0; }
