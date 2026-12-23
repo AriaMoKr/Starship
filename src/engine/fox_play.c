@@ -4148,6 +4148,8 @@ static f32 sCoopOffset[4];         // each player's offset from the track
 static f32 sCoopRecoverVel[4];     // how fast each player is easing back into formation
 static f32 sCoopCamOffset[4];      // the offset each player's camera was last shifted by
 static f32 sCoopCullEyeZ = 0.0f;
+static s32 sCoopCullSideCount = 0;  // how many of sCoopCullSidePlayer count this frame
+static s32 sCoopCullSidePlayer[4];  // the other players (2-4) whose cameras count for the sideways culling
 
 // Tuning, read from the settings file once per frame so it can be adjusted for testing (not shown in the menu)
 static f32 sCoopMaxAhead = 700.0f;     // furthest a player can get ahead of the formation
@@ -4176,6 +4178,24 @@ bool Coop_SeparatePace(void) {
 // frame in Coop_FrameStart)
 f32 Coop_CullEyeZ(void) {
     return sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+}
+
+// How far an object is off to the side of the nearest player's camera, for the on-rails culling (Scenery_Move,
+// Sprite_Move): the further out, the sooner it is cleared. Player 1's camera plus every other flying player's (worked
+// out once per frame in Coop_FrameStart), so a building next to a player out on one side isn't cleared early because
+// Player 1 is far over on the other. Single player: Player 1's camera, as before.
+f32 Coop_CullSideDist(f32 x) {
+    f32 dist = fabsf(x - gPlayer[0].cam.eye.x);
+    s32 k;
+
+    for (k = 0; k < sCoopCullSideCount; k++) {
+        f32 d = fabsf(x - gPlayer[sCoopCullSidePlayer[k]].cam.eye.x);
+
+        if (d < dist) {
+            dist = d;
+        }
+    }
+    return dist;
 }
 
 // The players' boost (or brake) that sets the formation's pace. Players in a somersault don't count.
@@ -4262,6 +4282,15 @@ static void Coop_FrameStart(void) {
         for (i = 1; i < gCamCount; i++) {
             if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > sCoopCullEyeZ)) {
                 sCoopCullEyeZ = gPlayer[i].cam.eye.z;
+            }
+        }
+    }
+
+    sCoopCullSideCount = 0;
+    if (gCoopMode && (gCamCount >= 2)) {
+        for (i = 1; i < gCamCount; i++) {
+            if (Coop_PlayerActive(i)) {
+                sCoopCullSidePlayer[sCoopCullSideCount++] = i;
             }
         }
     }

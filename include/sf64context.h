@@ -296,6 +296,8 @@ bool Coop_SeparatePace(void);
 bool Coop_IndependentFlight(void);
 // @coop: objects are culled behind the rearmost player's camera (Player 1's unless separate pace is on)
 f32 Coop_CullEyeZ(void);
+// @coop: how far x is off to the side of the nearest player's camera (Player 1's in single player)
+f32 Coop_CullSideDist(f32 x);
 // @coop: false when this object was already drawn (and moved along) by another player's view this frame
 bool Coop_FirstDraw(const void* obj);
 // @coop: the share of a hit's damage an enemy or boss actually loses (the "enemy health" option)

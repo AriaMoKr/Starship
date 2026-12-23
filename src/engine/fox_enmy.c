@@ -2918,7 +2918,7 @@ void Scenery_Move(Scenery* this) {
             Object_Kill(&this->obj, this->sfxSource);
         }
     } else if ((gLevelMode == LEVELMODE_ON_RAILS) && (gBossActive != 2)) {
-        f32 temp_fv0 = fabsf(this->obj.pos.x - gPlayer[0].cam.eye.x);
+        f32 temp_fv0 = Coop_CullSideDist(this->obj.pos.x); // @coop: nearest player's camera
         f32 var_fa0 = 500.0f;
 
         if ((this->obj.id == OBJ_SCENERY_CO_HIGHWAY_1) || (this->obj.id == OBJ_SCENERY_CO_HIGHWAY_2)) {
@@ -2945,7 +2945,7 @@ void Scenery_Move(Scenery* this) {
 
 void Sprite_Move(Sprite* this) {
     if (gCullObjects) {
-        f32 temp_fv0 = fabsf(this->obj.pos.x - gPlayer[0].cam.eye.x);
+        f32 temp_fv0 = Coop_CullSideDist(this->obj.pos.x); // @coop: nearest player's camera
         f32 var_fa0 = 500.0f;
 
         if (((this->obj.id == OBJ_SPRITE_FOG_SHADOW) &&
