@@ -11,6 +11,7 @@
 #include <libultraship/libultraship.h>
 #include <Fast3D/interpreter.h>
 #include "port/Engine.h"
+#include "port/vr/VRManager.h"
 #include "port/CoopUpdate.h"
 #include "coop_version.h"
 #include "port/notification/notification.h"
@@ -591,6 +592,51 @@ void DrawGameMenu() {
         if (UIWidgets::MenuItem("Quit")) {
             Ship::Context::GetInstance()->GetWindow()->Close();
         }
+        ImGui::EndMenu();
+    }
+}
+
+// @vrcoop: the headset's settings (Starship-VR, RionRage's Steam Frame edition). The rest (post effects, lights, draw
+// distance, fade-in, ground flicker fix) are the co-op game's own menus, the same for the headset and the monitor
+static const char* vrModes[] = { "Auto (when SteamVR is running)", "Always", "Never" };
+
+void DrawVRMenu() {
+    if (UIWidgets::BeginMenu("VR")) {
+        UIWidgets::CVarCombobox("Start in VR", "gVR.Mode", vrModes, {
+            .tooltip = "Auto: the game starts in the headset when SteamVR is already running with a headset, and on the "
+                       "monitor otherwise. Always: starts SteamVR if needed. Never: the monitor only (also --novr). "
+                       "Takes effect the next time the game starts",
+            .defaultIndex = 0,
+        });
+        if (!VR::IsActive()) {
+            ImGui::TextDisabled("No headset in use");
+            ImGui::EndMenu();
+            return;
+        }
+        UIWidgets::CVarSliderFloat("HUD size (m)", "gVR.ScreenHeight", 0.5f, 4.0f, 2.0f, {
+            .format = "%.1f",
+            .step = 0.1f,
+        });
+        UIWidgets::CVarSliderInt("Refresh rate: %d Hz", "gVR.RefreshRate", 72, 144, 90, {
+            .tooltip = "The closest rate the headset supports is used, on headsets that let games choose",
+        });
+        UIWidgets::CVarCheckbox("Keep horizon level", "gVR.LevelHorizon", {
+            .tooltip = "Removes the camera roll while flying, which is more comfortable in VR",
+            .defaultValue = true,
+        });
+        UIWidgets::CVarSliderInt("Cockpit glass opacity: %d", "gVR.CockpitOpacity", 0, 255, 38, {
+            .tooltip = "The cockpit view's glass in the headset (the monitor uses the one in Enhancements)",
+        });
+        UIWidgets::CVarSliderFloat("Resolution scale", "gVR.ResolutionScale", 0.5f, 1.5f, 1.0f, {
+            .tooltip = "Takes effect after restarting the game",
+            .format = "%.2f",
+            .step = 0.05f,
+        });
+        ImGui::TextDisabled("Left stick click opens and closes this menu in the headset");
+        ImGui::TextDisabled("A: laser   B: bomb   Triggers: roll left / right");
+        ImGui::TextDisabled("Right grip: boost   Left grip: brake   Right stick click: cockpit view");
+        ImGui::TextDisabled("D-pad right (X or Y on controllers without a D-pad): call ROB");
+        ImGui::TextDisabled("The headset is Player 1; gamepads are Players 2 to 4");
         ImGui::EndMenu();
     }
 }
@@ -1492,6 +1538,10 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawEnhancementsMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
+        DrawVRMenu();
 
         ImGui::SetCursorPosY(0.0f);
 

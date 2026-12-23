@@ -730,6 +730,15 @@ void Display_Unused(f32 arg0, f32 arg1, UNK_TYPE arg2, UNK_TYPE arg3) {
     /* Unimplemented. */
 }
 
+s32 VR_InCutscene(void);
+
+// @port VR: how much of the eyes' offset applies to the first person cockpit (gSPVRDepth). Less of it is the same as a
+// larger cockpit, farther away: it fills the same part of the view but looks deeper. The world's 3D is not affected
+static s32 Display_CockpitVRDepth(void) {
+    // Percent of the cockpit's own distance, tuned in the headset
+    return 255 * 100 / 216;
+}
+
 void Display_CockpitGlass(void) {
     // @port: Tag the transform.
     FrameInterpolation_RecordOpenChild("Display_CockpitGlass", 0);
@@ -741,10 +750,15 @@ void Display_CockpitGlass(void) {
     Matrix_Scale(gGfxMatrix, D_display_800CA28C, D_display_800CA28C, D_display_800CA28C, MTXF_APPLY);
     Matrix_SetGfxMtx(&gMasterDisp);
     RCP_SetupDL_64_2();
-    u16 opacity = CVarGetInteger("gCockpitOpacity", 120);
+    // @port VR: clearer than the original (120) when flying in first person; it covers the pane and its bright edges
+    // (@vrcoop: in the headset only; the monitor keeps the co-op game's glass)
+    u16 opacity = !VR_IsActive() ? CVarGetInteger("gCockpitOpacity", 120)
+                                 : (VR_InCutscene() ? 120 : CVarGetInteger("gVR.CockpitOpacity", 38));
     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, opacity);
     gSPClearGeometryMode(gMasterDisp++, G_CULL_BACK);
+    gSPVRDepth(gMasterDisp++, Display_CockpitVRDepth());
     gSPDisplayList(gMasterDisp++, D_arwing_30194E0);
+    gSPVRDepth(gMasterDisp++, 255);
     gSPSetGeometryMode(gMasterDisp++, G_CULL_BACK);
     Matrix_Pop(&gGfxMatrix);
 
@@ -779,7 +793,9 @@ void Display_Arwing(Player* player, s32 reflectY) {
             Matrix_SetGfxMtx(&gMasterDisp);
             // @coop: stereo 3D: the console is about 20 units away, right at the eyes. Around the screen instead
             Stereo_MarkConsole(20.0f / STEREO_COCKPIT_DISTANCE);
+            gSPVRDepth(gMasterDisp++, Display_CockpitVRDepth()); // @vrcoop: (the VR version's way)
             gSPDisplayList(gMasterDisp++, aAwCockpitViewDL);
+            gSPVRDepth(gMasterDisp++, 255);
             Stereo_Mark(STEREO_SCENE);
             Matrix_Pop(&gGfxMatrix);
         }
@@ -1995,6 +2011,7 @@ void Display_Update(void) {
     // @coop: selective bloom weights from here until the scene's post effects
     Pfx_BloomBegin();
     Stereo_Mark(STEREO_BEGIN); // @coop: stars, sky and sun are infinitely far away
+    VR_SetCameraRoll(camPlayer->camRoll);
     if (gStarCount != 0) {
         gStarfieldRoll = DEG_TO_RAD(gPlayer[0].camRoll);
         Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z);
@@ -2002,9 +2019,12 @@ void Display_Update(void) {
     }
 
     Pfx_BloomTag(PFX_BLOOM_SKY);
+    // @port VR: the backdrop planets and sun are infinitely far away, like the stars
+    gSPVRDepth(gMasterDisp++, 0);
     Background_DrawBackdrop();
     Pfx_BloomTag(PFX_BLOOM_AUTO);
     Background_DrawSun();
+    gSPVRDepth(gMasterDisp++, 255);
     Stereo_Mark(STEREO_SCENE);
 
     Matrix_Push(&gGfxMatrix);

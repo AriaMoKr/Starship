@@ -5662,6 +5662,9 @@ void Map_801A9FD4(bool arg0) {
 
     Map_PathLineBox_Draw(curMission);
 
+    // @port VR: the planets and medals go on the 2D screen, inside the boxes of the route
+    gSPVRScreen(gMasterDisp++, 1);
+
     if ((gLastGameState == GSTATE_PLAY) || (gLastGameState == GSTATE_ENDING)) {
         curMission = 7;
     }
@@ -5684,6 +5687,7 @@ void Map_801A9FD4(bool arg0) {
     }
 
     Matrix_Pop(&gGfxMatrix);
+    gSPVRScreen(gMasterDisp++, 0);
 }
 
 void Map_PathLineBox_Draw(s32 curMission) {
@@ -6296,6 +6300,8 @@ void Map_TeamDownWrench_Draw(s32 teamIdx, s32 alpha) {
 }
 
 void Map_GralPepperFace_Draw(void) {
+    // @port VR: Pepper's face goes on the 2D screen, at the depth of the portraits next to it
+    gSPVRScreen(gMasterDisp++, 1);
     Matrix_Push(&gGfxMatrix);
     {
 
@@ -6354,6 +6360,7 @@ void Map_GralPepperFace_Draw(void) {
         FrameInterpolation_RecordCloseChild();
     }
     Matrix_Pop(&gGfxMatrix);
+    gSPVRScreen(gMasterDisp++, 0);
 }
 
 void Map_Path_Draw(s32 index) {

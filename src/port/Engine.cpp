@@ -38,6 +38,13 @@
 #include "resource/importers/audio/SoundFontFactory.h"
 
 #include "port/interpolation/FrameInterpolation.h"
+#include "port/vr/VRManager.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
+#include <chrono>
+#include <thread>
 #include <Fast3D/Fast3dWindow.h>
 #include <DisplayListFactory.h>
 #include <TextureFactory.h>
@@ -335,9 +342,66 @@ void GameEngine::Create() {
 #endif
     PortEnhancements_Init();
     CoopUpdate_StartCheck(false); // @coop: offer newer releases from GitHub
+    VR_StartIfAsked();
+}
+
+// @vrcoop: is SteamVR running? (Asking OpenXR for a headset starts SteamVR when it's the OpenXR runtime, so Auto only
+// asks when it's already up.)
+static bool VR_SteamVRRunning() {
+#ifdef _WIN32
+    bool found = false;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    PROCESSENTRY32W pe = { sizeof(pe) };
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe)) {
+        found = (_wcsicmp(pe.szExeFile, L"vrserver.exe") == 0) || (_wcsicmp(pe.szExeFile, L"vrmonitor.exe") == 0);
+    }
+    CloseHandle(snap);
+    return found;
+#else
+    return false;
+#endif
+}
+
+// @vrcoop: the headset (Starship-VR's way). "VR" setting gVR.Mode: 0 Auto (when SteamVR is already running and finds a
+// headset), 1 Always (starts SteamVR if needed), 2 Never. --vr starts it whatever the setting, --novr keeps the game on
+// the monitor. It needs the Direct3D 11 renderer; otherwise, or without a headset, the game stays on the monitor.
+void GameEngine::VR_StartIfAsked() {
+    int mode = CVarGetInteger("gVR.Mode", 0);
+    if (CVarGetInteger("gVR.Enabled", 0) != 0) {
+        mode = 1;
+    }
+#ifdef _WIN32
+    for (int i = 1; i < __argc; i++) {
+        if (strcmp(__argv[i], "--vr") == 0) {
+            mode = 1;
+        } else if (strcmp(__argv[i], "--novr") == 0) {
+            mode = 2;
+        }
+    }
+#endif
+    if (mode == 2) {
+        return;
+    }
+    if ((mode == 0) && !VR_SteamVRRunning()) {
+        SPDLOG_INFO("VR: SteamVR isn't running, so the game starts on the monitor (VR setting: Auto)");
+        return;
+    }
+    auto interpreter = GameEngine_GetInterpreter();
+    auto rapi = (interpreter != nullptr) ? interpreter->GetCurrentRenderingAPI() : nullptr;
+    if ((rapi == nullptr) || (rapi->GetNativeDevice() == nullptr)) {
+        SPDLOG_WARN("VR needs the Direct3D 11 renderer (Settings > Graphics > Renderer); staying on the monitor");
+        return;
+    }
+    if (!VR::Init(rapi->GetNativeDevice(), rapi->GetNativeContext())) {
+        SPDLOG_WARN("No VR headset found; staying on the monitor");
+    }
 }
 
 void GameEngine::Destroy() {
+    VR::Shutdown();
     PortEnhancements_Exit();
     AudioExit();
     for (auto ptr : MemoryPool) {
@@ -507,6 +571,68 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     }
 }
 
+// @vrcoop: the monitor's list while a headset is in use (the other co-op players), set by the game each frame; null:
+// the monitor shows the headset's left eye
+extern "C" Gfx* gVrMonitorDisp;
+Gfx* gVrMonitorDisp = nullptr;
+extern "C" bool gLusPresentImmediately;
+
+// In VR the headset's refresh rate paces rendering. Game ticks are scheduled by the clock instead of by a fixed number
+// of rendered frames, so the game (and the audio it produces each tick) keeps its native rate even when the headset
+// drops a frame. (Starship-VR's RunVRFrames)
+static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point sTickStart = Clock::now();
+    const auto tickDuration =
+        std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(gVIsPerFrame / 60.0));
+    const auto frameDuration =
+        std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / VR::GetRefreshRate()));
+    auto interpreter = wnd->GetInterpreterWeak().lock().get();
+
+    if (Clock::now() - sTickStart > tickDuration * 4) {
+        // Far behind (loading, the headset paused): resynchronize instead of rushing through ticks
+        sTickStart = Clock::now();
+    }
+    const auto tickEnd = sTickStart + tickDuration;
+
+    interpreter->mInterpolationIndex = 0;
+    do {
+        // Show the state at the time this frame reaches the display, between the previous tick and this one
+        const double step = std::chrono::duration<double>(Clock::now() + frameDuration - sTickStart) / tickDuration;
+        if (step >= 1.0 || GfxDebuggerIsDebugging()) {
+            VR::RenderFrame(interpreter, commands, {});
+        } else {
+            VR::RenderFrame(interpreter, commands, FrameInterpolation_Interpolate((float) step));
+        }
+        interpreter->mInterpolationIndex++;
+    } while (Clock::now() + frameDuration / 2 < tickEnd);
+
+    sTickStart = tickEnd;
+}
+
+// The monitor while the headset is in use: the other players' list, or the middle of the headset's left eye
+static void RunVRMonitor(Fast::Fast3dWindow* wnd) {
+    auto interpreter = wnd->GetInterpreterWeak().lock().get();
+    if (gVrMonitorDisp != nullptr) {
+        wnd->DrawAndRunGraphicsCommands(gVrMonitorDisp, {});
+        return;
+    }
+    static Gfx sNothing[1];
+    sNothing[0].words.w0 = (uintptr_t)G_ENDDL << 24;
+    sNothing[0].words.w1 = 0;
+    if (!wnd->IsFrameReady()) {
+        return;
+    }
+    auto gui = wnd->GetGui();
+    gui->StartDraw();
+    interpreter->StartFrame();
+    interpreter->Run(sNothing, {});
+    int w = 0, h = 0;
+    interpreter->mGfxFrameBuffer = (uintptr_t)VR::GetMirrorTexture(&w, &h);
+    gui->EndDraw();
+    interpreter->EndFrame();
+}
+
 void GameEngine::ProcessGfxCommands(Gfx* commands) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -518,6 +644,15 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
         wnd->EnableSRGBMode();
     }
     wnd->SetRendererUCode(UcodeHandlers::ucode_f3dex);
+
+    gLusPresentImmediately = VR::IsActive();
+    if (VR::IsActive()) {
+        wnd->HandleEvents();
+        RunVRFrames(wnd.get(), commands);
+        RunVRMonitor(wnd.get());
+        VR::EndGameFrame();
+        return;
+    }
 
     std::vector<std::unordered_map<Mtx*, MtxF>> mtx_replacements;
     int target_fps = GameEngine::Instance->GetInterpolationFPS();
@@ -663,9 +798,13 @@ Fast::Interpreter* GameEngine_GetInterpreter() {
 extern "C" bool gCoopForce43;
 extern "C" float gCoopViewAspect;
 // While a co-op view is drawn, the game sees that view's aspect ratio (4:3, or the wide over-under strip)
+// @vrcoop: set by the game while it builds the monitor's list in VR
+extern "C" bool gVrBuildingMonitor;
+bool gVrBuildingMonitor = false;
 static float CoopAspect(float aspect) {
     if (!gCoopForce43) {
-        return aspect;
+        // (VR: the headset's 2D sits on a 4:3 virtual screen)
+        return (VR::IsActive() && !gVrBuildingMonitor) ? (4.0f / 3.0f) : aspect;
     }
     return (gCoopViewAspect > 0.0f) ? gCoopViewAspect : (4.0f / 3.0f);
 }
@@ -728,9 +867,25 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     }
     sLastSignature = signature;
 
+    // @vrcoop: the headset's controllers are Player 1; the gamepads are shared out among the other players
+    const int32_t vrPad = VR::VirtualGamepadId();
+    const bool vrPadOn = (vrPad >= 0) && std::any_of(pads.begin(), pads.end(), [vrPad](auto& p) { return p.id == vrPad; });
+    if (vrPadOn) {
+        pads.erase(std::remove_if(pads.begin(), pads.end(), [vrPad](auto& p) { return p.id == vrPad; }), pads.end());
+    }
+
     // Players keep their controllers during a co-op level (see CoopGamepads.h)
     bool sticky = coop && gCoopMode;
-    auto owner = CoopPlanGamepads(pads, coop, players, sticky, sMemory);
+    auto owner = (vrPadOn && coop) ? CoopPlanGamepads(pads, coop, (std::max)(1, players - 1), sticky, sMemory)
+                                   : CoopPlanGamepads(pads, coop, players, sticky, sMemory);
+    if (vrPadOn) {
+        if (coop) {
+            for (auto& o : owner) {
+                o.second = (std::min)(o.second + 1, 3);
+            }
+        }
+        owner.push_back({ vrPad, 0 });
+    }
 
     for (auto& [id, player] : owner) {
         for (int port = 0; port < 4; port++) {

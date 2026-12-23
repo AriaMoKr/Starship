@@ -189,6 +189,80 @@ f32 gStarPrevX[3000];
 f32 gStarPrevY[3000];
 
 // @port: Starfield drawn with triangles, re-engineered by @Tharo & @TheBoy181
+// VR: the flat starfield would only cover a small screen in front of the player. Instead, every star is placed far
+// away around the camera, at the angle its 2D position corresponds to, so the sky surrounds the headset.
+// With partial set, only the stars seen behind rows yMin to yMax of the 2D screen are drawn (over what covers them).
+static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
+    const float starfieldWidth = gCurrentScreenWidth;
+    const float starfieldHeight = gCurrentScreenHeight;
+    // Radians per starfield unit, from the game's vertical field of view (the screen is 240 units tall)
+    const float radPerUnit = (gFovY * M_DTOR * 0.5f) / (SCREEN_HEIGHT / 2.0f);
+    const float distance = gProjectFar * 0.5f;
+    const float starScale = distance * radPerUnit;
+    f32* xStar = gStarOffsetsX;
+    f32* yStar = gStarOffsetsY;
+    u32* color = gStarFillColors;
+    s32 starCount = (gGameState != GSTATE_PLAY) ? 1000 : gStarCount;
+    f32 zCos = __cosf(gStarfieldRoll);
+    f32 zSin = __sinf(gStarfieldRoll);
+    const f32 screenTan = VR_ScreenHalfHeightTan();
+    s32 i;
+
+    if (gStarCount == 0) {
+        return;
+    }
+
+    // Only turning the head moves the stars: they are infinitely far away
+    gSPVRDepth(gMasterDisp++, 0);
+    Lib_InitPerspective(&gMasterDisp);
+    gSPDisplayList(gMasterDisp++, starSetupDL);
+
+    gStarfieldX = FloatMod(gStarfieldX, starfieldWidth);
+    gStarfieldY = FloatMod(gStarfieldY, starfieldHeight);
+
+    for (i = 0; i < starCount * 3; i++, yStar++, xStar++, color++) {
+        f32 bx = FloatMod(*xStar + gStarfieldX, starfieldWidth) - starfieldWidth / 2.0f;
+        f32 by = FloatMod(*yStar + gStarfieldY, starfieldHeight) - starfieldHeight / 2.0f;
+        f32 yaw = ((zCos * bx) + (zSin * by)) * radPerUnit;
+        f32 pitch = -((-zSin * bx) + (zCos * by)) * radPerUnit;
+        u8 r = ((*color >> 11) & 0x1F) << 3;
+        u8 g = ((*color >> 6) & 0x1F) << 3;
+        u8 b = ((*color >> 1) & 0x1F) << 3;
+
+        if (partial) {
+            f32 cosYaw = __cosf(yaw);
+            f32 cosPitch = __cosf(pitch);
+            f32 row;
+
+            if ((cosYaw < 0.1f) || (cosPitch < 0.1f) ||
+                (fabsf(__sinf(yaw) / cosYaw) > screenTan * SCREEN_WIDTH / SCREEN_HEIGHT)) {
+                continue;
+            }
+            row = (SCREEN_HEIGHT / 2.0f) * (1.0f - __sinf(pitch) / (cosPitch * cosYaw * screenTan));
+            if ((row < yMin) || (row > yMax)) {
+                continue;
+            }
+        }
+
+        FrameInterpolation_RecordOpenChild(partial ? "PartialStarfieldVR" : "StarfieldVR", i);
+        Matrix_Push(&gGfxMatrix);
+        Matrix_Translate(gGfxMatrix, __sinf(yaw) * __cosf(pitch) * distance, __sinf(pitch) * distance,
+                         -__cosf(yaw) * __cosf(pitch) * distance, MTXF_NEW);
+        Matrix_RotateY(gGfxMatrix, -yaw, MTXF_APPLY);
+        Matrix_RotateX(gGfxMatrix, pitch, MTXF_APPLY);
+        Matrix_Scale(gGfxMatrix, starScale, starScale, starScale, MTXF_APPLY);
+        Matrix_SetGfxMtx(&gMasterDisp);
+        gDPSetPrimColor(gMasterDisp++, 0, 0, r | (r >> 5), g | (g >> 5), b | (b >> 5), 255);
+        gSPDisplayList(gMasterDisp++, starDL);
+        Matrix_Pop(&gGfxMatrix);
+        FrameInterpolation_RecordCloseChild();
+    }
+
+    gSPVRDepth(gMasterDisp++, 255);
+    gDPPipeSync(gMasterDisp++);
+    gDPSetColorDither(gMasterDisp++, G_CD_MAGICSQ);
+}
+
 void Background_DrawStarfield(void) {
     f32 by;
     f32 bx;
@@ -208,6 +282,11 @@ void Background_DrawStarfield(void) {
     float vx;
     float vy;
     const float STAR_MARGIN = 40.0f; // Margin to hide seam stars
+
+    if (VR_IsActive()) {
+        Background_DrawStarfieldVR(false, 0.0f, 0.0f);
+        return;
+    }
 
     // Set projection to orthographic before drawing stars
     Lib_InitOrtho(&gMasterDisp);
@@ -370,6 +449,12 @@ void Background_DrawPartialStarfield(s32 yMin, s32 yMax) { // Stars that are in 
     f32* sp60;
     f32* sp5C;
     u32* sp58;
+
+    if (VR_IsActive()) {
+        // The flat version's rows are 5 lower than asked for (245 instead of 240)
+        Background_DrawStarfieldVR(true, yMin + 5.0f, yMax + 5.0f);
+        return;
+    }
 
     yMin += 245;
     yMax += 245;
@@ -1198,6 +1283,8 @@ void Background_DrawLensFlare(void) {
         Matrix_SetGfxMtx(&gMasterDisp);
         // @coop: stereo 3D: the flares sit between the sun (infinitely far) and the lens, as in the VR version
         Stereo_MarkScene(0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f));
+        // @port VR: the flares sit between the sun (infinitely far) and the lens, the farther along the nearer
+        gSPVRDepth(gMasterDisp++, (s32) (255.0f * (0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f))));
         alpha = *lensFlareAlpha;
         if (i >= 5) {
             alpha *= alphaMod;
@@ -1207,6 +1294,7 @@ void Background_DrawLensFlare(void) {
         gSPDisplayList(gMasterDisp++, *lensFlareDL);
         Matrix_Pop(&gGfxMatrix);
     }
+    gSPVRDepth(gMasterDisp++, 255);
     Matrix_Pop(&gGfxMatrix);
 }
 
