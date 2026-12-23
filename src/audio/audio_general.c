@@ -1874,6 +1874,13 @@ void Audio_UpdateVoice(void) {
         AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_VOICE, 15, 4, voiceBank);
         AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_VOICE, 15, 5, voiceIdHi);
         AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_VOICE, 15, 6, voiceIdLo);
+        // @vrcoop: every line starts the voice player's clock over. The radio waits for a line to end, and the player
+        // counts a line's length in ticks of its own, about three to a game step. Where that clock stood when a line
+        // began came from everything the sound engine had done before, the start-up included, so the same line could
+        // end one game step sooner or later, and the game could go another way with it: in Fortuna, a wingman under
+        // attack only calls for help if the radio is quiet at that very step, and that draws random numbers.
+        // The sound thread never runs during a game step (push_frame in src/port/Game.cpp), so this is safe here.
+        gSeqPlayers[SEQ_PLAYER_VOICE].tempoAcc = 0;
         sSetNextVoiceId = false;
     } else if ((sMuteBgmForVoice) && (Audio_GetCurrentVoice() == 0)) {
         Audio_SetSequenceFade(SEQ_PLAYER_BGM, 2, 127, 15);
