@@ -1677,7 +1677,8 @@ void SectorX_LevelComplete_SetupTeam(ActorCutscene* this, s32 teamIdx) {
     srcA.z = D_i2_80195730[teamIdx];
 
     // @port: Hide Falco's spawn behind Fox's Arwing so he doesn't look like he came out of nowhere on widescreen.
-    if ((GameEngine_GetAspectRatio() > 1.66f) && (teamIdx == 0)) {
+    // @vrcoop: in every window: a level has to play out the same on every PC, whatever its window (online co-op)
+    if (teamIdx == 0) {
         srcA.y -= 100.0f;
         srcA.z += 1000.0f;
     }
