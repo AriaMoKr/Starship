@@ -217,6 +217,14 @@ def make_job():
     return lambda process: kernel.AssignProcessToJobObject(job, ctypes.c_void_p(int(process._handle)))
 
 
+def use_all_cores(process):
+    """Windows: lets a flight use the fast cores too. Windows keeps programs that have a low priority and no window on a
+    processor's small cores. With other work on those, the flights stood still while the fast cores had little to do."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    state = (ctypes.c_uint32 * 3)(1, 1, 0)  # PROCESS_POWER_THROTTLING_STATE: version 1, execution speed: not throttled
+    kernel.SetProcessInformation(ctypes.c_void_p(int(process._handle)), 4, state, ctypes.sizeof(state))
+
+
 class Flights:
     """Runs the game, and stops what is still running when the test is interrupted"""
 
@@ -272,6 +280,8 @@ class Flights:
             process = subprocess.Popen([self.program, "--novr"], cwd=folder, env=env, stdin=subprocess.DEVNULL,
                                        stdout=output, stderr=output, **extra)
             self.add_to_job(process)
+            if WINDOWS:
+                use_all_cores(process)
             self.running.add(process)
         return process
 
