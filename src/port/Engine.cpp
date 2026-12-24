@@ -551,7 +551,8 @@ void GameEngine::AudioExit() {
 
 // @vrcoop: frames really shown on the monitor (for the automatic resolution)
 static int sMonitorFrames = 0;
-static int sHeadsetFrames = 0; // (VR: headset frames, for the log)
+static int sHeadsetFrames = 0;    // (VR: frames shown in the headset)
+static bool sHeadsetAway = false; // (VR: the headset didn't show some: it isn't ready, or not on anyone's head)
 
 void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
@@ -621,8 +622,11 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
         if (!(step >= 1.0 || GfxDebuggerIsDebugging())) {
             replacements = FrameInterpolation_Interpolate((float) step);
         }
-        VR::RenderFrame(interpreter, commands, replacements);
-        sHeadsetFrames++;
+        if (VR::RenderFrame(interpreter, commands, replacements)) {
+            sHeadsetFrames++;
+        } else {
+            sHeadsetAway = true;
+        }
         if (Clock::now() - sLastMonitor >= monitorDuration * 0.9) {
             sLastMonitor = Clock::now();
             RunVRMonitor(wnd, replacements);
@@ -667,13 +671,21 @@ static void RunVRMonitor(Fast::Fast3dWindow* wnd, const std::unordered_map<Mtx*,
 
 // @vrcoop: "Auto resolution" (gAutoResolution, on by default). When the monitor shows fewer than 60 frames a second,
 // its resolution goes down a little at a time (starting from the Internal Resolution setting, which is left as it is)
-// until it's back at 60. The headset keeps its resolution unless the monitor would have to go below 720p.
+// until it's back at 60. If it isn't meant to show 60 (frame smoothing set to less, or a slower monitor), what it is
+// meant to show counts instead.
+// With a headset, only the headset's frames count, and how many it wants. The monitor gets a frame after every second
+// or third of them (36 a second at 72 Hz, 45 at 90 Hz, see RunVRFrames), so it never gets to 60 there, however fast the
+// PC is. The headset keeps its resolution unless the monitor would have to go below 720p.
 extern "C" float gLusAutoResolutionScale;
 static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     using Clock = std::chrono::steady_clock;
     constexpr double kWindow = 2.0;   // seconds per measurement
-    // (60, with a little room for timing jitter; STARSHIP_COOP_AUTORES_TARGET=<fps> changes it, for tests)
-    static const double kTarget = getenv("STARSHIP_COOP_AUTORES_TARGET") ? atof(getenv("STARSHIP_COOP_AUTORES_TARGET")) : 58.0;
+    // The monitor may miss 2 frames a second (timing jitter). The headset may miss a tenth of its frames: it gets over a
+    // missed one by itself, and it never gets back the resolution it lost
+    constexpr double kRoomMonitor = 2.0;
+    constexpr double kEnoughHeadset = 0.9;
+    // (STARSHIP_COOP_AUTORES_TARGET=<fps>: the frames a second it takes, for tests)
+    static const char* sTestTarget = getenv("STARSHIP_COOP_AUTORES_TARGET");
     static int sWindows = 0;
     constexpr float kStep = 0.05f;
     static Clock::time_point sStart = Clock::now();
@@ -694,29 +706,36 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
         sStart = now;
         sLongestGap = 0.0;
         sMonitorFrames = sHeadsetFrames = 0;
+        sHeadsetAway = false;
         return;
     }
     const double secs = std::chrono::duration<double>(now - sStart).count();
     if (secs < kWindow) {
         return;
     }
-    const double fps = sMonitorFrames / secs;
-    const bool hitch = sLongestGap > 0.25; // loading or a pause in the game: not a measure of the frame rate
+    const bool vr = VR::IsActive();
+    const double fps = (vr ? sHeadsetFrames : sMonitorFrames) / secs;
+    const double wanted = vr ? VR::GetRefreshRate()
+                             : (std::clamp)(GameEngine::Instance->GetInterpolationFPS(), 30u, 60u);
+    const double target = sTestTarget ? atof(sTestTarget) : (vr ? wanted * kEnoughHeadset : wanted - kRoomMonitor);
+    // loading, a pause in the game, or a headset that isn't in use: not a measure of the frame rate
+    const bool hitch = (sLongestGap > 0.25) || (vr && sHeadsetAway);
+    if ((++sWindows % 15) == 1) {
+        SPDLOG_INFO("Auto resolution: monitor {:.0f} fps at {:.0f}%{}", sMonitorFrames / secs,
+                    gLusAutoResolutionScale * 100.0f,
+                    vr ? fmt::format(", headset {:.0f} of {:.0f} fps at {:.0f}%", fps, wanted, sVrScale * 100.0f)
+                       : fmt::format(" ({:.0f} wanted)", wanted));
+    }
     sStart = now;
     sLongestGap = 0.0;
-    sMonitorFrames = 0;
-    if ((++sWindows % 15) == 1) {
-        SPDLOG_INFO("Auto resolution: monitor {:.0f} fps at {:.0f}%{}", fps, gLusAutoResolutionScale * 100.0f,
-                    VR::IsActive() ? fmt::format(", headset {:.0f} fps at {:.0f}%", sHeadsetFrames / secs, sVrScale * 100.0f)
-                                   : std::string());
-    }
-    sHeadsetFrames = 0;
+    sMonitorFrames = sHeadsetFrames = 0;
+    sHeadsetAway = false;
     if (hitch) {
         sSlowWindows = 0;
         return;
     }
     // Two slow measurements in a row before stepping down; then wait for a fresh measurement at the new size
-    sSlowWindows = (fps < kTarget) ? (sSlowWindows + 1) : 0;
+    sSlowWindows = (fps < target) ? (sSlowWindows + 1) : 0;
     if (sSlowWindows < 2) {
         return;
     }
@@ -725,18 +744,19 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     const float userScale = CVarGetFloat("gInternalResolution", 1.0f);
     const float windowHeight = (float)(std::max)(1u, wnd->GetHeight());
     const float floor = (std::min)(1.0f, 720.0f / (windowHeight * userScale)); // no lower than 720p
+    const std::string rate = fmt::format("{} at {:.0f} of {:.0f} fps", vr ? "headset" : "monitor", fps, wanted);
     if (gLusAutoResolutionScale - kStep >= floor - 0.001f) {
         gLusAutoResolutionScale -= kStep;
-        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps, its resolution down to {:.0f}% ({} lines)", fps,
+        SPDLOG_INFO("Auto resolution: {}, monitor resolution down to {:.0f}% ({} lines)", rate,
                     gLusAutoResolutionScale * 100.0f, (int)(windowHeight * userScale * gLusAutoResolutionScale));
     } else if (gLusAutoResolutionScale > floor + 0.001f) {
         gLusAutoResolutionScale = floor;
-        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps, its resolution down to 720p", fps);
-    } else if (VR::IsActive() && (sVrScale - kStep >= 0.5f - 0.001f)) {
+        SPDLOG_INFO("Auto resolution: {}, monitor resolution down to 720p", rate);
+    } else if (vr && (sVrScale - kStep >= 0.5f - 0.001f)) {
         sVrScale -= kStep;
         VR::SetAutoResolutionScale(sVrScale);
-        SPDLOG_INFO("Auto resolution: monitor at {:.0f} fps and already at 720p; headset resolution down to {:.0f}%",
-                    fps, sVrScale * 100.0f);
+        SPDLOG_INFO("Auto resolution: {} and the monitor already at 720p; headset resolution down to {:.0f}%", rate,
+                    sVrScale * 100.0f);
     }
 }
 

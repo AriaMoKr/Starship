@@ -132,6 +132,7 @@ struct State {
     std::array<Swapchain, kEyeCount> swapchains;
     std::array<XrView, kEyeCount> views;
     float refreshRate = 90.0f;
+    bool refreshRateTold = false; // the runtime says it itself (XR_FB_display_refresh_rate)
 
     // Input
     XrActionSet actionSet = XR_NULL_HANDLE;
@@ -977,6 +978,7 @@ void QueryRefreshRate() {
         float rate = 0.0f;
         if (XR_SUCCEEDED(getRefreshRate(sState.session, &rate)) && rate > 0.0f) {
             sState.refreshRate = rate;
+            sState.refreshRateTold = true;
         }
     }
 
@@ -1284,6 +1286,10 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     }
 
     ApplyRefreshRate();
+    if (!sState.refreshRateTold && (frameState.predictedDisplayPeriod > 0)) {
+        // @vrcoop: not every headset has 90 Hz. If the runtime doesn't tell, the time between its frames does
+        sState.refreshRate = 1.0e9f / (float)frameState.predictedDisplayPeriod;
+    }
 
     XrViewState viewState = { XR_TYPE_VIEW_STATE };
     XrViewLocateInfo locateInfo = { XR_TYPE_VIEW_LOCATE_INFO };

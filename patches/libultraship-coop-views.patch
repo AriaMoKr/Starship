@@ -70,7 +70,7 @@ index d5fd9002..b938020b 100644
  
      std::map<std::pair<uint64_t, uint32_t>, ShaderProgram> mShaderProgramPool;
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index b02d1151..9164c94a 100644
+index b02d1151..3c166aa3 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -3533,6 +3533,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
@@ -98,7 +98,21 @@ index b02d1151..9164c94a 100644
                   : (gfx->mRendersToFb ? gfx->mGameFb : 0);
  
      gfx->Flush();
-@@ -4499,6 +4501,21 @@ void Interpreter::StartFrame() {
+@@ -4482,9 +4484,10 @@ void Interpreter::StartFrame() {
+ 
+     // Update the framebuffer sizes when the viewport or native dimension changes (@vrcoop: not for the headset, whose
+     // size differs from the window's: the game's own pictures keep the window's size)
+-    if (!mVrEnabled && mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
+-        mNativeDimensions.width != mPrevNativeDimensions.width ||
+-        mNativeDimensions.height != mPrevNativeDimensions.height) {
++    if (!mVrEnabled &&
++        (mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
++         mNativeDimensions.width != mPrevNativeDimensions.width ||
++         mNativeDimensions.height != mPrevNativeDimensions.height)) {
+ 
+         for (auto& fb : mFrameBuffers) {
+             uint32_t width = fb.second.orig_width, height = fb.second.orig_height;
+@@ -4499,6 +4502,21 @@ void Interpreter::StartFrame() {
          }
      }
  
@@ -120,7 +134,7 @@ index b02d1151..9164c94a 100644
      mPrvDimensions = mCurDimensions;
      mPrevNativeDimensions = mNativeDimensions;
      if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
-@@ -4650,11 +4667,31 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+@@ -4650,11 +4668,31 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
      return fb;
  }
  

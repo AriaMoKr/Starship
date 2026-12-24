@@ -381,7 +381,8 @@ void DrawSettingsMenu(){
         UIWidgets::CVarCheckbox("Auto resolution (keep 60 FPS)", "gAutoResolution", {
             .tooltip = "When the game window drops below 60 frames a second, its resolution goes down a little at a "
                        "time until it's back at 60 (no lower than 720p). Your Internal Resolution setting isn't "
-                       "changed. In VR the headset keeps its resolution unless the window is already at 720p",
+                       "changed. In VR the headset's frames count instead, and the headset keeps its resolution unless "
+                       "the window is already at 720p",
             .defaultValue = true,
         });
         if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 8, 1, {
