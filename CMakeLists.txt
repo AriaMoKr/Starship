@@ -290,11 +290,14 @@ include_directories(
 #   libultraship-coop-unleashed.patch  Starship: Co-op Unleashed: split-screen rendering, the separate Player 2 window
 #   libultraship-vr-coop.patch         VR co-op: Player 2's flat view, run outside the headset's eye passes, and
 #                                      gamepads that keep playing while a menu is open
+#   libultraship-texture-cache.patch   libultraship's own later fix for a rare crash: a texture that was removed from
+#                                      the cache was still written to, in memory that belonged to something else by then
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-coop.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-coop.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})
