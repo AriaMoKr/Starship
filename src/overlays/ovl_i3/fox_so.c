@@ -744,7 +744,7 @@ void Solar_Effect392_Update(Effect392* this) {
             }
 
             if (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE) {
-                func_effect_8007A774(&gPlayer[0], this, this->scale2 * 12.0f);
+                Coop_EffectHitPlayers(this, this->scale2 * 12.0f);
             }
 
             if (this->unk_60.x > 190.0f) {
@@ -823,7 +823,7 @@ void Solar_Effect392_Update(Effect392* this) {
             }
 
             if (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE) {
-                func_effect_8007A774(&gPlayer[0], this, this->scale2 * 12.0f);
+                Coop_EffectHitPlayers(this, this->scale2 * 12.0f);
             }
 
             if (this->obj.pos.y < -20.0f) {
@@ -873,7 +873,7 @@ void Solar_Effect392_Update(Effect392* this) {
             this->vel.z = gPlayer[0].vel.z + 15.0f;
 
             if (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE) {
-                func_effect_8007A774(&gPlayer[0], this, this->scale2 * 18.0f);
+                Coop_EffectHitPlayers(this, this->scale2 * 18.0f);
                 if ((this->unk_4C == 0) && ((this->scale2 >= 9.8f) || (this->scale2 <= 4.4f))) {
                     AUDIO_PLAY_SFX(NA_SE_EN_SOBOSS_BREATH, this->sfxSource, 4);
                 }
@@ -901,7 +901,7 @@ void Solar_Effect392_Update(Effect392* this) {
             this->vel.z = gPlayer[0].vel.z + 80.0f;
 
             if (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE) {
-                func_effect_8007A774(&gPlayer[0], this, this->scale2 * 18.0f);
+                Coop_EffectHitPlayers(this, this->scale2 * 18.0f);
                 if ((this->unk_4C == 0) && ((this->scale2 >= 9.8f) || (this->scale2 <= 4.4f))) {
                     AUDIO_PLAY_SFX(NA_SE_EN_SOBOSS_BREATH, this->sfxSource, 4);
                 }
