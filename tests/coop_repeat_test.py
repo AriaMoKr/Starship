@@ -278,15 +278,17 @@ class Flights:
     def wait(self, process, folder):
         """Waits until a flight is over, and returns its recording"""
         path = os.path.join(folder, "flight.rec")
-        size, since = -1, time.monotonic()
+        size, idle = -1, 0
         try:
             while process.poll() is None:
                 time.sleep(0.1)
                 now = os.path.getsize(path) if os.path.exists(path) else 0
-                if now != size:
-                    size, since = now, time.monotonic()
-                elif time.monotonic() - since > 60:
-                    raise Problem("the game hangs: nothing recorded for a minute" + self.last_words(folder))
+                size, idle = now, (idle + 1 if now == size else 0)
+                # 5 minutes: the flights only get what other programs leave them. Counted, not timed: the PC may have
+                # been asleep
+                if idle == 5 * 600:
+                    raise Problem("nothing recorded for 5 minutes: the game hangs, or the PC is too busy" +
+                                  self.last_words(folder))
         finally:
             process.kill()
             process.wait()
@@ -314,11 +316,15 @@ class Flights:
 
     @staticmethod
     def crash_report(folder):
-        """What CoopRecord.cpp left in the log: the places in the code (Windows), or all lines but the registers"""
+        """What CoopRecord.cpp left in the log: the places in the code (Windows), otherwise the places in the programs,
+        such as a graphics driver, or all lines but the registers"""
         with open(os.path.join(folder, "cooptest.log"), encoding="utf-8", errors="replace") as file:
             report = file.read().rpartition("crash: ")[2]
         calls = re.findall(r"(\S+) in (\S[^\n]*?)Line: (\d+)", report)
         lines = [f"{name} ({ntpath.basename(path)}:{line})" for name, path, line in calls]
+        if not lines:
+            places = re.findall(r"^Offset: (\S+)\s+In: ([^\r\n]+)", report, re.M)
+            lines = [f"{ntpath.basename(path)}+{offset}" for offset, path in places]
         if not lines:
             lines = [line for line in report.splitlines() if not re.match(r"(\w{2,3}|EFLAGS): +0x", line)]
         return "".join("\n    " + line[:200] for line in lines[:8])
