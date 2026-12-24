@@ -943,14 +943,17 @@ void Titania_TiBomb_Update(TiBomb* this) {
     f32 sp40;
     f32 sp3C;
     f32 temp_fa1;
+    Player* player;
 
     this->drawShadow = true;
 
     switch (this->state) {
         case 0:
-            sp44 = gPlayer[0].pos.x - this->obj.pos.x;
-            sp40 = gPlayer[0].pos.y - this->obj.pos.y;
-            sp3C = gPlayer[0].pos.z - this->obj.pos.z;
+            // @coop: was Player 1 only. The closest player sets it off, and iwork[1] remembers who that was
+            player = Coop_NearestPlayer(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z);
+            sp44 = player->pos.x - this->obj.pos.x;
+            sp40 = player->pos.y - this->obj.pos.y;
+            sp3C = player->pos.z - this->obj.pos.z;
 
             if (this->timer_0BE == 7) {
                 this->iwork[0] = 2;
@@ -961,6 +964,7 @@ void Titania_TiBomb_Update(TiBomb* this) {
                 temp_fa1 = SQ(sp44) + SQ(sp40) + SQ(sp3C);
                 if (temp_fa1 < SQ(166.25f)) {
                     this->timer_0BE = 8;
+                    this->iwork[1] = player->num;
                 } else if (temp_fa1 < SQ(600.0f)) {
                     this->timer_0BE = 0;
                     if (this->timer_0BC == 0) {
@@ -976,16 +980,20 @@ void Titania_TiBomb_Update(TiBomb* this) {
             if (this->timer_0BE == 1) {
                 func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 10.0f);
                 Object_Kill(&this->obj, this->sfxSource);
-                Player_ApplyDamage(gPlayer, 0, 60);
 
-                gPlayer[0].vel.y = 20.0f;
-                gPlayer[0].pos.y += 15.0f;
-                gPlayer[0].rollState = 1;
-                gPlayer[0].rollTimer = 15;
-                gPlayer[0].rollRate = 20;
+                if (Coop_IsTarget(this->iwork[1])) { // @coop: nobody's hit if that player has just been shot down
+                    player = &gPlayer[this->iwork[1]];
+                    Player_ApplyDamage(player, 0, 60);
 
-                if (this->obj.pos.x < gPlayer[0].pos.x) {
-                    gPlayer[0].rollRate = -20;
+                    player->vel.y = 20.0f;
+                    player->pos.y += 15.0f;
+                    player->rollState = 1;
+                    player->rollTimer = 15;
+                    player->rollRate = 20;
+
+                    if (this->obj.pos.x < player->pos.x) {
+                        player->rollRate = -20;
+                    }
                 }
             }
             break;

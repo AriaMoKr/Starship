@@ -835,6 +835,7 @@ s32 Bolse_8018DE8C(BoBase* this) {
 
 s32 Bolse_8018E05C(BoBase* this, s32 index) {
     s32 i;
+    s32 j;
     f32 temp_fs0;
     f32 temp_fs1;
     f32 temp_fs2;
@@ -852,43 +853,49 @@ s32 Bolse_8018E05C(BoBase* this, s32 index) {
     var_fs0 = D_i4_801A0488[index].unk_04;
 
     Matrix_Push(&gGfxMatrix);
-    Matrix_RotateX(gCalcMatrix, -temp_fs1 * M_DTOR, MTXF_NEW);
 
     var_fs0 += this->obj.rot.y;
     if (var_fs0 >= 360.0f) {
         var_fs0 -= 360.0f;
     }
 
-    Matrix_RotateY(gCalcMatrix, (-var_fs0) * M_DTOR, MTXF_APPLY);
-
-    src.x = gPlayer[0].pos.x - (this->obj.pos.x + temp_fs2);
-    src.y = gPlayer[0].pos.y - (this->obj.pos.y + 580.0f);
-    src.z = gPlayer[0].trueZpos - (this->obj.pos.z + temp_fs3);
-
-    Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &dest);
-
-    if ((fabsf(dest.x) < 100.0f) && (fabsf(dest.y) < 200.0f)) {
-        if ((dest.z >= 0.0f) && (dest.z < temp_fs4) && (gPlayer[0].hitTimer == 0)) {
-            Player_ApplyDamage(gPlayer, 0, 40);
-
-            if (dest.y > 0.0f) {
-                gPlayer[0].knockback.y = 20.0f;
-            } else {
-                gPlayer[0].knockback.y = -20.0f;
-            }
-
-            for (i = 0; i < 5; i++) {
-                Effect_Effect389_Spawn(gPlayer[0].pos.x + RAND_FLOAT_CENTERED(30.0f),
-                                       gPlayer[0].pos.y + RAND_FLOAT(10.0f),
-                                       gPlayer[0].trueZpos + RAND_FLOAT_CENTERED(30.0f), gPlayer[0].vel.x,
-                                       gPlayer[0].vel.y + gPlayer[0].knockback.y, gPlayer[0].vel.z,
-                                       RAND_FLOAT(0.1f) + 0.1f, gPlayer[0].num + 11);
-            }
-
-            Effect386_Spawn1(gPlayer[0].pos.x + RAND_FLOAT_CENTERED(10.0f), gPlayer[0].pos.y + RAND_FLOAT(10.0f),
-                             gPlayer[0].trueZpos + RAND_FLOAT_CENTERED(10.0f), 0.0f, 15.0f, 0.0f, 2.0f, 5);
+    for (j = 0; j < Coop_TargetCount(); j++) { // @coop: was Player 1 only
+        if (!Coop_IsTarget(j)) {
+            continue;
         }
-        ret = true;
+        // Set up for each player, because taking damage changes gCalcMatrix
+        Matrix_RotateX(gCalcMatrix, -temp_fs1 * M_DTOR, MTXF_NEW);
+        Matrix_RotateY(gCalcMatrix, (-var_fs0) * M_DTOR, MTXF_APPLY);
+
+        src.x = gPlayer[j].pos.x - (this->obj.pos.x + temp_fs2);
+        src.y = gPlayer[j].pos.y - (this->obj.pos.y + 580.0f);
+        src.z = gPlayer[j].trueZpos - (this->obj.pos.z + temp_fs3);
+
+        Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &dest);
+
+        if ((fabsf(dest.x) < 100.0f) && (fabsf(dest.y) < 200.0f)) {
+            if ((dest.z >= 0.0f) && (dest.z < temp_fs4) && (gPlayer[j].hitTimer == 0)) {
+                Player_ApplyDamage(&gPlayer[j], 0, 40);
+
+                if (dest.y > 0.0f) {
+                    gPlayer[j].knockback.y = 20.0f;
+                } else {
+                    gPlayer[j].knockback.y = -20.0f;
+                }
+
+                for (i = 0; i < 5; i++) {
+                    Effect_Effect389_Spawn(gPlayer[j].pos.x + RAND_FLOAT_CENTERED(30.0f),
+                                           gPlayer[j].pos.y + RAND_FLOAT(10.0f),
+                                           gPlayer[j].trueZpos + RAND_FLOAT_CENTERED(30.0f), gPlayer[j].vel.x,
+                                           gPlayer[j].vel.y + gPlayer[j].knockback.y, gPlayer[j].vel.z,
+                                           RAND_FLOAT(0.1f) + 0.1f, gPlayer[j].num + 11);
+                }
+
+                Effect386_Spawn1(gPlayer[j].pos.x + RAND_FLOAT_CENTERED(10.0f), gPlayer[j].pos.y + RAND_FLOAT(10.0f),
+                                 gPlayer[j].trueZpos + RAND_FLOAT_CENTERED(10.0f), 0.0f, 15.0f, 0.0f, 2.0f, 5);
+            }
+            ret = true;
+        }
     }
 
     Matrix_Pop(&gGfxMatrix);
@@ -1825,10 +1832,18 @@ void Bolse_Effect397_Spawn2(f32 x, f32 y, f32 z, f32 scale) {
 }
 
 void Bolse_Effect397_Update(Effect397* this) {
+    s32 i;
+
     switch (this->state) {
         case 0:
-            if (gPlayer[0].barrelRollAlpha == 0) {
-                func_effect_8007A774(gPlayer, this, 150.0f);
+            // @coop: was func_effect_8007A774 for Player 1 only. A barrel roll only protects the player doing it
+            for (i = 0; i < Coop_TargetCount(); i++) {
+                if (Coop_IsTarget(i) && (gPlayer[i].barrelRollAlpha == 0) &&
+                    (fabsf(gPlayer[i].trueZpos - this->obj.pos.z) < 150.0f) &&
+                    (fabsf(gPlayer[i].pos.x - this->obj.pos.x) < 150.0f) &&
+                    (fabsf(gPlayer[i].pos.y - this->obj.pos.y) < 150.0f) && (gPlayer[i].mercyTimer == 0)) {
+                    Player_ApplyDamage(&gPlayer[i], 0, this->info.damage);
+                }
             }
 
             Math_SmoothStepToF(&this->scale2, 30.0f, 1.0f, 10.0f, 0.0f);

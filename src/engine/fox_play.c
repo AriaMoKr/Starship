@@ -7716,6 +7716,34 @@ s32 Coop_ControllerForPlayer(s32 playerNum) {
     return ((playerNum >= 0) && (playerNum < 4)) ? playerNum : 0;
 }
 
+// @coop: the players enemy fire can hit are gPlayer[0] up to this many, as far as Coop_IsTarget says so
+s32 Coop_TargetCount(void) {
+    return gCoopMode ? gCamCount : 1;
+}
+
+// @coop: can enemy fire hit player n? Player 1 always (as in the original), the others while they're flying
+bool Coop_IsTarget(s32 n) {
+    return (n == 0) || Coop_PlayerActive(n);
+}
+
+// @coop: the player an enemy at this position aims at: the closest one that's flying (always Player 1 without co-op)
+Player* Coop_NearestPlayer(f32 xPos, f32 yPos, f32 zPos) {
+    Player* nearest = &gPlayer[0];
+    f32 best = SQ(nearest->pos.x - xPos) + SQ(nearest->pos.y - yPos) + SQ(nearest->trueZpos - zPos);
+    s32 i;
+
+    for (i = 1; i < Coop_TargetCount(); i++) {
+        Player* pl = &gPlayer[i];
+        f32 dist = SQ(pl->pos.x - xPos) + SQ(pl->pos.y - yPos) + SQ(pl->trueZpos - zPos);
+
+        if (Coop_IsTarget(i) && (dist < best)) {
+            nearest = pl;
+            best = dist;
+        }
+    }
+    return nearest;
+}
+
 static void Coop_SelectInput(s32 playerNum) {
     s32 port = Coop_ControllerForPlayer(playerNum);
 
