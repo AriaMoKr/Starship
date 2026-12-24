@@ -256,7 +256,7 @@ void OnItemGoldRingUpdate(ObjectUpdateEvent* event) {
                 } else if (gGoldRingCount[0] == 6) {
                     Object_PlayerSfx(gPlayer[item->playerNum].sfxSource, NA_SE_ONE_UP, item->playerNum);
                     if (gCurrentLevel != LEVEL_TRAINING) {
-                        gLifeCount[item->playerNum]++;
+                        gLifeCount[gCoopMode ? 0 : item->playerNum]++; // @coop: the team shares its lives
                     }
                     gPlayer[item->playerNum].heal += 32;
                     BonusText_Display(gPlayer[item->playerNum].pos.x, gPlayer[item->playerNum].pos.y,

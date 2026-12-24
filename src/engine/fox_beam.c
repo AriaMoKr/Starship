@@ -1041,7 +1041,8 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
                             }
                         }
                         if (boss->obj.id == OBJ_BOSS_SY_SHOGUN) {
-                            boss->swork[19] = shot->sourceId;
+                            // @coop: the boss only gives its bonus to shooter 0, so every player counts as that
+                            boss->swork[19] = Coop_IsPlayer(shot->sourceId) ? 0 : shot->sourceId;
                         }
                         boss->dmgPart = temp_v0 - 1;
                         if (boss->obj.id == OBJ_BOSS_AQ_UNK_301) {
