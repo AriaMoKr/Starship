@@ -285,10 +285,13 @@ include_directories(
 #   libultraship-frame-vr.patch        VR, the way Starship-VR (SgtBilko76, RionRage edition) draws it: each eye runs
 #                                      the game's own frame with the eye's projection, 2D on a virtual screen; on
 #                                      Direct3D 11, with the post effects and lights for each eye
+#   libultraship-coop-views.patch      Aria's fixes for the players' views: anti-aliasing works in them, and OpenGL
+#                                      shows them as sharp and as bright as Direct3D
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-frame-vr.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-frame-vr.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-views.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})
