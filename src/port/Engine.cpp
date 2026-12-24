@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include <algorithm>
+#include <array>
 #include <map>
 #include "CoopGamepads.h"
 #include <string>
@@ -931,6 +932,9 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     static std::string sLastLog;
     static std::string sLastSignature;
     static CoopPadMemory sMemory;
+    static bool sCoopHasPads = false;
+    // Which ports ignored each gamepad before co-op took it over
+    static std::unordered_map<int32_t, std::array<bool, 4>> sBeforeCoop;
     auto deck = Ship::Context::GetInstance()->GetControlDeck();
     if (deck == nullptr) {
         return;
@@ -953,6 +957,31 @@ extern "C" void Coop_AssignGamepads(bool coop) {
             }
         }
     }
+
+    // Without co-op, the gamepads stay as they are: a new one drives Player 1, and in Versus mode the other players get
+    // theirs in the controller settings
+    if (!coop) {
+        if (sCoopHasPads) {
+            // Co-op was just switched off: put back what it changed
+            for (auto& [id, ignored] : sBeforeCoop) {
+                for (uint8_t port = 0; port < ignored.size(); port++) {
+                    if (ignored[port]) {
+                        manager->IgnoreInstanceIdForPort(port, id);
+                    } else {
+                        manager->UnignoreInstanceIdForPort(port, id);
+                    }
+                }
+            }
+            sBeforeCoop.clear();
+            sLastLog.clear();
+            sLastSignature.clear();
+            sMemory = {};
+            sCoopHasPads = false;
+            SPDLOG_INFO("Co-op gamepads: off, back to the setup from before co-op");
+        }
+        return;
+    }
+    sCoopHasPads = true;
 
     // During a co-op level the number of players is the one the level started with (the setting only applies from
     // the next level, so changing it mid-mission must not take controllers away from players still in the level)
@@ -998,6 +1027,12 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     }
 
     for (auto& [id, player] : owner) {
+        if (!sBeforeCoop.contains(id)) {
+            auto& ignored = sBeforeCoop[id];
+            for (uint8_t port = 0; port < ignored.size(); port++) {
+                ignored[port] = manager->PortIsIgnoringInstanceId(port, id);
+            }
+        }
         for (int port = 0; port < 4; port++) {
             if (port == player) {
                 manager->UnignoreInstanceIdForPort(port, id);
@@ -1007,7 +1042,7 @@ extern "C" void Coop_AssignGamepads(bool coop) {
         }
     }
 
-    std::string log = coop ? "Co-op gamepads:" : "Gamepads (co-op off):";
+    std::string log = "Co-op gamepads:";
     for (auto& [id, name] : names) {
         SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
         log += " [" + std::to_string(id) + " \"" + name + "\" #" +
