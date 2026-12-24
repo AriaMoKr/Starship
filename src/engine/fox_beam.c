@@ -6,6 +6,8 @@
 #include "port/interpolation/FrameInterpolation.h"
 
 Vec3f sShotViewPos;
+// @coop: the last frame each shot was in any player's view (see Coop_OutOfSight)
+static s32 sShotLastSeen[ARRAY_COUNT(gPlayerShots)];
 
 void PlayerShot_SetupEffect351(Effect* effect, f32 xPos, f32 yPos, f32 zPos) {
     Effect_Initialize(effect);
@@ -1059,6 +1061,7 @@ void PlayerShot_CollisionCheck(PlayerShot* shot) {
 void PlayerShot_DrawHitmark(PlayerShot* shot) {
     Vec3f sp4C = { 0.0f, 0.0f, 0.0f };
     s32 isDrawn = false;
+    bool outOfSight;
 
     Matrix_Translate(gGfxMatrix, shot->obj.pos.x, shot->obj.pos.y, shot->obj.pos.z + gPathProgress, MTXF_APPLY);
     Matrix_MultVec3f(gGfxMatrix, &sp4C, &sShotViewPos);
@@ -1069,8 +1072,9 @@ void PlayerShot_DrawHitmark(PlayerShot* shot) {
             }
         }
     }
+    outOfSight = Coop_OutOfSight(&sShotLastSeen[shot - gPlayerShots], isDrawn);
     if (!isDrawn) {
-        if (!gVersusMode) {
+        if (outOfSight && !gVersusMode) {
             Object_Kill(&shot->obj, shot->sfxSource);
             return;
         }
@@ -1299,6 +1303,7 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
     s32 pad[4];
     f32 var_fv1;
     s32 isDrawn = false;
+    bool outOfSight;
 
     Matrix_Translate(gGfxMatrix, shot->obj.pos.x, shot->obj.pos.y, shot->obj.pos.z + gPathProgress, MTXF_APPLY);
     Matrix_MultVec3f(gGfxMatrix, &sp11C, &sShotViewPos);
@@ -1310,8 +1315,9 @@ void PlayerShot_DrawShot(PlayerShot* shot) {
             }
         }
     }
+    outOfSight = Coop_OutOfSight(&sShotLastSeen[shot - gPlayerShots], isDrawn);
     if (!isDrawn) {
-        if ((shot->obj.id != PLAYERSHOT_BOMB) && (shot->timer < 10) && !gVersusMode) {
+        if (outOfSight && (shot->obj.id != PLAYERSHOT_BOMB) && (shot->timer < 10) && !gVersusMode) {
             Object_Kill(&shot->obj, shot->sfxSource);
         }
     } else {
