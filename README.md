@@ -1,6 +1,6 @@
-<h1 align="center">Starship: Co-op Unleashed + VR</h1>
-<p align="center"><b>Star Fox 64 co-op with Player 1 in a VR headset and Player 2 on the monitor</b></p>
-<p align="center"><i>An unofficial fork that brings RaYRoD's VR to RionRage's split-screen co-op.</i></p>
+<h1 align="center">Starship: Co-op Unleashed, AriaMoKr's fork</h1>
+<p align="center"><b>Star Fox 64 co-op for PC: VR + split screen + 3D at the same time, up to 4 players on ONE PC</b></p>
+<p align="center"><i>An unofficial fork of RionRage's Co-op Unleashed v1.0, with fixes of its own.</i></p>
 
 <p align="center">
   <img alt="VR" src="https://img.shields.io/badge/VR-Windows%20%2B%20OpenXR-555">
@@ -9,37 +9,66 @@
 
 <p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour lighting up the water" width="900"></p>
 
-This fork joins two projects built on [Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port
-by HarbourMasters:
+[**Starship: Co-op Unleashed**](https://github.com/RionRage/starfox64-starship-coop) by **RionRage** lets you play **Star
+Fox 64 co-op on PC**: local split screen for two, three or four players through the whole campaign, and VR for one of
+them. Your friends fly the entire game with you, alongside Falco, Slippy and Peppy: every planet, every boss and every
+branching route. It's built on [Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by
+HarbourMasters.
 
-- [**Starship: Co-op Unleashed**](https://github.com/RionRage/starfox64-starship-coop) v0.9.6.1 by **RionRage**, which
-  turns the whole campaign into a split-screen game for two to four players, with this fork's fixes on top.
-- **Star Fox 64 VR** by [**RaYRoD**](https://github.com/RaYRoD-TV), from the last public source of
-  RaYRoD-TV/StarFox64-VR (v0.1.8-test1): OpenXR VR with head tracking and motion controllers.
+This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-changes).
 
-Player 1 flies in the headset with the motion controllers, and Player 2 flies on the monitor with a gamepad. Without a
-headset it plays like Co-op Unleashed, with up to four players. This build calls itself **v0.1.8-coop1**. It was tested
-with a Meta Quest 3 over Link.
-
-> **Not a release of RionRage, RaYRoD or HarbourMasters**, and not supported by them. Please report problems with this
-> build here.
+> **Not a release of RionRage or HarbourMasters**, and not supported by them. Please report problems with this build here.
 
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
+
+## What this fork changes
+
+**Co-op**
+
+- **Every player is a target.** Enemy fire, and the hazards in Meteo, on Solar and in the fight with Andross, hit every
+  player, not only Player 1. Shots and effects that only some of the players can see no longer vanish.
+- **Every player counts.** On Sector Y's boss, any player's final hit counts, and the extra lives players earn are kept.
+  Ships that wait to come back no longer stop shots.
+- **Level intros can be skipped** with START, even on a fresh save. It can be switched off in Enhancements > Gameplay.
+- **Fewer surprises.** A rare crash in split screen is gone, the co-op views look right in OpenGL and with anti-aliasing,
+  and the same flight always plays out the same way. An [automatic test](tests/README.md) flies every level twice to
+  check that.
+
+**VR**
+
+- **Auto resolution** goes by the headset's own frames, so it no longer lowers a headset's resolution for nothing.
+
+## VR and split screen at the same time
+
+**One pilot in a VR headset, up to three more on the monitor, all on one PC, all in the same mission.**
+
+- **Real VR, not a flat screen in a headset.** The whole game is 3D with the headset's own field of view, hand-tuned
+  depth for flying, the cockpit and cutscenes, the HUD on a virtual screen, and the stars and sun infinitely far away.
+  Ported from the [Starship-VR](https://github.com/RionRage/Starship-VR-RionRage) Frame edition by SgtBilko76 and
+  RionRage.
+- **The same gorgeous picture in both.** Lights, fog, clouds, ambient occlusion and every post effect are worked out for
+  each eye, so the headset looks exactly like the monitor.
+- **Everyone has their own controller.** The VR controllers are Player 1 (Steam Frame, Meta Touch or Pico: right grip
+  boosts, left grip brakes); gamepads are Players 2 to 4 on the monitor, in any co-op layout.
+- **It just works.** Start SteamVR with your headset on, then the game: it goes into VR by itself. Without SteamVR it's
+  plain co-op on the monitor, and it never starts SteamVR on its own.
+  **Start in VR** in the **VR** menu (F1) can change that, and `--vr` or `--novr` choose for one start.
+- **Stays smooth.** Auto resolution lowers the resolution a little at a time if the PC can't keep up, the monitor's first
+  and the headset's last. Frame smoothing runs on the monitor too.
+- **Every view 16:9** if you like: any layout, even three players in one window.
+- **Stereo 3D for 3D TVs** is still in the 3D menu, for the monitor without a headset.
 
 ## Getting it
 
 This fork has no downloads yet: build it from source, see [Building from source](#building-from-source). VR works on
 Windows only. The installers on [Co-op Unleashed's releases page](https://github.com/RionRage/starfox64-starship-coop/releases)
-are the co-op game without VR.
+are RionRage's version, without this fork's changes.
 
 1. **Build it**, then start `Starship.exe` in the build's output folder.
 2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
-3. **For VR**, start your OpenXR runtime (Meta Quest Link, Air Link, Virtual Desktop or SteamVR) before the game. The
-   game switches to VR when a headset is ready; `--vr` and `--novr` force a mode. [VR_README.md](VR_README.md) covers
-   the motion controls, the view modes and [VR co-op](VR_README.md#vr-co-op).
-4. **For co-op**, press **F1**, switch on **Split-screen co-op** in the **Co-op** menu, pick the number of players and
-   plug in a controller for each of them. In VR two can play: Player 1 on the motion controllers, and a single gamepad is
-   Player 2's. Without VR it's two to four players: controller 1 is Fox, controller 2 is Player 2, and so on.
+3. **Plug in a controller for each player**, press **F1**, and in the **Co-op** menu pick the number of players (2, 3
+   or 4). Controller 1 is Fox, controller 2 is Player 2, and so on. In VR, the headset's controllers are Player 1's and
+   the first gamepad is Player 2's. Steam Input pads work automatically.
 
 **Update check:** when the game starts, it asks GitHub for this repository's releases (there are none yet), so it never
 offers to install Co-op Unleashed over this build. It can be switched off in the **Co-op** menu (F1).
@@ -72,8 +101,8 @@ offers to install Co-op Unleashed over this build. It can be switched off in the
 
 ## Pick your screen
 
-Press **F1** in the game and open the **Co-op** menu. Set **Players** to 2, 3 or 4; the game restarts by
-itself to apply it.
+Press **F1** in the game and open the **Co-op** menu. Set **Players** to 2, 3 or 4; the game restarts by itself to apply
+it.
 
 **Two players**
 
@@ -95,9 +124,6 @@ itself to apply it.
 
 <p align="center"><img src="docs/screenshots/three-players.png" alt="Three players in Corneria: Player 1 on top in 16:9, Players 2 and 3 below side by side" width="640"></p>
 
-In VR, Player 1 flies in the headset and Player 2's 16:9 view fills the monitor, whatever number of players and layout
-are picked. See [VR_README.md](VR_README.md#vr-co-op).
-
 <p align="center">
   <img src="docs/screenshots/side-by-side.png" alt="Two players side by side in Corneria: Player 1 with a blue engine, Player 2 with a red one" width="640">
   <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
@@ -106,8 +132,7 @@ are picked. See [VR_README.md](VR_README.md#vr-co-op).
 
 ## Looks: post effects, lights and stereo 3D
 
-All optional, off by default, and for DirectX 11. VR runs on OpenGL, so they don't show in it. Press **F1** to find
-them.
+All optional, off by default, and for DirectX 11. Press **F1** to find them.
 
 - **Post Effects menu.** Bloom, ambient occlusion, smoothing, sharpening, color grading and more. **Recommended look**
   turns on a tuned set in one click. None of it touches the HUD.
@@ -143,6 +168,21 @@ enhancements and cheats.
 | Menu | F1 |
 | Full screen | F11 |
 
+In VR, the headset's controllers are Player 1's:
+
+| | |
+|---|---|
+| Fly | Left stick |
+| Laser, hold to charge | A |
+| Bomb | B |
+| Roll left, roll right (twice: barrel roll) | Left trigger, right trigger |
+| Boost | Right grip, or right stick forward |
+| Brake | Left grip, or right stick back |
+| Answer ROB and radio calls | X or Y |
+| Cockpit view | Right stick click |
+| Pause | Menu button |
+| Menu | Left stick click. Point with the right controller; its trigger or A picks |
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
@@ -169,8 +209,9 @@ Yes. Controller N is Player N, including Steam Input pads.
 
 **How is this different from Starship?**
 [Starship](https://github.com/HarbourMasters/Starship) is HarbourMasters' native PC port of Star Fox 64 for one player.
-Co-op Unleashed is built on it and adds the co-op campaign, split screen, and per-player HUDs, radars and upgrades. This
-fork adds VR for Player 1. Everything Starship offers (high frame rates, widescreen, mods) still works.
+Co-op Unleashed is built on it and adds the co-op campaign, split screen, VR, and per-player HUDs, radars and upgrades.
+This fork adds the changes listed [above](#what-this-fork-changes). Everything Starship offers (high frame rates,
+widescreen, mods) still works.
 
 ## Building from source
 
@@ -185,23 +226,27 @@ Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.m
 cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
 co-op nor VR.
 
-The changes to libultraship are kept as patches: RaYRoD's VR changes in `patches/libultraship-vr.patch`, the Co-op
-Unleashed changes in `patches/libultraship-coop-unleashed.patch`, and this fork's VR co-op changes in
-`patches/libultraship-vr-coop.patch`. CMake applies all three, in that order, to the `libultraship` submodule when you
-configure. On Windows it also installs the OpenXR loader through vcpkg.
+The changes to libultraship are kept as four patches. CMake applies them to the `libultraship` submodule when you
+configure, in this order: `patches/libultraship-coop-unleashed.patch` (Co-op Unleashed), `libultraship-frame-vr.patch`
+(its VR), `libultraship-coop-views.patch` and `libultraship-texture-cache.patch` (this fork's fixes). On Windows it also installs the OpenXR loader through vcpkg.
 
 [tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
 second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.
 
-This fork's version label is in `properties.h.in`. `packaging\make-release.ps1` makes Co-op Unleashed's installers and
-hasn't been adapted to this fork. The in-game update check reads this repository's releases (`COOP_GITHUB_REPO` in
-`include/coop_version.h`) and offers only a release tagged newer than `v` + `COOP_VERSION` (now `v0.9.6.1`).
+The version is in `include/coop_version.h`. The in-game update check reads this repository's releases
+(`COOP_GITHUB_REPO` in that file) and offers only a release tagged newer than `v` + `COOP_VERSION` (now `v1.0`).
+`packaging\make-release.ps1` makes Co-op Unleashed's installers and hasn't been adapted to this fork.
 
 ## Credits
 
-This fork's VR co-op is built on the projects below.
+This fork is built on the projects below.
 
 **Starship: Co-op Unleashed** is modded by **RionRage**.
+
+Its VR mode is ported from **Starship-VR** by **SgtBilko76** (the Quest/Frame VR port of Starship), in RionRage's
+edition ([Starship-VR-RionRage](https://github.com/RionRage/Starship-VR-RionRage)). Up to v0.9.6.1, this fork's VR was
+**Star Fox 64 VR** by [RaYRoD](https://github.com/RaYRoD-TV), from the last public source of RaYRoD-TV/StarFox64-VR.
+Thanks to both.
 
 It stands entirely on the work of the Starship team and the Star Fox 64 decompilation. Huge thanks to everyone listed
 below. The original Starship README is kept at [docs/STARSHIP_README.md](docs/STARSHIP_README.md), and this
@@ -209,9 +254,6 @@ repository keeps Starship's full commit history.
 
 **Starship** by [HarbourMasters](https://www.harbourmasters.org/). Lead developers:
 [SonicDcer](https://www.github.com/sonicdcer) and [Lywx](https://www.github.com/kiritodv).
-
-**Star Fox 64 VR** by [RaYRoD](https://github.com/RaYRoD-TV): the OpenXR VR layer and its libultraship changes, from
-the last public source of RaYRoD-TV/StarFox64-VR. RaYRoD's README is kept at [docs/VR_README.md](docs/VR_README.md).
 
 Starship's special thanks:
 

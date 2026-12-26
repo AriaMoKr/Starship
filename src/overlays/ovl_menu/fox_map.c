@@ -1610,9 +1610,6 @@ void Map_Setup_Retry(void) {
     }
     Map_CurrentLevel_Setup();
 
-    // This level wasn't finished, so there's nothing to choose: A starts it. Without this, A or START could open the
-    // menu for a finished level, where "Retry course" costs a life and "Change course" skips the level.
-    D_menu_801CEFD0 = true;
     // The idle screen turns the camera round its aim point: aim at the middle of the system (as when the map first
     // opens), not at the planet just left, so the whole map is in view
     sMapCamAtX = -150.55215f;
@@ -1621,6 +1618,11 @@ void Map_Setup_Retry(void) {
     D_menu_801CDA14 = 3375.0f;
     D_menu_801CDA18 = 0.0f;
     D_menu_801CDA1C = 0.0f;
+
+    // This level wasn't finished, so there's nothing to choose: A starts it. Without this, A or START could open the
+    // menu for a finished level, where "Retry course" costs a life and "Change course" skips the level. From Aria's
+    // co-op fork (f0a130ab)
+    D_menu_801CEFD0 = true;
 
     D_menu_801CD974 = 1;
     D_menu_801CD97C = 1;
@@ -5660,6 +5662,9 @@ void Map_801A9FD4(bool arg0) {
 
     Map_PathLineBox_Draw(curMission);
 
+    // @port VR: the planets and medals go on the 2D screen, inside the boxes of the route
+    gSPVRScreen(gMasterDisp++, 1);
+
     if ((gLastGameState == GSTATE_PLAY) || (gLastGameState == GSTATE_ENDING)) {
         curMission = 7;
     }
@@ -5682,6 +5687,7 @@ void Map_801A9FD4(bool arg0) {
     }
 
     Matrix_Pop(&gGfxMatrix);
+    gSPVRScreen(gMasterDisp++, 0);
 }
 
 void Map_PathLineBox_Draw(s32 curMission) {
@@ -6294,6 +6300,8 @@ void Map_TeamDownWrench_Draw(s32 teamIdx, s32 alpha) {
 }
 
 void Map_GralPepperFace_Draw(void) {
+    // @port VR: Pepper's face goes on the 2D screen, at the depth of the portraits next to it
+    gSPVRScreen(gMasterDisp++, 1);
     Matrix_Push(&gGfxMatrix);
     {
 
@@ -6352,6 +6360,7 @@ void Map_GralPepperFace_Draw(void) {
         FrameInterpolation_RecordCloseChild();
     }
     Matrix_Pop(&gGfxMatrix);
+    gSPVRScreen(gMasterDisp++, 0);
 }
 
 void Map_Path_Draw(s32 index) {

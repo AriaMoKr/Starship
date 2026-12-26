@@ -32,6 +32,13 @@
 
 Vec3f D_edisplay_801615D0;
 Vec3f sViewPos;
+
+// @port VR: the player can look around beyond the game camera's view, so objects are only culled by distance and
+// stay visible for a while after passing the camera
+#define VR_CULL_BEHIND 3000.0f
+static f32 Display_CullBehindZ(f32 z) {
+    return VR_IsActive() ? z + VR_CULL_BEHIND : z;
+}
 bool sDrewActor;
 Matrix D_edisplay_801615F0;
 ArwingInfo gActorTeamArwing;
@@ -1218,9 +1225,9 @@ void Actor_DrawAllRange(Actor* this) {
         // @port draw no matter what
         // goto render;
 
-        if ((var_fv0 > sViewPos.z) && (sViewPos.z > var_fv1)) {
-            if (fabsf(sViewPos.x) < (fabsf(sViewPos.z * 0.5f) + 500.0f) * 2.6f) {
-                if (fabsf(sViewPos.y) < (fabsf(sViewPos.z * 0.5f) + 500.0f)) {
+        if ((Display_CullBehindZ(var_fv0) > sViewPos.z) && (sViewPos.z > var_fv1)) {
+            if (VR_IsActive() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * 0.5f) + 500.0f) * 2.6f) {
+                if (VR_IsActive() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * 0.5f) + 500.0f)) {
                     // render:
                     Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1256,9 +1263,9 @@ void Actor_DrawAllRange(Actor* this) {
         // @port draw no matter what
         // goto render2;
 
-        if ((var_fv0 > sViewPos.z) && (sViewPos.z > var_fv1)) {
-            if (fabsf(sViewPos.x) < (fabsf(sViewPos.z * var_fa1) + var_ft5) * 2.6f) {
-                if (fabsf(sViewPos.y) < (fabsf(sViewPos.z * var_fa1) + var_ft5)) {
+        if ((Display_CullBehindZ(var_fv0) > sViewPos.z) && (sViewPos.z > var_fv1)) {
+            if (VR_IsActive() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * var_fa1) + var_ft5) * 2.6f) {
+                if (VR_IsActive() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * var_fa1) + var_ft5)) {
                 render2:
                     if (this->info.draw != NULL) {
                         Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
@@ -1359,9 +1366,11 @@ void Boss_Draw(Boss* this, s32 arg1) {
     //     goto render;
     // }
 
-    if ((D_edisplay_801615D0.z < var_fv0) && (var_fv1 < D_edisplay_801615D0.z)) {
-        if (fabsf(D_edisplay_801615D0.x) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1) * 1.77f) {
-            if (fabsf(D_edisplay_801615D0.y) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1)) {
+    if ((D_edisplay_801615D0.z < Display_CullBehindZ(var_fv0)) && (var_fv1 < D_edisplay_801615D0.z)) {
+        if (VR_IsActive() ||
+            fabsf(D_edisplay_801615D0.x) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1) * 1.77f) {
+            if (VR_IsActive() ||
+                fabsf(D_edisplay_801615D0.y) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1)) {
                 // render:
                 sp3C = 1.0f;
                 if (this->obj.id != OBJ_BOSS_BO_BASE) {
@@ -1439,10 +1448,10 @@ void Effect_DrawAllRange(Effect* this) {
         minZ = -10000.0f;
     }
 
-    if ((dest.z < 0.0f) && (minZ < dest.z)) {
+    if ((dest.z < Display_CullBehindZ(0.0f)) && (minZ < dest.z)) {
         // @port: Extend draw distance up to 32/9
-        if (fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
-            if (fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
+        if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
+            if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
                 if (this->info.draw != NULL) {
                     Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gGfxMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1477,10 +1486,10 @@ void Item_Draw(Item* this, s32 arg1) {
 
     drawn = false;
 
-    if ((dest.z < 0.0f) && (dest.z > -12000.0f)) {
+    if ((dest.z < Display_CullBehindZ(0.0f)) && (dest.z > -12000.0f)) {
         // @port: Extend draw distance up to 32/9
-        if (fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
-            if (fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
+        if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
+            if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
                 if (this->info.draw != NULL) {
                     Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gGfxMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1703,9 +1712,9 @@ void Scenery360_Draw(Scenery360* this) {
     // }
 
     // check:
-    if ((dest.z < behindZdist) && (frontZdist < dest.z)) {
-        if (fabsf(dest.y) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds)) {
-            if (fabsf(dest.x) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds) * 2.6f) {
+    if ((dest.z < Display_CullBehindZ(behindZdist)) && (frontZdist < dest.z)) {
+        if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds)) {
+            if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds) * 2.6f) {
                 // render:
                 Display_SetSecondLight(&this->obj.pos);
                 if (this->obj.id == OBJ_SCENERY_AND_PASSAGE) {

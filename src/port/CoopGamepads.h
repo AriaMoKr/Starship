@@ -20,7 +20,6 @@ struct CoopPadMemory {
     std::map<int32_t, int> idToPlayer;
     std::map<int, int> numberToPlayer;
     int players = -1;
-    bool p1Covered = false;
 };
 
 // Returns (pad id, player 0-3) for every pad, sorted by pad id.
@@ -32,18 +31,14 @@ struct CoopPadMemory {
 //    comes back with the same number gets its old player back. A new controller gets the first player who has none.
 //  - A controller listed twice (the same number, see Coop_AssignGamepads) drives one player with both.
 //  - More controllers than players: the extras drive Player 1.
-//  - p1Covered (@vrcoop: Player 1 flies on the VR motion controllers and needs no gamepad): a single controller is
-//    Player 2's, and one that joins during a level drives Player 1 only when nobody else needs it.
 inline std::vector<std::pair<int32_t, int>> CoopPlanGamepads(std::vector<CoopPad> pads, bool coop, int players,
-                                                            bool sticky, CoopPadMemory& memory,
-                                                            bool p1Covered = false) {
+                                                            bool sticky, CoopPadMemory& memory) {
     std::sort(pads.begin(), pads.end(), [](const CoopPad& a, const CoopPad& b) { return a.id < b.id; });
 
-    if (!coop || !sticky || (players != memory.players) || (p1Covered != memory.p1Covered)) {
+    if (!coop || !sticky || (players != memory.players)) {
         memory.idToPlayer.clear();
         memory.numberToPlayer.clear();
         memory.players = players;
-        memory.p1Covered = p1Covered;
     }
 
     std::map<int32_t, int> plan; // pad id -> player, -1 for an extra pad
@@ -86,12 +81,11 @@ inline std::vector<std::pair<int32_t, int>> CoopPlanGamepads(std::vector<CoopPad
                 plan[pad.id] = plan[copy->id];
                 continue;
             }
-            const int first = p1Covered ? 1 : 0;
             int slot = -1;
-            for (int p = first; (p < players) && (slot < 0); p++) {
+            for (int p = 0; (p < players) && (slot < 0); p++) {
                 slot = (!connected(p) && !remembered(p)) ? p : -1;
             }
-            for (int p = first; (p < players) && (slot < 0); p++) {
+            for (int p = 0; (p < players) && (slot < 0); p++) {
                 slot = !connected(p) ? p : -1;
             }
             plan[pad.id] = slot;
@@ -106,13 +100,10 @@ inline std::vector<std::pair<int32_t, int>> CoopPlanGamepads(std::vector<CoopPad
             }
         }
         std::sort(numbers.begin(), numbers.end());
-        const bool single = (numbers.size() == 1) || (pads.size() == 1); // one controller, maybe listed twice
 
         for (size_t k = 0; k < pads.size(); k++) {
             int player = (int) k; // no usable controller numbers: split the pads by connection order
-            if (p1Covered && single) {
-                player = 1;
-            } else if (numbers.size() >= 2) {
+            if (numbers.size() >= 2) {
                 // A pad without a number goes to Player 1
                 player = (pads[k].playerIndex >= 0) ? (int) (std::find(numbers.begin(), numbers.end(), pads[k].playerIndex) -
                                                              numbers.begin())

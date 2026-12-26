@@ -2,9 +2,6 @@
 
 #include <Fast3D/interpreter.h>
 #include "Engine.h"
-#include "port/vr/vr.h"
-
-#include <cstring>
 
 extern "C" {
 #include <sf64mesg.h>
@@ -49,18 +46,9 @@ static void Coop_Relaunch() {
 #endif
 }
 
-#if defined(__ANDROID__)
-// src/port/AndroidBootstrap.cpp - first-boot APK asset extraction + ROM discovery.
-extern "C" void Android_Bootstrap(void);
-#endif
-
-// src/port/Engine.cpp - releases OpenXR on quit so no runtime thread outlives the window.
-extern "C" void GameEngine_TerminateVr(void);
-
 #ifdef _WIN32
-// Hybrid laptops default OpenGL to the power-saving iGPU, whose drivers are the most common source
-// of context-creation failures (VR forces the OpenGL backend, so every VR player is exposed). These
-// exports tell the NVIDIA / AMD drivers to run this process on the discrete GPU instead.
+// Laptops with two graphics chips start a game on the slow one unless it asks for the other. These exports ask the
+// NVIDIA and AMD drivers for the fast one. That's also the one a headset is on, and VR needs the game on the same one.
 extern "C" {
 __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
@@ -85,28 +73,6 @@ extern "C"
 #endif
 int main(int argc, char *argv[]) {
 #endif
-#if defined(__ANDROID__)
-    // First-boot APK asset extraction + ROM discovery. Runs before anything asks the app directory
-    // for a file, because on a fresh install it is empty.
-    Android_Bootstrap();
-#endif
-    // VR enable decision: --vr forces VR on, --novr forces it off, otherwise auto-enable when a
-    // headset is connected. Must run before GameEngine::Create() so the constructor can force the
-    // OpenGL backend (OpenXR binds to WGL) before the window is created.
-    {
-        bool forceVr = false, forceNoVr = false;
-        for (int i = 1; i < argc; i++) {
-            if (strcmp(argv[i], "--vr") == 0) {
-                forceVr = true;
-            } else if (strcmp(argv[i], "--novr") == 0) {
-                forceNoVr = true;
-            }
-        }
-        if (forceVr || (!forceNoVr && vr_headset_present())) {
-            vr_request_enable();
-        }
-    }
-
     GameEngine::Create();
     Main_SetVIMode();
     Lib_FillScreen(1);
@@ -116,7 +82,6 @@ int main(int argc, char *argv[]) {
         push_frame();
     }
     GameEngine::Instance->Destroy();
-    GameEngine_TerminateVr(); // release OpenXR last so no runtime thread keeps the process alive
     if (gCoopRestartAfterExit) {
         Coop_Relaunch();
     }

@@ -8,8 +8,6 @@
 #include "port/hooks/list/EngineEvent.h"
 #include "port/mods/PortEnhancements.h"
 #include <stdlib.h>
-#include "port/vr/vr.h"
-#include "vr_menu.h"
 
 f32 gNextVsViewScale;
 f32 gVsViewScale;
@@ -370,7 +368,6 @@ void CoopTest_Monitor(void);
 static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
 // The view being drawn is shown in a window of its own (it gets the final post effects itself)
 static bool sCoopViewOwnWindow = false;
-static bool sCoopVrFrame = false; // @vrcoop: VR co-op's views are being drawn (Coop_DrawVrSplit), Player 2's included
 // A 3D scene got its post effects this frame (otherwise the screen gets the menu-screen ones)
 static bool sPfxSceneMarked = false;
 // Which player's view is being drawn (0 without split screen)
@@ -1086,7 +1083,7 @@ static void Pfx_MarkScene(void) {
             ground[3] = ground[0] * below.x + ground[1] * below.y + ground[2] * below.z;
         }
         sPfxGround = false;
-#ifdef _WIN32 // @vrcoop: only the Direct3D 11 renderer has the effects and this function; elsewhere it didn't link
+#ifdef _WIN32 // only the Direct3D 11 renderer has the effects and this function; elsewhere it wouldn't link
         gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY,
                             (gLevelType == LEVELTYPE_PLANET) ? sun : NULL, count, lights, hasGround ? ground : NULL);
 #endif
@@ -1100,8 +1097,8 @@ static bool Coop_SplitActive(void) {
     return gCoopMode && (gCamCount >= 2) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY);
 }
 
-// toScreen (VR co-op's Player 1): straight into the frame being rendered, laid out like a one-player frame, instead of
-// into the view's own off-screen frame
+// toScreen (@vrcoop: Player 1 in the headset): straight into the frame being rendered, laid out like a one-player
+// frame, instead of into the view's own off-screen frame
 static void Coop_DrawView(s32 view, bool toScreen) {
     // While a player is waiting to (re)spawn, their view shows Player 1's
     s32 camPlayer = ((view > 0) && gCoopHidden[view]) ? 0 : view;
@@ -1159,11 +1156,8 @@ static void Coop_DrawView(s32 view, bool toScreen) {
             if (view == 0) {
                 gPlayerNum = 0;
                 HUD_Draw();
-                // VR: as in one-player VR, Hide HUD (gVRHideHud) and the open VR options menu hide the edge arrows too
-                if (!(vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0)))) {
-                    CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
-                        HUD_EdgeArrows_Update();
-                    }
+                CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
+                    HUD_EdgeArrows_Update();
                 }
             } else if (!gCoopHidden[view]) {
                 HUD_CoopPlayer_Draw(view);
@@ -1173,9 +1167,8 @@ static void Coop_DrawView(s32 view, bool toScreen) {
         Stereo_Mark(STEREO_FLAT);
 
         // Fades and flashes for everyone (level fades, bomb strobe, boss flashes) on every view, so views in their
-        // own windows get them too (Game_Draw no longer draws them once over the combined picture). In VR they come
-        // at the end of the frame instead, over the radio and the status screens, as in one-player play
-        if ((gFillScreenAlpha > 0) && !sCoopVrFrame) {
+        // own windows get them too (Game_Draw no longer draws them once over the combined picture)
+        if (gFillScreenAlpha > 0) {
             Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gFillScreenRed, gFillScreenGreen,
                                    gFillScreenBlue, gFillScreenAlpha);
         }
@@ -1270,6 +1263,15 @@ static void Coop_PlanSideBySide(CoopViewPlan* plan, s32 a, s32 b, f32 aspect, s3
     Coop_PlanSet(&plan[b], 160.0f, y, viewW, viewH, window);
 }
 
+// @vrcoop: two 16:9 views side by side, as large as the window allows, centered (views a and b)
+static void Coop_PlanSideBySide169(CoopViewPlan* plan, s32 a, s32 b, f32 aspect, s32 window) {
+    f32 w = MIN(120.0f * aspect, SCREEN_HEIGHT * (16.0f / 9.0f));
+    f32 h = w * (9.0f / 16.0f);
+
+    Coop_PlanSet(&plan[a], 160.0f - w, 120.0f - h / 2.0f, w, h, window);
+    Coop_PlanSet(&plan[b], 160.0f, 120.0f - h / 2.0f, w, h, window);
+}
+
 // One 16:9 view filling a window
 static void Coop_PlanFull169(CoopViewPlan* plan, f32 aspect, s32 window) {
     f32 w;
@@ -1280,18 +1282,31 @@ static void Coop_PlanFull169(CoopViewPlan* plan, f32 aspect, s32 window) {
 }
 
 // Lays out the views for the current player count and layout. Returns the number of views.
-static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
-    s32 players = CLAMP(gCamCount, 2, COOP_MAX_VIEWS);
+// (@vrcoop: players is the number of views to lay out: with a headset, the players on the monitor, which may be 1)
+static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layoutKey) {
     f32 left = 160.0f - 120.0f * aspect;
     f32 w;
     f32 h;
     s32 i;
+    // @vrcoop: "Every view 16:9" (gCoopAll169): the layouts that have 4:3 or stretched views use 16:9 ones instead
+    bool all169 = CVarGetInteger("gCoopAll169", 0) != 0;
 
+    if (players <= 1) {
+        // @vrcoop: one player on the monitor, beside the headset: the whole window, 16:9
+        *layoutKey = 10;
+        Coop_PlanFull169(&plan[0], aspect, 0);
+        return 1;
+    }
     if (players == 2) {
         s32 layout = CVarGetInteger("gCoopLayout", COOP_LAYOUT_SIDE_BY_SIDE);
 
         if ((layout < COOP_LAYOUT_SIDE_BY_SIDE) || (layout > COOP_LAYOUT_SIDE_BY_SIDE_169)) {
             layout = COOP_LAYOUT_SIDE_BY_SIDE;
+        }
+        if (all169) {
+            layout = (layout == COOP_LAYOUT_SIDE_BY_SIDE) ? COOP_LAYOUT_SIDE_BY_SIDE_169
+                     : (layout == COOP_LAYOUT_OVER_UNDER)  ? COOP_LAYOUT_OVER_UNDER_169
+                                                           : layout;
         }
         *layoutKey = 20 + layout;
         switch (layout) {
@@ -1327,7 +1342,7 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
         if ((layout < COOP_MULTI_ONE_SCREEN) || (layout > COOP_MULTI_TWO_WINDOWS)) {
             layout = COOP_MULTI_ONE_SCREEN;
         }
-        *layoutKey = players * 10 + layout;
+        *layoutKey = players * 10 + layout + (all169 ? 500 : 0);
         switch (layout) {
             case COOP_MULTI_OWN_WINDOWS:
                 for (i = 0; i < players; i++) {
@@ -1335,25 +1350,40 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32* layoutKey) {
                 }
                 break;
             case COOP_MULTI_TWO_WINDOWS:
-                Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                if (all169) {
+                    Coop_PlanSideBySide169(plan, 0, 1, aspect, 0);
+                } else {
+                    Coop_PlanSideBySide(plan, 0, 1, aspect, 0);
+                }
                 if (players == 4) {
-                    Coop_PlanSideBySide(plan, 2, 3, aspect, 1);
+                    if (all169) {
+                        Coop_PlanSideBySide169(plan, 2, 3, aspect, 1);
+                    } else {
+                        Coop_PlanSideBySide(plan, 2, 3, aspect, 1);
+                    }
                 } else {
                     Coop_PlanFull169(&plan[2], aspect, 1);
                 }
                 break;
             default:
-                if (players == 4) {
-                    // 2x2 grid, every view 16:9, as large as fits
+                if ((players == 4) || all169) {
+                    // 2x2 grid, every view 16:9, as large as fits (@vrcoop: 3 players with "Every view 16:9":
+                    // Player 1 centered on top, Players 2 and 3 below)
                     h = 120.0f;
                     w = h * (16.0f / 9.0f);
                     if (2.0f * w > 240.0f * aspect) {
                         w = 120.0f * aspect;
                         h = w * (9.0f / 16.0f);
                     }
-                    for (i = 0; i < 4; i++) {
-                        Coop_PlanSet(&plan[i], (i % 2 == 0) ? (160.0f - w) : 160.0f,
-                                     (i < 2) ? (120.0f - h) : 120.0f, w, h, 0);
+                    if (players == 4) {
+                        for (i = 0; i < 4; i++) {
+                            Coop_PlanSet(&plan[i], (i % 2 == 0) ? (160.0f - w) : 160.0f,
+                                         (i < 2) ? (120.0f - h) : 120.0f, w, h, 0);
+                        }
+                    } else {
+                        Coop_PlanSet(&plan[0], 160.0f - w / 2.0f, 120.0f - h, w, h, 0);
+                        Coop_PlanSet(&plan[1], 160.0f - w, 120.0f, w, h, 0);
+                        Coop_PlanSet(&plan[2], 160.0f, 120.0f, w, h, 0);
                     }
                 } else {
                     // Player 1 on top in 16:9, Players 2 and 3 below side by side in 4:3; the top half and the
@@ -1424,14 +1454,16 @@ static f32 sCoopFbWindowAspect = 0.0f;
 static s32 sCoopFbW[COOP_MAX_VIEWS];
 static s32 sCoopFbH[COOP_MAX_VIEWS];
 
-// The extra windows while no level is being played: kept open (black) for the chosen layout, closed otherwise.
-// There are none in VR, where Player 2 has the desktop window
+// The extra windows while no level is being played: kept open (black) for the chosen layout, closed otherwise
 void Coop_IdleExtraWindows(void) {
     s32 players = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, COOP_MAX_VIEWS);
     s32 windows = 0;
     s32 i;
 
-    if ((CVarGetInteger("gCoopSplitscreen", 0) == 1) && !vr_is_active()) {
+    if (VR_IsActive()) {
+        players--; // @vrcoop: Player 1 is in the headset; the layouts are for the players on the monitor
+    }
+    if ((CVarGetInteger("gCoopSplitscreen", 0) == 1) && (players >= 2)) {
         if (players == 2) {
             windows = (CVarGetInteger("gCoopLayout", 0) == COOP_LAYOUT_TWO_WINDOWS) ? 1 : 0;
         } else if (CVarGetInteger("gCoopLayoutMulti", 0) == COOP_MULTI_OWN_WINDOWS) {
@@ -1456,19 +1488,25 @@ static void Coop_DrawImage(s32 fb, f32 x, f32 y, f32 w, f32 h) {
                       SCREEN_WIDTH, SCREEN_HEIGHT);
 }
 
-static void Coop_DrawSplitScreen(void) {
-    CoopViewPlan plan[COOP_MAX_VIEWS];
+// first (@vrcoop): the first view on this screen. 0 normally; 1 with a headset, which shows Player 1 (Coop_DrawVrSplit
+// draws that view and makes the frame smoothing recording around both)
+static void Coop_DrawSplitScreen(s32 first) {
+    CoopViewPlan planAt[COOP_MAX_VIEWS];
+    CoopViewPlan* plan = planAt - first; // plan[view], for the views shown here
     f32 aspect = GameEngine_GetAspectRatio();
     s32 layoutKey = 0;
     s32 count;
+    s32 end;
     s32 view;
     s32 i;
 
-    count = Coop_PlanViews(plan, aspect, &layoutKey);
+    count = Coop_PlanViews(planAt, aspect, CLAMP(gCamCount, 2, COOP_MAX_VIEWS) - first, &layoutKey);
+    layoutKey += first * 100;
+    end = first + count;
 
     // Make (or remake, after a layout or window change) the off-screen frames, sized to exactly the pixels each view
     // covers so it is copied 1:1 and stays sharp
-    for (view = 0; view < count; view++) {
+    for (view = first; view < end; view++) {
         s32 nativeW = (s32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / plan[view].w);
         s32 nativeH = (s32) (SCREEN_HEIGHT * SCREEN_HEIGHT / plan[view].h);
 
@@ -1491,12 +1529,14 @@ static void Coop_DrawSplitScreen(void) {
 
     // Frame smoothing: all views go in one recording, each in its own group, so every matrix is only ever matched
     // with the same view's matrix from the previous frame
-    FrameInterpolation_StartRecord();
-    sCoopDrawStamp++;
-    if (sCoopDrawStamp == 0) {
-        sCoopDrawStamp = 1;
+    if (first == 0) {
+        FrameInterpolation_StartRecord();
+        sCoopDrawStamp++;
+        if (sCoopDrawStamp == 0) {
+            sCoopDrawStamp = 1;
+        }
     }
-    for (view = 0; view < count; view++) {
+    for (view = first; view < end; view++) {
         s32 depth = FrameInterpolation_GetPathDepth();
 
         sCoopDrawingView = view;
@@ -1504,7 +1544,7 @@ static void Coop_DrawSplitScreen(void) {
         // While drawing a view the game sees that view's shape
         gCoopViewAspect = plan[view].w / plan[view].h;
         FrameInterpolation_RecordOpenChild("CoopView", view);
-        gCoopKeepRadarMarks = (view < count - 1); // the other players' radars need the same marks
+        gCoopKeepRadarMarks = (view < end - 1); // the other players' radars need the same marks
         sCoopViewOwnWindow = (plan[view].window != 0);
         sPfxSlot = view & 3;
         Coop_DrawView(view, false);
@@ -1513,7 +1553,9 @@ static void Coop_DrawSplitScreen(void) {
         // Back to where this view started, whatever the game's drawing opened or closed inside it
         FrameInterpolation_SetPathDepth(depth);
     }
-    FrameInterpolation_StopRecord();
+    if (first == 0) {
+        FrameInterpolation_StopRecord();
+    }
     sCoopDrawingView = -1;
     gCoopViewAspect = 0.0f;
     gCoopKeepRadarMarks = false;
@@ -1547,7 +1589,7 @@ static void Coop_DrawSplitScreen(void) {
         gCoopExtraWindowFb[i][0] = gCoopExtraWindowFb[i][1] = -1;
         gCoopExtraWindowPlayers[i] = 0;
     }
-    for (view = 0; view < count; view++) {
+    for (view = first; view < end; view++) {
         s32 win = plan[view].window;
 
         if (win == 0) {
@@ -1563,13 +1605,13 @@ static void Coop_DrawSplitScreen(void) {
     }
 
     // Thin dividers between views that touch
-    for (view = 0; view < count; view++) {
+    for (view = first; view < end; view++) {
         CoopViewPlan* a = &plan[view];
 
         if (a->window != 0) {
             continue;
         }
-        for (i = 0; i < count; i++) {
+        for (i = first; i < end; i++) {
             CoopViewPlan* b = &plan[i];
 
             if ((i == view) || (b->window != 0)) {
@@ -1595,169 +1637,77 @@ static void Coop_DrawSplitScreen(void) {
     }
 }
 
-// @vrcoop: VR co-op. Player 1 flies in the headset: their view is drawn straight into the frame the headset's eye
-// passes render, just like a one-player VR frame (stereo, the HUD plane, the sky dome, the VR menus). Player 2 plays on
-// the desktop window: their view is a flat 16:9 frame, built into a list of its own with the game's VR touches held off
-// (vr_set_game_suppressed). The renderer runs that list once per game frame after the eye passes and shows the frame in
-// the desktop window (GameEngine::RunCommands). The screen layout setting isn't used. There are two players in VR
-// (Play_Init): if a level with more is already being played when VR starts, only the first two get a view.
-#define COOP_LAYOUT_VR 100 // sCoopFbKey: Player 2's frame is sized for the desktop window
-Gfx* gCoopVrP2Commands = NULL; // read by the renderer: Player 2's list for this frame, or NULL
-int gCoopVrP2Fb = -1;          // read by the renderer: the off-screen frame that list draws into
-// Player 2's lists, one per frame like the game's own pools. As big as the main list, which holds both views (and
-// more) in the flat layouts.
-static Gfx sCoopVrP2Disp[2][ARRAY_COUNT(((GfxPool*) NULL)->masterDL)];
-static Gfx* sCoopVrP2Start = NULL;
-static Gfx* sCoopVrP2Tail = NULL; // where Player 2's list goes on at the end of the frame; NULL while none is open
-
-void HUD_DisplayCountdown(f32 xPos, f32 yPos, s32* countdown, f32 scale);
+// @vrcoop: co-op with a VR headset (Starship-VR's way of drawing it). Player 1 flies in the headset: their view goes
+// straight into the main list, which the headset runs once per eye, just like a one-player VR frame. Players 2 to 4 are
+// on the monitor: their views are laid out with the co-op screen layouts (for one player fewer), extra windows
+// included, in a list of their own that the engine runs once per game frame in the window (gVrMonitorDisp, Engine.cpp).
+// What both screens show once (the radio, boss health, status screens) is drawn a single time into a shared list that
+// both lists call, so nothing in it runs twice.
+extern Gfx* gVrMonitorDisp;
+extern bool gVrBuildingMonitor;
+static Gfx sVrMonitorDisp[2][ARRAY_COUNT(((GfxPool*) NULL)->masterDL)];
+static Gfx sVrSharedDisp[2][0x4000];
+static Gfx* sVrMonitorTail = NULL; // where the monitor's list goes on; NULL while there is none this frame
+static Gfx* sVrSharedStart = NULL;
 
 static void Coop_DrawVrSplit(void) {
-    f32 aspect;
-    f32 v169W;
-    f32 v169H;
-    s32 nativeW;
-    s32 nativeH;
-    bool p1Radio;
-    bool p1Boss;
     Gfx* savedMasterDisp;
     s32 depth;
-    s32 i;
 
-    // Player 2's frame: 16:9, as large as fits the desktop window (whose shape the game sees with VR held off)
-    vr_set_game_suppressed(true);
-    aspect = GameEngine_GetAspectRatio();
-    vr_set_game_suppressed(false);
-    Coop_GetFull169ViewSize(aspect, &v169W, &v169H);
-    nativeW = (s32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / v169W);
-    nativeH = (s32) (SCREEN_HEIGHT * SCREEN_HEIGHT / v169H);
-    if ((sCoopFb[1] < 0) || (sCoopFbKey[1] != COOP_LAYOUT_VR) || (sCoopFbW[1] != nativeW) ||
-        (sCoopFbH[1] != nativeH)) {
-        if (sCoopFb[1] < 0) {
-            sCoopFb[1] = gfx_create_framebuffer(SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH, true);
-        } else {
-            gfx_create_framebuffer_resize(sCoopFb[1], SCREEN_WIDTH, SCREEN_HEIGHT, nativeW, nativeH);
-        }
-        gfx_set_framebuffer_wide(sCoopFb[1], true);
-        sCoopFbKey[1] = COOP_LAYOUT_VR;
-        sCoopFbW[1] = nativeW;
-        sCoopFbH[1] = nativeH;
-    }
-    sCoopFbWindowAspect = aspect;
-
-    // The shared radio and boss health: as in one-player VR, Player 1 doesn't see the radio while the VR options menu
-    // is open, nor the boss health while that menu is open or Hide HUD is on
-    p1Radio = !VrMenu_IsOpen();
-    p1Boss = !VrMenu_IsOpen() && (CVarGetInteger("gVRHideHud", 0) == 0);
-
-    // Frame smoothing: both views in one recording, each in its own group, as in the flat layouts
     FrameInterpolation_StartRecord();
-    sCoopVrFrame = true;
     sCoopDrawStamp++;
     if (sCoopDrawStamp == 0) {
         sCoopDrawStamp = 1;
     }
 
     // Player 1, straight into the headset's frame
-    sCoopDrawingView = 0;
     depth = FrameInterpolation_GetPathDepth();
+    sCoopDrawingView = 0;
     FrameInterpolation_RecordOpenChild("CoopView", 0);
-    gCoopKeepRadarMarks = true; // Player 2's radar needs the same marks
+    gCoopKeepRadarMarks = true; // the other players' radars need the same marks
+    sPfxSlot = 0;
     Coop_DrawView(0, true);
     FrameInterpolation_SetPathDepth(depth);
 
-    // Player 2, into their own list, with the game's VR touches held off
+    // The other players, into the monitor's list
     savedMasterDisp = gMasterDisp;
-    sCoopVrP2Start = gMasterDisp = sCoopVrP2Disp[gSysFrameCount % 2];
-    vr_set_game_suppressed(true);
-    sCoopDrawingView = 1;
-    sPfxSlot = 1;
-    gCoopViewAspect = 16.0f / 9.0f;
-    depth = FrameInterpolation_GetPathDepth();
-    FrameInterpolation_RecordOpenChild("CoopView", 1);
-    gCoopKeepRadarMarks = false;
-    Coop_DrawView(1, false);
-    FrameInterpolation_SetPathDepth(depth);
-    sCoopVrP2Tail = gMasterDisp;
+    gVrMonitorDisp = gMasterDisp = sVrMonitorDisp[gSysFrameCount % 2];
+    gVrBuildingMonitor = true;
+    Coop_DrawSplitScreen(1);
+    gVrBuildingMonitor = false;
+    sVrMonitorTail = gMasterDisp;
     gMasterDisp = savedMasterDisp;
-    sPfxSlot = 0;
-    sCoopDrawingView = -1;
-    vr_set_game_suppressed(false);
 
-    sCoopVrFrame = false;
     FrameInterpolation_StopRecord();
-
-    // The shared radio and boss health, outside the recording as in the flat layouts. Player 1's are drawn for real
-    // (they move on); Player 2's frame then shows them as they stand, laid out for that frame. While Player 1 doesn't
-    // see them, Player 2's are the ones drawn for real, so they still move on.
-    if (p1Radio) {
-        Radio_Draw();
-        HUD_RadioDamage_DrawShared();
-    }
-    if (p1Boss) {
-        CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
-            HUD_DrawBossHealth();
-        }
-    }
-    gMasterDisp = sCoopVrP2Tail;
-    vr_set_game_suppressed(true);
-    gCoopForce43 = true;
-    if (p1Radio) {
-        Radio_DrawAgain();
-    } else {
-        Radio_Draw();
-    }
-    HUD_RadioDamage_DrawShared(); // where the portrait stands in this frame
-    CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
-        if (p1Boss) {
-            HUD_DrawBossHealthAgain();
-        } else {
-            HUD_DrawBossHealth();
-        }
-    }
-    gCoopForce43 = false;
-    gCoopViewAspect = 0.0f;
-    vr_set_game_suppressed(false);
-    // The list stays open: Coop_FinishVrP2List adds the overlays drawn at the end of the frame
-    sCoopVrP2Tail = gMasterDisp;
-    gMasterDisp = savedMasterDisp;
-
-    // Both radars are drawn: clear the marks now (even if Player 2's radar wasn't shown)
-    gCoopKeepRadarMarks = false;
-    for (i = 0; i < ARRAY_COUNT(gRadarMarks); i++) {
-        gRadarMarks[i].enabled = false;
-    }
 }
 
-// @vrcoop: the end of the frame draws a few overlays over the whole screen (the all-range countdown, the circular wipe,
-// the fade). They go in Player 2's frame too, then their list is closed and handed to the renderer.
-static void Coop_FinishVrP2List(void) {
+// The shared list: opened before the radio, closed after the status screens
+static void Coop_VrSharedBegin(void) {
+    sVrSharedStart = gMasterDisp;
+    gMasterDisp = sVrSharedDisp[gSysFrameCount % 2];
+}
+
+static void Coop_VrSharedEnd(void) {
+    Gfx* shared = sVrSharedDisp[gSysFrameCount % 2];
+
+    gSPEndDisplayList(gMasterDisp++);
+    gMasterDisp = sVrSharedStart;
+    gSPDisplayList(gMasterDisp++, shared);
+    gSPDisplayList(sVrMonitorTail++, shared);
+}
+
+// The end of the monitor's frame: the circular wipe over the whole window, the final post effects
+static void Coop_VrMonitorEnd(void) {
     Gfx* savedMasterDisp = gMasterDisp;
 
-    gMasterDisp = sCoopVrP2Tail;
-    vr_set_game_suppressed(true);
-    gCoopViewAspect = 16.0f / 9.0f;
-    gCoopForce43 = true;
-    if (gShowAllRangeCountdown && (gPlayState != PLAY_PAUSE)) {
-        // The countdown as it stands: AllRange_DrawCountdown has already moved it on this frame
-        s32 countdown[3] = { gAllRangeCountdown[0], gAllRangeCountdown[1], gAllRangeCountdown[2] };
-
-        HUD_DisplayCountdown(176.0f, 22.0f, countdown, gAllRangeCountdownScale);
-    }
+    gMasterDisp = sVrMonitorTail;
+    gVrBuildingMonitor = true;
     Wipe_Draw(WIPE_CIRCULAR, gCircleWipeFrame);
-    Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
-                           OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
-                           gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);
-    gsSPResetFB(gMasterDisp++);
+    gsSPPostFx(gMasterDisp++, 2);
     gSPEndDisplayList(gMasterDisp++);
-    gCoopForce43 = false;
-    gCoopViewAspect = 0.0f;
-    vr_set_game_suppressed(false);
+    gVrBuildingMonitor = false;
     gMasterDisp = savedMasterDisp;
-
-    gCoopVrP2Commands = sCoopVrP2Start;
-    gCoopVrP2Fb = sCoopFb[1];
-    sCoopVrP2Tail = NULL;
+    sVrMonitorTail = NULL;
 }
 
 void Game_Update(void) {
@@ -1959,10 +1909,10 @@ void Game_Update(void) {
         }
 
         coopSplit = Coop_SplitActive();
-        // @vrcoop: in VR, Player 1 flies in the headset and Player 2's view is the desktop window
-        coopVr = coopSplit && vr_is_active();
-        gCoopVrP2Commands = NULL;
-        sCoopVrP2Tail = NULL;
+        // @vrcoop: with a headset, Player 1 flies in it and the others are on the monitor
+        coopVr = coopSplit && VR_IsActive();
+        gVrMonitorDisp = NULL;
+        sVrMonitorTail = NULL;
         // @coop: the Player 2 window stays open (black) between levels while that layout is chosen; it closes when
         // another layout is picked or split screen is turned off. Coop_DrawSplitScreen points it at Player 2's view.
         Coop_IdleExtraWindows();
@@ -1973,7 +1923,7 @@ void Game_Update(void) {
             Coop_DrawVrSplit();
         } else if (coopSplit) {
             // @coop: each player's view is drawn as a whole 4:3 game frame, then shown side by side
-            Coop_DrawSplitScreen();
+            Coop_DrawSplitScreen(0);
         } else {
             Game_Draw(0);
             if (gGameState == GSTATE_TITLE) {
@@ -2037,8 +1987,9 @@ void Game_Update(void) {
         partialFill = false;
 
         if (coopVr) {
-            // @vrcoop: the radio and boss health were drawn in each player's own frame
-        } else if (coopSplit) {
+            Coop_VrSharedBegin();
+        }
+        if (coopSplit) {
             // @coop: the radio and boss health are shared, drawn once across the middle of the screen.
             // Each player's own HUD was drawn inside their view.
             Stereo_Mark(STEREO_HUD);
@@ -2053,28 +2004,16 @@ void Game_Update(void) {
                                    gPlayerGlareReds[0], gPlayerGlareGreens[0], gPlayerGlareBlues[0],
                                    gPlayerGlareAlphas[0]);
             if ((gDrawMode == DRAW_PLAY) || (gDrawMode == DRAW_ENDING)) {
-                // VR: Hide HUD (gVRHideHud) and the open VR options menu strip the 2D chrome (edge
-                // arrows, boss health; HUD_Draw gates its own overlay). The radio dialogue box is
-                // content rather than chrome, so it only yields to the menu panel itself.
-                s32 vrMenuOpen = vr_is_active() && VrMenu_IsOpen();
-                s32 vrHudHidden = vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0));
-
                 Stereo_Mark(STEREO_HUD);
-                if (!vrMenuOpen) {
-                    Radio_Draw();
-                }
+                Radio_Draw();
                 if (gShowHud) {
                     HUD_Draw();
-                    if (!vrHudHidden) {
-                        CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
-                            HUD_EdgeArrows_Update();
-                        }
+                    CALL_CANCELLABLE_EVENT(DrawEdgeArrowsHUDEvent) {
+                        HUD_EdgeArrows_Update();
                     }
                 }
-                if (!vrHudHidden) {
-                    CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
-                        HUD_DrawBossHealth();
-                    }
+                CALL_CANCELLABLE_EVENT(DrawBossHealthHUDEvent) {
+                    HUD_DrawBossHealth();
                 }
             }
         } else {
@@ -2101,17 +2040,17 @@ void Game_Update(void) {
         if ((gGameState == GSTATE_PLAY) && gVersusMode) {
             Versus_Draw();
         }
+        if (coopVr) {
+            Coop_VrSharedEnd();
+        }
 
         Wipe_Draw(WIPE_CIRCULAR, gCircleWipeFrame);
 
-        // (split screen draws it inside each view, see Coop_DrawView; VR co-op here and in Coop_FinishVrP2List)
-        if (!partialFill && (!coopSplit || coopVr)) {
+        // (split screen draws it inside each view, see Coop_DrawView)
+        if (!partialFill && !coopSplit) {
             Graphics_FillRectangle(&gMasterDisp, OTRGetRectDimensionFromLeftEdge(0), 0,
                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT, gFillScreenRed,
                                    gFillScreenGreen, gFillScreenBlue, gFillScreenAlpha);
-        }
-        if (sCoopVrP2Tail != NULL) {
-            Coop_FinishVrP2List(); // @vrcoop
         }
         // Screens without a 3D scene (title, map, menus) still get the colour grading, vignette and grain; then the
         // final post effects (scanlines) over the whole picture
@@ -2120,6 +2059,9 @@ void Game_Update(void) {
         }
         sPfxSceneMarked = false;
         gsSPPostFx(gMasterDisp++, 2);
+        if (coopVr) {
+            Coop_VrMonitorEnd();
+        }
         Audio_dummy_80016A50();
 
         // @port: @event: Call GamePostUpdateEvent

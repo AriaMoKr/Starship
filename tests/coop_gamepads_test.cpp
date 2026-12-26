@@ -194,35 +194,6 @@ int main() {
         auto o = CoopPlanGamepads({ { 10, 0 }, { 11, 1 }, { 12, 1 } }, true, 2, true, m);
         Expect("listed twice, mid-level", o, { { 10, 0 }, { 11, 1 }, { 12, 1 } });
     }
-    // 21. VR, Player 1 on the motion controllers: a single gamepad is Player 2's, in the menus and in a level, whether
-    // it was there from the start or joins later, and also when it is listed twice
-    {
-        CoopPadMemory m;
-        Expect("VR menu: one pad", CoopPlanGamepads({ { 10, 0 } }, true, 2, false, m, true), { { 10, 1 } });
-        Expect("VR menu: one pad, listed twice", CoopPlanGamepads({ { 10, 0 }, { 11, -1 } }, true, 2, false, m, true),
-               { { 10, 1 }, { 11, 1 } });
-        CoopPlanGamepads({}, true, 2, true, m, true);
-        auto o = CoopPlanGamepads({ { 12, -1 } }, true, 2, true, m, true);
-        Expect("VR level: joins later", o, { { 12, 1 } });
-        CoopPlanGamepads({}, true, 2, true, m, true);
-        o = CoopPlanGamepads({ { 13, -1 } }, true, 2, true, m, true);
-        Expect("VR level: off and on again, no number", o, { { 13, 1 } });
-        o = CoopPlanGamepads({ { 13, -1 }, { 14, -1 } }, true, 2, true, m, true);
-        Expect("VR level: a second one", o, { { 13, 1 }, { 14, 0 } });
-    }
-    // 22. VR with two gamepads: Player 1 has the first, as on the monitor
-    {
-        CoopPadMemory m;
-        auto o = CoopPlanGamepads({ { 10, 0 }, { 11, 1 } }, true, 2, true, m, true);
-        Expect("VR: two pads", o, { { 10, 0 }, { 11, 1 } });
-    }
-    // 23. Motion controllers switched off during a level: a single gamepad goes to Player 1, as on the monitor
-    {
-        CoopPadMemory m;
-        CoopPlanGamepads({ { 10, 0 } }, true, 2, true, m, true);
-        auto o = CoopPlanGamepads({ { 10, 0 } }, true, 2, true, m, false);
-        Expect("motion controllers off", o, { { 10, 0 } });
-    }
 
     std::printf("%d checks, %d failures\n", sChecks, sFailures);
     return (sFailures == 0) ? 0 : 1;

@@ -8,10 +8,6 @@
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/hooks/list/EngineEvent.h"
 #include "port/mods/PortEnhancements.h"
-#include "port/vr/vr.h"
-
-void Vr_DrawSkyDome(f32 ex, f32 ey, f32 ez); // src/engine/vr_skydome.c - draws the dome as world geometry
-s32 VrGame_IsCinematic(void);                // src/engine/fox_play.c - 1 during scripted/cutscene camera
 
 extern bool Coop_ShotColor(s32 player, u8* r, u8* g, u8* b);
 
@@ -734,6 +730,15 @@ void Display_Unused(f32 arg0, f32 arg1, UNK_TYPE arg2, UNK_TYPE arg3) {
     /* Unimplemented. */
 }
 
+s32 VR_InCutscene(void);
+
+// @port VR: how much of the eyes' offset applies to the first person cockpit (gSPVRDepth). Less of it is the same as a
+// larger cockpit, farther away: it fills the same part of the view but looks deeper. The world's 3D is not affected
+static s32 Display_CockpitVRDepth(void) {
+    // Percent of the cockpit's own distance, tuned in the headset
+    return 255 * 100 / 216;
+}
+
 void Display_CockpitGlass(void) {
     // @port: Tag the transform.
     FrameInterpolation_RecordOpenChild("Display_CockpitGlass", 0);
@@ -745,128 +750,20 @@ void Display_CockpitGlass(void) {
     Matrix_Scale(gGfxMatrix, D_display_800CA28C, D_display_800CA28C, D_display_800CA28C, MTXF_APPLY);
     Matrix_SetGfxMtx(&gMasterDisp);
     RCP_SetupDL_64_2();
-    u16 opacity = CVarGetInteger("gCockpitOpacity", 120);
+    // @port VR: clearer than the original (120) when flying in first person; it covers the pane and its bright edges
+    // (@vrcoop: in the headset only; the monitor keeps the co-op game's glass)
+    u16 opacity = !VR_IsActive() ? CVarGetInteger("gCockpitOpacity", 120)
+                                 : (VR_InCutscene() ? 120 : CVarGetInteger("gVR.CockpitOpacity", 38));
     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, opacity);
     gSPClearGeometryMode(gMasterDisp++, G_CULL_BACK);
+    gSPVRDepth(gMasterDisp++, Display_CockpitVRDepth());
     gSPDisplayList(gMasterDisp++, D_arwing_30194E0);
+    gSPVRDepth(gMasterDisp++, 255);
     gSPSetGeometryMode(gMasterDisp++, G_CULL_BACK);
     Matrix_Pop(&gGfxMatrix);
 
     // @port Pop the transform id.
     FrameInterpolation_RecordCloseChild();
-}
-
-// VR only: the on-rails cockpit interior model has no floor, so looking down in the headset shows the world
-// scrolling past underneath. Draw a large opaque dark quad in the SAME frame the interior model is drawn in
-// (call this from inside Display_Arwing's cockpit-view Matrix_Push, so it lines up with the interior and
-// banks with the ship), just below the pilot, to close that gap. Position/size are CVar-tunable for
-// in-headset dialing; gVRCockpitFloor toggles it.
-static Vtx sVrCockpitFloorVtx[5];
-void Vr_DrawCockpitFloor(void) {
-    f32 fy, fz, e;
-    s32 j;
-
-    if (!vr_is_active() || (vr_get_view_mode() != VR_VIEW_COCKPIT) || (CVarGetInteger("gVRCockpitFloor", 1) == 0)) {
-        return;
-    }
-    fy = CVarGetFloat("gVRCockpitFloorY", -6.0f);    // how far below the interior origin (local units)
-    fz = CVarGetFloat("gVRCockpitFloorZ", 0.0f);     // forward/back centre
-    e = CVarGetFloat("gVRCockpitFloorSize", 42.0f);  // half-extent: keep it inside the cockpit, not the world
-
-    // Solid black floor (the cockpit model likely has no floor geometry, so black reads as a proper closed
-    // hull under the pilot rather than a grey panel). 5 verts (centre + corners) kept for the triangle fan.
-    for (j = 0; j <= 4; j++) {
-        sVrCockpitFloorVtx[j].v.ob[0] = (j == 0) ? 0 : (s16) (((j == 1) || (j == 4)) ? -e : e);
-        sVrCockpitFloorVtx[j].v.ob[1] = 0;
-        sVrCockpitFloorVtx[j].v.ob[2] = (j == 0) ? 0 : (s16) ((j <= 2) ? -e : e);
-        sVrCockpitFloorVtx[j].v.flag = 0;
-        sVrCockpitFloorVtx[j].v.tc[0] = sVrCockpitFloorVtx[j].v.tc[1] = 0;
-        sVrCockpitFloorVtx[j].v.cn[0] = 0;
-        sVrCockpitFloorVtx[j].v.cn[1] = 0;
-        sVrCockpitFloorVtx[j].v.cn[2] = 0;
-        sVrCockpitFloorVtx[j].v.cn[3] = 255;
-    }
-
-    // Drawn relative to the caller's current matrix (the interior frame), offset down to the floor height.
-    Matrix_Push(&gGfxMatrix);
-    Matrix_Translate(gGfxMatrix, 0.0f, fy, fz, MTXF_APPLY);
-    Matrix_SetGfxMtx(&gMasterDisp);
-
-    gDPPipeSync(gMasterDisp++);
-    gSPTexture(gMasterDisp++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_OFF);
-    gDPSetCycleType(gMasterDisp++, G_CYC_1CYCLE);
-    gDPSetCombineMode(gMasterDisp++, G_CC_SHADE, G_CC_SHADE);
-    gDPSetRenderMode(gMasterDisp++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
-    gSPClearGeometryMode(gMasterDisp++, G_LIGHTING | G_CULL_BACK | G_FOG);
-    gSPSetGeometryMode(gMasterDisp++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
-    gSPVertex(gMasterDisp++, (uintptr_t) sVrCockpitFloorVtx, 5, 0);
-    gSP2Triangles(gMasterDisp++, 0, 1, 2, 0, 0, 2, 3, 0); // fan from the centre vertex
-    gSP2Triangles(gMasterDisp++, 0, 3, 4, 0, 0, 4, 1, 0);
-
-    // Restore the geometry modes we cleared so later draws (glass, other actors) aren't left unlit/unculled.
-    gSPSetGeometryMode(gMasterDisp++, G_LIGHTING | G_CULL_BACK | G_FOG);
-    Matrix_Pop(&gGfxMatrix);
-    gDPPipeSync(gMasterDisp++);
-}
-
-// VR only: a comm screen on the cockpit dash - while a radio call is on, the caller's portrait is drawn
-// on a small panel inside the cockpit (same frame as the interior model, so it banks with the ship),
-// putting the conversation IN the cockpit instead of only on the flat HUD plane. The portrait pointer
-// comes from fox_radio.c and already alternates its talking-mouth frame, so the face animates with the
-// voice. The dash position can't be read from the model here, so placement/size are CVar-tunable for
-// in-headset dialing, like the cockpit floor; gVRCockpitComm toggles it.
-extern u16* gVrRadioPortraitTex; // fox_radio.c - this frame's radio portrait (NULL while the box is closed)
-static Vtx sVrCockpitCommVtx[4];
-void Vr_DrawCockpitComm(void) {
-    f32 cx, cy, cz, e;
-    s32 j;
-
-    if (!vr_is_active() || (vr_get_view_mode() != VR_VIEW_COCKPIT) || (CVarGetInteger("gVRCockpitComm", 1) == 0)) {
-        return;
-    }
-    // Both guards: the pointer is refreshed by the radio draw (a frame behind at worst), the scale is the
-    // authoritative box-visible flag - so a stale pointer can never draw after the call ends.
-    if ((gVrRadioPortraitTex == NULL) || (gRadioPortraitScaleY <= 0.0f)) {
-        return;
-    }
-    cx = CVarGetFloat("gVRCockpitCommX", 0.0f);     // sideways centre (local units, interior frame)
-    cy = CVarGetFloat("gVRCockpitCommY", -2.0f);    // height on the dash
-    cz = CVarGetFloat("gVRCockpitCommZ", 9.0f);     // forward toward the windshield
-    e = CVarGetFloat("gVRCockpitCommSize", 2.6f);   // half-extent; the portrait is square (44x44)
-
-    // Upright quad facing the pilot; texture coords in s10.5 (texel * 32) across the full 44x44 portrait.
-    for (j = 0; j < 4; j++) {
-        sVrCockpitCommVtx[j].v.ob[0] = (s16) (((j == 0) || (j == 3)) ? -e : e);
-        sVrCockpitCommVtx[j].v.ob[1] = (s16) ((j <= 1) ? e : -e);
-        sVrCockpitCommVtx[j].v.ob[2] = 0;
-        sVrCockpitCommVtx[j].v.flag = 0;
-        sVrCockpitCommVtx[j].v.tc[0] = (s16) ((((j == 0) || (j == 3)) ? 0 : 44) * 32);
-        sVrCockpitCommVtx[j].v.tc[1] = (s16) (((j <= 1) ? 0 : 44) * 32);
-        sVrCockpitCommVtx[j].v.cn[0] = sVrCockpitCommVtx[j].v.cn[1] = sVrCockpitCommVtx[j].v.cn[2] = 255;
-        sVrCockpitCommVtx[j].v.cn[3] = 255;
-    }
-
-    Matrix_Push(&gGfxMatrix);
-    Matrix_Translate(gGfxMatrix, cx, cy, cz, MTXF_APPLY);
-    Matrix_SetGfxMtx(&gMasterDisp);
-
-    gDPPipeSync(gMasterDisp++);
-    gSPTexture(gMasterDisp++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
-    gDPSetCycleType(gMasterDisp++, G_CYC_1CYCLE);
-    gDPSetCombineMode(gMasterDisp++, G_CC_DECALRGBA, G_CC_DECALRGBA);
-    gDPSetRenderMode(gMasterDisp++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
-    // Both faces drawn: the interior frame is mirrored (rotY pi), and the panel must not vanish while its
-    // facing is dialed in.
-    gSPClearGeometryMode(gMasterDisp++, G_LIGHTING | G_CULL_BACK | G_FOG);
-    gSPSetGeometryMode(gMasterDisp++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
-    gDPLoadTextureBlock(gMasterDisp++, gVrRadioPortraitTex, G_IM_FMT_RGBA, G_IM_SIZ_16b, 44, 44, 0, G_TX_CLAMP,
-                        G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gSPVertex(gMasterDisp++, (uintptr_t) sVrCockpitCommVtx, 4, 0);
-    gSP2Triangles(gMasterDisp++, 0, 1, 2, 0, 0, 2, 3, 0);
-
-    gSPSetGeometryMode(gMasterDisp++, G_LIGHTING | G_CULL_BACK | G_FOG);
-    Matrix_Pop(&gGfxMatrix);
-    gDPPipeSync(gMasterDisp++);
 }
 
 void Display_Arwing(Player* player, s32 reflectY) {
@@ -886,14 +783,6 @@ void Display_Arwing(Player* player, s32 reflectY) {
         Matrix_MultVec3f(gGfxMatrix, &sp4C, &D_display_801613E0[1]);
     }
 
-    // VR First Person is the pilot's own eye, so don't draw the player's own Arwing - otherwise you're
-    // staring at your ship right in front of you instead of flying it. (Reticle positions above are still
-    // set; other players' ships and reflections still draw.) True first person = no ship, no cockpit shell.
-    if (vr_is_active() && (vr_get_view_mode() == VR_VIEW_FIRST_PERSON) && (gPlayerNum == player->num) &&
-        (reflectY == 0)) {
-        return;
-    }
-
     if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS) &&
         (fabsf(player->trueZpos + gPathProgress - player->cam.eye.z) < 10.0f)) {
         if (reflectY == 0) {
@@ -904,9 +793,9 @@ void Display_Arwing(Player* player, s32 reflectY) {
             Matrix_SetGfxMtx(&gMasterDisp);
             // @coop: stereo 3D: the console is about 20 units away, right at the eyes. Around the screen instead
             Stereo_MarkConsole(20.0f / STEREO_COCKPIT_DISTANCE);
+            gSPVRDepth(gMasterDisp++, Display_CockpitVRDepth()); // @vrcoop: (the VR version's way)
             gSPDisplayList(gMasterDisp++, aAwCockpitViewDL);
-            Vr_DrawCockpitFloor(); // VR Cockpit: close the see-through gap under the interior, same frame
-            Vr_DrawCockpitComm(); // VR Cockpit: the radio caller's portrait on the dash, same frame
+            gSPVRDepth(gMasterDisp++, 255);
             Stereo_Mark(STEREO_SCENE);
             Matrix_Pop(&gGfxMatrix);
         }
@@ -1484,13 +1373,7 @@ void Display_PlayerFeatures(Player* player) {
                 Matrix_RotateY(gGfxMatrix, -gPlayer[gPlayerNum].camYaw, MTXF_APPLY);
                 Matrix_RotateX(gGfxMatrix, gPlayer[gPlayerNum].camPitch, MTXF_APPLY);
                 Matrix_SetGfxMtx(&gMasterDisp);
-                // VR First Person hides the player's own Arwing (Display_Arwing), so its engine glow
-                // must go too - otherwise boosting shows a disembodied exhaust flare where the ship
-                // would be. Other players' glows still draw.
-                if (!(vr_is_active() && (vr_get_view_mode() == VR_VIEW_FIRST_PERSON) &&
-                      (gPlayerNum == player->num))) {
-                    Display_LandmasterEngineGlow_Draw(player);
-                }
+                Display_LandmasterEngineGlow_Draw(player);
                 Matrix_Pop(&gGfxMatrix);
                 Display_BarrelRollShield(player);
                 Display_UnusedShield(player);
@@ -1521,12 +1404,6 @@ void Display_ArwingWingTrail_Draw(Player* player) {
     f32 sp54;
     f32 sp50;
     f32 yRot;
-
-    // VR First Person: the player's own ship is hidden, so its boost/brake wing contrails would hang
-    // in the air right behind the eye - skip them with it.
-    if (vr_is_active() && (vr_get_view_mode() == VR_VIEW_FIRST_PERSON) && (gPlayerNum == player->num)) {
-        return;
-    }
 
     if (player->wingPosition == 2) {
         sp5C = 108.0f;
@@ -2109,22 +1986,10 @@ void Display_Update(void) {
         bigJump = true;
     }
 
-    // VR: the Andross fight + escape sequence (backdrop phases 2..7) teleports its set pieces and
-    // tunnel segments between ticks, and frame interpolation lerps those jumps into giant polygons
-    // smearing across the view (the level's port code is still tagged WIP). Render the sequence
-    // uninterpolated in VR - a lower animation rate reads far better in a headset than geometry
-    // sweeping through the cockpit. Flat play is untouched.
-    bool vrAndrossSkip = vr_is_active() && (gCurrentLevel == LEVEL_VENOM_ANDROSS) && (gDrawBackdrop >= 2);
-    if (vrAndrossSkip) {
-        bigJump = true;
-    }
-
     if (bigJump) {
         // @port Skip interpolation
         FrameInterpolation_ShouldInterpolateFrame(false);
-        if (!vrAndrossSkip) { // the VR Andross skip is deliberate and per-frame - don't spam the log
-            printf("CAMERA 1 SKIPED: %d\n", camSkipTimes++);
-        }
+        printf("CAMERA 1 SKIPED: %d\n", camSkipTimes++);
         gCamera1Skipped = true;
     } else {
         FrameInterpolation_RecordOpenChild("GamePlayCam", camPlayer->num);
@@ -2136,149 +2001,35 @@ void Display_Update(void) {
     camPlayer->camYaw = -Math_Atan2F(gPlayCamEye.x - gPlayCamAt.x, gPlayCamEye.z - gPlayCamAt.z);
     camPlayer->camPitch = -Math_Atan2F(gPlayCamEye.y - gPlayCamAt.y,
                                        sqrtf(SQ(gPlayCamEye.z - gPlayCamAt.z) + SQ(gPlayCamEye.x - gPlayCamAt.x)));
-    // VR "loop cam": in First Person, carry the view through the ship's somersault/loop pitch
-    // (aerobaticPitch) - the chase camera stays level during a loop, so without this the world just
-    // sweeps past in front of you. Pitching the AT point moves the real scene LookAt (both eyes, sky
-    // dome, starfield together); the up vector below is pitched by the same matrix so the view rolls
-    // over the top continuously instead of snapping when the loop passes vertical. Toggle: gVRLoopCam.
-    // The VR camera extras (loop cam, flip cam) only apply while the player is actually FLYING:
-    // scripted scenes (level complete flybys, the post-Andross escape, warps) leave bankAngle /
-    // aerobaticPitch wherever the script parked them, and a stale 180 there turned the whole ending
-    // cutscene upside down.
-    s32 vrMode = vr_is_active() ? vr_get_view_mode() : -1;
-    s32 vrFlying = (vrMode >= 0) && (VrGame_IsCinematic() == 0);
-    s32 vrFpFlying = vrFlying && (vrMode == VR_VIEW_FIRST_PERSON);
-    f32 upYaw = camPlayer->camYaw;
-    f32 upPitch = camPlayer->camPitch;
-    // Loop cam covers First Person AND Cockpit: the cockpit camera tracks rot.x but not the
-    // somersault's aerobaticPitch (the stock game kicked to external for loops; VR stays seated).
-    if (vrFlying && ((vrMode == VR_VIEW_FIRST_PERSON) || (vrMode == VR_VIEW_COCKPIT)) &&
-        (CVarGetInteger("gVRLoopCam", 1) != 0) && (camPlayer->aerobaticPitch != 0.0f)) {
-        Vec3f fwd;
-        f32 dx = gPlayCamAt.x - gPlayCamEye.x;
-        f32 dy = gPlayCamAt.y - gPlayCamEye.y;
-        f32 dz = gPlayCamAt.z - gPlayCamEye.z;
-        f32 dist = sqrtf(SQ(dx) + SQ(dy) + SQ(dz));
-
-        upPitch += camPlayer->aerobaticPitch * M_DTOR;
-        Matrix_RotateY(gCalcMatrix, -upYaw, MTXF_NEW);
-        Matrix_RotateX(gCalcMatrix, upPitch, MTXF_APPLY);
-        tempVec.x = 0.0f;
-        tempVec.y = 0.0f;
-        tempVec.z = -dist;
-        Matrix_MultVec3f(gCalcMatrix, &tempVec, &fwd);
-        gPlayCamAt.x = gPlayCamEye.x + fwd.x;
-        gPlayCamAt.y = gPlayCamEye.y + fwd.y;
-        gPlayCamAt.z = gPlayCamEye.z + fwd.z;
-    }
-    Matrix_RotateY(gCalcMatrix, -upYaw, MTXF_NEW);
-    Matrix_RotateX(gCalcMatrix, upPitch, MTXF_APPLY);
-    // VR "flip cam": in First Person, roll the whole view by the ship's FULL bank (which includes barrel
-    // rolls and inverted flight) instead of the damped camRoll, so you actually feel the ship roll over. It
-    // rides the camera up-vector below into the scene LookAt, so both eyes AND the sky dome roll together.
-    // Cockpit already gets a full roll from Camera_UpdateCockpitOnRails; Third Person stays level for comfort.
-    // Opt-out with gVRFlipCam. Flat play and the other modes keep the stock damped camRoll.
-    f32 camRollDeg = camPlayer->camRoll;
-    if (vrFpFlying && (CVarGetInteger("gVRFlipCam", 1) != 0)) {
-        camRollDeg = -(camPlayer->bankAngle + camPlayer->rockAngle);
-    }
-    // VR cockpit roll lock: with COCKPIT ROLL off, keep the horizon LEVEL while the ship banks - the
-    // full bank-follows-view roll makes steering (and especially warp-zone gates) brutal for some
-    // players. Loops/somersaults are pitch, handled by LOOP CAM above, so they keep working either way.
-    if (vrFlying && (vrMode == VR_VIEW_COCKPIT) && (CVarGetInteger("gVRCockpitRoll", 1) == 0)) {
-        camRollDeg = 0.0f;
-    }
-    Matrix_RotateZ(gCalcMatrix, -camRollDeg * M_DTOR, MTXF_APPLY);
+    Matrix_RotateY(gCalcMatrix, -camPlayer->camYaw, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, camPlayer->camPitch, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, -camPlayer->camRoll * M_DTOR, MTXF_APPLY);
     tempVec.x = 0.0f;
     tempVec.y = 100.0f;
     tempVec.z = 0.0f;
     Matrix_MultVec3f(gCalcMatrix, &tempVec, &playerCamUp);
-    // VR skydome: push the player camera (world eye/at/up) to the VR layer so the 3D dome sweeps with the
-    // ship's heading as well as the head. When the dome is active it REPLACES the flat starfield/backdrop
-    // (which are screen-space and can't be world-anchored on pitch), so skip drawing them here.
-    {
-        f32 eye[3] = { gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z };
-        f32 at[3] = { gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z };
-        f32 up[3] = { playerCamUp.x, playerCamUp.y, playerCamUp.z };
-        vr_set_sky_camera(eye, at, up);
-    }
-    // VR Third Person distance: push the eye back along the HORIZONTAL eye->at direction (keeping
-    // height) so the "distance" knob reads as closer/further, not up/down. 0 outside Third Person
-    // VR (vr_third_person_push_units), so flat play and the other view modes are untouched.
-    f32 vrEyeX = gPlayCamEye.x, vrEyeY = gPlayCamEye.y, vrEyeZ = gPlayCamEye.z;
-    {
-        f32 pushUnits = vr_third_person_push_units();
-        if (pushUnits != 0.0f) {
-            f32 dx = vrEyeX - gPlayCamAt.x;
-            f32 dz = vrEyeZ - gPlayCamAt.z; // horizontal plane only (ignore Y so height is unchanged)
-            f32 len = sqrtf(dx * dx + dz * dz);
-            if (len > 0.01f) {
-                vrEyeX += (dx / len) * pushUnits;
-                vrEyeZ += (dz / len) * pushUnits;
-            }
-        }
-    }
     // @coop: selective bloom weights from here until the scene's post effects
     Pfx_BloomBegin();
     Stereo_Mark(STEREO_BEGIN); // @coop: stars, sky and sun are infinitely far away
-    // Sky layering. The dome replaces only the flat STARFIELD (it has its own stars / gradient, and the
-    // screen-space starfield can't be world-anchored on pitch). The level's 2D backdrop panorama always
-    // draws ON TOP of it - Sector Z's nebula, Area 6's planet Venom, the Venom cloud banks ARE those
-    // levels, not generic sky. The dome renders with no z-buffer, painter's order, so it goes FIRST in
-    // its own lookAt push; the backdrop (camera-space) follows; the sun stays as a real directional
-    // element; the world lookAt is re-applied after for everything else.
-    if (vr_sky_dome_active()) {
-        Matrix_Push(&gGfxMatrix);
-        Matrix_LookAt(gGfxMatrix, vrEyeX, vrEyeY, vrEyeZ, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z,
-                      playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
-        // Centred on the un-pushed camera eye so it stays put regardless of the Third Person distance knob.
-        Vr_DrawSkyDome(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z);
-        Matrix_Pop(&gGfxMatrix);
-    } else if (gStarCount != 0) {
+    VR_SetCameraRoll(camPlayer->camRoll);
+    if (gStarCount != 0) {
         gStarfieldRoll = DEG_TO_RAD(gPlayer[0].camRoll);
-        Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y,
-                               gPlayCamAt.z);
+        Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z);
         Background_DrawStarfield();
     }
-    // The level's flat 2D backdrop panorama. It is CAMERA-SPACE geometry (drawn before the world lookAt
-    // below) laid out for the flat screen: a strip of 6 tiles at z=-6000, scrolled by the ship's yaw and
-    // pitch to fake a panorama. None of that survives stereo. The substituted per-eye matrix glues the
-    // strip to the HEAD instead of the world, and a headset's field of view is far wider than the strip
-    // is, so you see straight past its edges - the tile seams and the strip's boundary read as big pale
-    // translucent panels hanging over the level, and the space levels' planet drifts and wraps across
-    // the sky. Both were reported (the "weird skybox panel" and the "random planet on the HUD"), and
-    // neither is a shading problem: do NOT try to fix it with fog or alpha, the strip is simply in the
-    // wrong place. So in the stereo views the dome IS the sky and the strip is skipped.
-    //   - gVRFlatSkybox (default OFF) forces the strip back on in stereo, for a look at what a level's
-    //     own panorama adds - a new CVar rather than flipping gVRLevelBackdrop's shipped default, which
-    //     saved configs would pin anyway.
-    //   - Theater / Diorama render through the flat projection, so they keep it as before.
-    //   - The dome-excluded stages (Aquas, the Venom routes, Zoness, the warp zone) keep it too: there
-    //     the backdrop IS the level, and losing it leaves empty sky. Re-anchoring the panorama as real
-    //     world geometry (the dome's own pattern) is the proper fix for those and needs an in-headset
-    //     calibration pass.
-    {
-        s32 vrStereo = vr_is_active() && (vr_get_view_mode() <= 2);
-        s32 drawBackdrop;
-        if (vr_sky_dome_active() && vrStereo) {
-            drawBackdrop = CVarGetInteger("gVRFlatSkybox", 0);
-        } else {
-            drawBackdrop = !vr_sky_dome_active() || (CVarGetInteger("gVRLevelBackdrop", 1) != 0);
-        }
-        if (drawBackdrop) {
-            Pfx_BloomTag(PFX_BLOOM_SKY);
-            Background_DrawBackdrop();
-            Pfx_BloomTag(PFX_BLOOM_AUTO);
-        }
-    }
+
+    Pfx_BloomTag(PFX_BLOOM_SKY);
+    // @port VR: the backdrop planets and sun are infinitely far away, like the stars
+    gSPVRDepth(gMasterDisp++, 0);
+    Background_DrawBackdrop();
+    Pfx_BloomTag(PFX_BLOOM_AUTO);
     Background_DrawSun();
+    gSPVRDepth(gMasterDisp++, 255);
     Stereo_Mark(STEREO_SCENE);
 
     Matrix_Push(&gGfxMatrix);
-    {
-        Matrix_LookAt(gGfxMatrix, vrEyeX, vrEyeY, vrEyeZ, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z,
-                      playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
-    }
+    Matrix_LookAt(gGfxMatrix, gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z,
+                  playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
 
     if ((gLevelType == LEVELTYPE_PLANET) || (gCurrentLevel == LEVEL_BOLSE)) {
         Pfx_BloomTag(PFX_BLOOM_GROUND);
@@ -2411,13 +2162,9 @@ void Display_Update(void) {
     Display_LockOnIndicator();
 
     if (sDrawCockpit) {
-        // VR: optional clear view - some players prefer the cockpit without the canopy glass
-        // (gVRCockpitGlass, default on). Flat play always keeps it.
-        if (!vr_is_active() || (CVarGetInteger("gVRCockpitGlass", 1) != 0)) {
-            Stereo_Mark(STEREO_FLAT); // (so close to the eye that it would tear apart in 3D)
-            Display_CockpitGlass();
-            Stereo_Mark(STEREO_SCENE);
-        }
+        Stereo_Mark(STEREO_FLAT); // (so close to the eye that it would tear apart in 3D)
+        Display_CockpitGlass();
+        Stereo_Mark(STEREO_SCENE);
     }
 
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {

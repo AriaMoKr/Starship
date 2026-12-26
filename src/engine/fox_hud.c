@@ -4,7 +4,6 @@
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/hooks/Events.h"
 #include "port/mods/PortEnhancements.h"
-#include "port/vr/vr.h"
 
 Vec3f D_801616A0;
 Vec3f D_801616B0;
@@ -56,7 +55,6 @@ f32 sGoldRingsFwork[20];
 s32 D_80161900[20];
 
 #include "global.h"
-#include "vr_menu.h"
 
 #include "assets/ast_bg_space.h"
 #include "assets/ast_bg_planet.h"
@@ -1547,7 +1545,7 @@ void HUD_PauseScreen_Update(void) {
                 } else if (gCoopMode && ((gCurrentLevel == LEVEL_VENOM_1) || (gCurrentLevel == LEVEL_VENOM_2) ||
                                          (gCurrentLevel == LEVEL_VENOM_ANDROSS))) {
                     // @coop: the world map can only start Venom's easy route, from its first level. So on Venom, Retry
-                    // restarts the level you're in on the spot (no life lost either)
+                    // restarts the level you're in on the spot (no life lost either). From Aria's co-op fork (f0a130ab)
                     Audio_PlayDeathSequence(); // the usual Retry sound; it also ends the silence of the pause
                     sPauseScreenIwork[0] = 5;
                     break;
@@ -3372,26 +3370,6 @@ void HUD_DrawBossHealth(void) {
     }
 }
 
-// @vrcoop: VR co-op draws the boss health bar a second time, in Player 2's own window: as it stands, without moving its
-// animation on or playing its opening sound again (HUD_DrawBossHealth has done both this frame, or will).
-void HUD_DrawBossHealthAgain(void) {
-    f32 savedMax = D_801616BC;
-    f32 savedSlide = D_801616C0;
-    f32 savedOpen = D_801616C4;
-    f32 savedFill = D_801616C8;
-
-    if ((gShowBossHealth == 1) && (gTeamShields[TEAM_ID_SLIPPY] > 0) && (gBossHealthBar >= 0) &&
-        (D_801616BC == -1.0f)) {
-        D_801616BC = 255.0f; // what HUD_DrawBossHealth sets when the bar opens, without its sound
-    }
-    HUD_DrawBossHealth();
-
-    D_801616BC = savedMax;
-    D_801616C0 = savedSlide;
-    D_801616C4 = savedOpen;
-    D_801616C8 = savedFill;
-}
-
 void HUD_DisplayCountdown(f32 xPos, f32 yPos, s32* countdown, f32 scale) {
     f32 var_fs0 = 0.0f;
     s32 var_s2 = 0;
@@ -4165,29 +4143,13 @@ void HUD_Draw(void) {
         }
     }
 
-    // VR: skip the 2D overlay (radar, gauges, rings, lives, radio box) while the native VR options menu
-    // is open - it stands alone on its panel - or when Hide HUD (gVRHideHud) is on for a clean view.
-    // Only the DRAWS are skipped: the incoming-message and radio-damage state machines still tick so
-    // radio prompts, call sfx and damage state don't freeze while the overlay is hidden.
-    if (vr_is_active() && (VrMenu_IsOpen() || (CVarGetInteger("gVRHideHud", 0) != 0))) {
-        if (gPlayState != PLAY_PAUSE) {
-            HUD_IncomingMsg_Update();
-            HUD_RadioDamage_Update();
-        }
-    } else if (gVersusMode) {
+    if (gVersusMode) {
         HUD_VS_Radar();
-        HUD_RadioDamage();
     } else {
         HUD_SinglePlayer();
-        HUD_RadioDamage();
     }
-    // While the native VR options overlay is open it stands alone: skip the stock pause screen's own UI
-    // (course/driver change etc.) so it doesn't clutter or fight the menu. VrMenu_Update still runs from
-    // the play loop, so opening/closing and unpausing are unaffected.
-    if (!VrMenu_IsOpen()) {
-        HUD_PauseScreen_Update();
-    }
-    VrMenu_Draw(); // native VR options overlay (drawn on top; only shows in VR, paused/open)
+    HUD_RadioDamage();
+    HUD_PauseScreen_Update();
     gDPSetTextureFilter(gMasterDisp++, G_TF_BILERP);
     CALL_EVENT(DrawGlobalHUDPostEvent);
 }

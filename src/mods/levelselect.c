@@ -41,8 +41,8 @@ void Map_LevelSelect(void) {
         return;
     }
 
-    // Stick flicks work like the d-pad so the selector is drivable from VR motion controllers
-    // (no d-pad there); gControllerPress carries the edge-detected stick, same as the title menus.
+    // Stick flicks work like the d-pad, for controllers without one, such as a headset's. gControllerPress has the
+    // stick's flicks, as in the title menus.
     if ((contPress->button & L_JPAD) || (contPress->stick_x < -40)) {
         mission--;
         if (mission < 0) {
@@ -79,8 +79,7 @@ void Map_LevelSelect(void) {
         Map_CurrentLevel_Setup();
         Map_PositionCursor();
     }
-    // R works too: the VR controllers reach R through the right grip (no L there), and on the map
-    // screen the grips have no other job.
+    // R works too: the default gamepad layout and the headset's controllers have no L. Here R does nothing else.
     if (contPress->button & (L_TRIG | R_TRIG)) {
         startOption ^= 1;
     }

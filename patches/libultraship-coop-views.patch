@@ -1,0 +1,230 @@
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.cpp b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+index 097e2e86..9447747c 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.cpp
++++ b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+@@ -69,6 +69,11 @@ void GfxRenderingAPIOGL::SetPerDrawUniforms() {
+ 
+         GLint height[2] = { textures[mCurrentTextureIds[0]].height, textures[mCurrentTextureIds[1]].height };
+         glUniform1iv(mCurrentShaderProgram->texture_height_location, 2, height);
++
++        // @coop: off-screen frames already hold sRGB colours. The shader encodes everything it draws, so it has to
++        // decode them first or they are encoded twice (washed out).
++        GLint isSrgb[2] = { mCurrentTextureIsFb[0], mCurrentTextureIsFb[1] };
++        glUniform1iv(mCurrentShaderProgram->texture_is_srgb_location, 2, isSrgb);
+     }
+ }
+ 
+@@ -476,6 +481,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
+     prg->texture_width_location = glGetUniformLocation(shader_program, "texture_width");
+     prg->texture_height_location = glGetUniformLocation(shader_program, "texture_height");
+     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
++    prg->texture_is_srgb_location = glGetUniformLocation(shader_program, "texture_is_srgb");
+ 
+     LoadShader(prg);
+ 
+@@ -532,6 +538,7 @@ void GfxRenderingAPIOGL::SelectTexture(int tile, GLuint texture_id) {
+     glActiveTexture(GL_TEXTURE0 + tile);
+     glBindTexture(GL_TEXTURE_2D, texture_id);
+     mCurrentTextureIds[tile] = texture_id;
++    mCurrentTextureIsFb[tile] = false;
+     mCurrentTile = tile;
+ }
+ 
+@@ -825,8 +832,16 @@ void* GfxRenderingAPIOGL::GetFramebufferTextureId(int fb_id) {
+ 
+ void GfxRenderingAPIOGL::SelectTextureFb(int fb_id) {
+     // glDisable(GL_DEPTH_TEST);
+-    glActiveTexture(GL_TEXTURE0 + 0);
+-    glBindTexture(GL_TEXTURE_2D, mFrameBuffers[fb_id].clrbuf);
++    const int tile = 0;
++    const FramebufferOGL& fb = mFrameBuffers[fb_id];
++
++    SelectTexture(tile, fb.clrbuf);
++    // @coop: the three-point filter needs the size of the frame; with that of the last texture it blurs the picture
++    textures[fb.clrbuf].width = fb.width;
++    textures[fb.clrbuf].height = fb.height;
++    // The interpreter only sets a filter that differs from the last texture's, so this frame may never get one
++    SetSamplerParameters(tile, true, G_TX_WRAP, G_TX_WRAP);
++    mCurrentTextureIsFb[tile] = true;
+ }
+ 
+ void GfxRenderingAPIOGL::CopyFramebuffer(int fb_dst_id, int fb_src_id, int srcX0, int srcY0, int srcX1, int srcY1,
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.h b/src/graphic/Fast3D/backends/gfx_opengl.h
+index d5fd9002..b938020b 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.h
++++ b/src/graphic/Fast3D/backends/gfx_opengl.h
+@@ -38,6 +38,7 @@ struct ShaderProgram {
+     GLint texture_width_location;
+     GLint texture_height_location;
+     GLint texture_filtering_location;
++    GLint texture_is_srgb_location; // @coop
+ };
+ 
+ struct FramebufferOGL {
+@@ -107,6 +108,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     } textures[1024];
+ 
+     GLuint mCurrentTextureIds[SHADER_MAX_TEXTURES];
++    bool mCurrentTextureIsFb[SHADER_MAX_TEXTURES] = {}; // @coop
+     uint8_t mCurrentTile;
+ 
+     std::map<std::pair<uint64_t, uint32_t>, ShaderProgram> mShaderProgramPool;
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index b02d1151..3c166aa3 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -3533,6 +3533,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+     F3DGfx* cmd = *cmd0;
+     Interpreter* gfx = mInstance.lock().get();
+     gfx->Flush();
++    gfx->FinishFrameBuffer();
+ 
+     if (cmd->words.w1) {
+         gfx->SetFrameBuffer((int32_t)cmd->words.w1, 1.0f);
+@@ -3549,6 +3550,7 @@ bool gfx_set_fb_handler_custom(F3DGfx** cmd0) {
+ bool gfx_reset_fb_handler_custom(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     gfx->Flush();
++    gfx->FinishFrameBuffer();
+     gfx->mFbActive = false;
+     gfx->mActiveFrameBuffer = gfx->mFrameBuffers.end();
+     gfx->mRapi->StartDrawToFramebuffer(gfx->mRendersToFb ? gfx->mGameFb : 0,
+@@ -3691,7 +3693,7 @@ bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
+     }
+     // (mActiveFrameBuffer is only valid while mFbActive)
+     int fb = (gfx->mFbActive && gfx->mActiveFrameBuffer != gfx->mFrameBuffers.end())
+-                 ? gfx->mActiveFrameBuffer->first
++                 ? gfx->DrawFrameBuffer(gfx->mActiveFrameBuffer->first)
+                  : (gfx->mRendersToFb ? gfx->mGameFb : 0);
+ 
+     gfx->Flush();
+@@ -4482,9 +4484,10 @@ void Interpreter::StartFrame() {
+ 
+     // Update the framebuffer sizes when the viewport or native dimension changes (@vrcoop: not for the headset, whose
+     // size differs from the window's: the game's own pictures keep the window's size)
+-    if (!mVrEnabled && mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
+-        mNativeDimensions.width != mPrevNativeDimensions.width ||
+-        mNativeDimensions.height != mPrevNativeDimensions.height) {
++    if (!mVrEnabled &&
++        (mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
++         mNativeDimensions.width != mPrevNativeDimensions.width ||
++         mNativeDimensions.height != mPrevNativeDimensions.height)) {
+ 
+         for (auto& fb : mFrameBuffers) {
+             uint32_t width = fb.second.orig_width, height = fb.second.orig_height;
+@@ -4499,6 +4502,21 @@ void Interpreter::StartFrame() {
+         }
+     }
+ 
++    // @coop: with anti-aliasing on, every off-screen frame gets a multisampled one to draw into, see SetFrameBuffer
++    for (auto& fb : mFrameBuffers) {
++        FBInfo& info = fb.second;
++        if (mMsaaLevel > 1) {
++            if (info.msaa_fb < 0) {
++                info.msaa_fb = mRapi->CreateFramebuffer();
++            }
++            mRapi->UpdateFramebufferParameters(info.msaa_fb, info.applied_width, info.applied_height, mMsaaLevel, true,
++                                               true, true, true);
++        } else if (info.msaa_fb >= 0) {
++            // Anti-aliasing was switched off: shrink the multisampled frame to give its memory back
++            mRapi->UpdateFramebufferParameters(info.msaa_fb, 1, 1, 2, true, true, true, true);
++        }
++    }
++
+     mPrvDimensions = mCurDimensions;
+     mPrevNativeDimensions = mNativeDimensions;
+     if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
+@@ -4650,11 +4668,31 @@ int Interpreter::CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t nat
+     return fb;
+ }
+ 
++// @coop: a multisampled frame can't be shown directly, so with anti-aliasing on the drawing goes into a separate one,
++// and FinishFrameBuffer copies the smoothed picture into the frame that was asked for
++int Interpreter::DrawFrameBuffer(int fb) const {
++    auto it = mFrameBuffers.find(fb);
++    const bool multisampled = (mMsaaLevel > 1) && (it != mFrameBuffers.end()) && (it->second.msaa_fb >= 0);
++    return multisampled ? it->second.msaa_fb : fb;
++}
++
+ void Interpreter::SetFrameBuffer(int fb, float noiseScale) {
+-    mRapi->StartDrawToFramebuffer(fb, noiseScale);
++    mRapi->StartDrawToFramebuffer(DrawFrameBuffer(fb), noiseScale);
+     mRapi->ClearFramebuffer(false, true);
+ }
+ 
++// @coop: drawing into the active off-screen frame is done
++void Interpreter::FinishFrameBuffer() {
++    if (!mFbActive || (mActiveFrameBuffer == mFrameBuffers.end())) {
++        return;
++    }
++    const FBInfo& info = mActiveFrameBuffer->second;
++    if ((mMsaaLevel > 1) && (info.msaa_fb >= 0)) {
++        mRapi->CopyFramebuffer(mActiveFrameBuffer->first, info.msaa_fb, 0, 0, info.applied_width, info.applied_height,
++                               0, 0, info.applied_width, info.applied_height);
++    }
++}
++
+ void Interpreter::CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr) {
+     // Do not copy again if we have already copied before
+     if (copyOnce && hasCopiedPtr != nullptr && *hasCopiedPtr) {
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index 0d41d8ae..e2c3e5c3 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -351,6 +351,8 @@ struct FBInfo {
+     bool resize;                            // Scale to match the viewport
+     // @coop: draw into this frame at its own (wide) aspect ratio, as the main screen does in widescreen
+     bool wide_aspect = false;
++    // @coop: with anti-aliasing on, the multisampled frame that is drawn into instead, then copied into this one
++    int msaa_fb = -1;
+ };
+ 
+ // @vrcoop: per-eye parameters for VR (Starship-VR's way, SgtBilko76 / RionRage edition). All matrices use the row-vector
+@@ -392,6 +394,8 @@ class Interpreter {
+     int CreateFrameBuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
+                           uint8_t resize);
+     void SetFrameBuffer(int fb, float noiseScale);
++    int DrawFrameBuffer(int fb) const; // @coop
++    void FinishFrameBuffer();          // @coop
+     void CopyFrameBuffer(int fb_dst_id, int fb_src_id, bool copyOnce, bool* hasCopiedPtr);
+     void ResetFrameBuffer();
+     void AdjustPixelDepthCoordinates(float& x, float& y);
+diff --git a/src/graphic/Fast3D/shaders/opengl/default.shader.fs b/src/graphic/Fast3D/shaders/opengl/default.shader.fs
+index 404caae6..9c02f071 100644
+--- a/src/graphic/Fast3D/shaders/opengl/default.shader.fs
++++ b/src/graphic/Fast3D/shaders/opengl/default.shader.fs
+@@ -47,6 +47,7 @@ uniform float noise_scale;
+ uniform int texture_width[2];
+ uniform int texture_height[2];
+ uniform int texture_filtering[2];
++uniform int texture_is_srgb[2];
+ 
+ #define TEX_OFFSET(off) @{texture}(tex, texCoord - off / texSize)
+ #define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low)
+@@ -63,6 +64,14 @@ vec4 fromLinear(vec4 linearRGB){
+     return vec4(mix(higher, lower, cutoff), linearRGB.a);
+ }
+ 
++// @coop: the reverse of fromLinear
++vec4 toLinear(vec4 sRGB){
++    bvec3 cutoff = lessThan(sRGB.rgb, vec3(0.04045));
++    vec3 higher = pow((sRGB.rgb + vec3(0.055)) / vec3(1.055), vec3(2.4));
++    vec3 lower = sRGB.rgb / vec3(12.92);
++    return vec4(mix(higher, lower, cutoff), sRGB.a);
++}
++
+ vec4 filter3point(in sampler2D tex, in vec2 texCoord, in vec2 texSize) {
+     vec2 offset = fract(texCoord*texSize - vec2(0.5));
+     offset -= step(1.0, offset.x + offset.y);
+@@ -105,6 +114,11 @@ void main() {
+ 
+             vec4 texVal@{i} = hookTexture2D(@{i}, uTex@{i}, vTexCoordAdj@{i}, texSize@{i});
+ 
++            @if(srgb_mode)
++                // @coop: off-screen frames are already encoded
++                if (texture_is_srgb[@{i}] != 0) texVal@{i} = toLinear(texVal@{i});
++            @end
++
+             @if(o_masks[i])
+                 @if(opengles) 
+                     vec2 maskSize@{i} = vec2(textureSize(uTexMask@{i}, 0));

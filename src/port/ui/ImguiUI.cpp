@@ -11,12 +11,11 @@
 #include <libultraship/libultraship.h>
 #include <Fast3D/interpreter.h>
 #include "port/Engine.h"
+#include "port/vr/VRManager.h"
 #include "port/CoopUpdate.h"
 #include "coop_version.h"
 #include "port/notification/notification.h"
 #include "utils/StringHelper.h"
-#include "properties.h" // VR_PORT_VERSION_STR - the release version shown at the top of the VR menu
-#include "port/vr/vr.h" // vr_recenter - the Recenter View button below
 
 #ifdef __SWITCH__
 #include <port/switch/SwitchImpl.h>
@@ -379,6 +378,13 @@ void DrawSettingsMenu(){
         // Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(CVarGetFloat("gInternalResolution", 1));
         // UIWidgets::Tooltip("Multiplies your output resolution by the value inputted, as a more intensive but effective form of anti-aliasing");
 #ifndef __WIIU__
+        UIWidgets::CVarCheckbox("Auto resolution (keep 60 FPS)", "gAutoResolution", {
+            .tooltip = "When the game window drops below 60 frames a second, its resolution goes down a little at a "
+                       "time until it's back at 60 (no lower than 720p). Your Internal Resolution setting isn't "
+                       "changed. In VR the headset's frames count instead, and the headset keeps its resolution unless "
+                       "the window is already at 720p",
+            .defaultValue = true,
+        });
         if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 8, 1, {
             .tooltip = "Activates multi-sample anti-aliasing when above 1x up to 8x for 8 samples for every pixel"
         })) {
@@ -578,110 +584,10 @@ void DrawMenuBarIcon() {
     }
 }
 
-// @vrcoop: in the headset the menu is worked with the flight controls. The left stick click that
-// opens it is the flight stick's own click, the stick moves around in it, A (fire) picks, and it opens
-// on "Starship" - so a stray click and two shots picked Reset, the first item, and ended the game (for
-// both players in co-op). While the menu is in the headset, Reset and Quit ask first, with "Keep
-// playing" selected; that and B close the menu, so a burst of fire or bombs ends up back in the game.
-enum class HeadsetConfirm { Reset, Quit };
-static HeadsetConfirm sHeadsetConfirm = HeadsetConfirm::Reset;
-static bool sHeadsetConfirmAsked = false; // DrawHeadsetConfirm opens the question, this same frame
-
-static bool MenuIsInHeadset() {
-    return vr_is_requested() && vr_is_active();
-}
-
-// Closes the F1 menu the way its toggle (F1, or the stick click in VR) does, so the game gets its
-// controls back.
-void GameUI::CloseMenuBar() {
-    auto wnd = Ship::Context::GetInstance()->GetWindow();
-    auto gui = wnd->GetGui();
-    if (gui->GetMenuBar()) {
-        gui->GetMenuBar()->Hide();
-    }
-    if (wnd->IsFullscreen()) {
-        wnd->SetMouseCapture(!(gui->GetMenuOrMenubarVisible() || wnd->ShouldForceCursorVisibility()));
-    }
-    if (!gui->GetMenuOrMenubarVisible()) {
-        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
-    }
-}
-
-// The press that answers the question is still down when it's handled. Closing the menu at once would
-// pass it on to the game (B would fire a smart bomb), so the menu closes once it's let go.
-static bool sCloseMenuWhenReleased = false;
-
-// Called after the menu bar, in the same window, so OpenPopup and BeginPopupModal share one ID.
-static void DrawHeadsetConfirm() {
-    static const char* kPopupId = "##HeadsetConfirm";
-    static int sLastFrame = -1;
-    const int frame = ImGui::GetFrameCount();
-    if (frame != sLastFrame + 1) {
-        sCloseMenuWhenReleased = false; // the menu was closed in between (the stick click)
-    }
-    sLastFrame = frame;
-    if (sCloseMenuWhenReleased && !ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) &&
-        !ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        sCloseMenuWhenReleased = false;
-        GameUI::CloseMenuBar();
-        return;
-    }
-    const bool asked = sHeadsetConfirmAsked;
-    if (asked) {
-        sHeadsetConfirmAsked = false;
-        ImGui::OpenPopup(kPopupId);
-        SPDLOG_INFO("Headset menu: asking \"{}\"",
-                    sHeadsetConfirm == HeadsetConfirm::Reset ? "Reset the game?" : "Quit the game?");
-    }
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal(kPopupId, nullptr,
-                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
-                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-        return;
-    }
-    if (ImGui::IsWindowAppearing() && !asked) {
-        // The menu was closed with the question up (the stick click) and is open again: drop it.
-        ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-        return;
-    }
-    const bool reset = (sHeadsetConfirm == HeadsetConfirm::Reset);
-    ImGui::TextUnformatted(reset ? "Reset the game?" : "Quit the game?");
-    if (CVarGetInteger("gCoopSplitscreen", 0)) {
-        ImGui::TextUnformatted("This ends the game for both players.");
-    }
-    UIWidgets::Spacer(0);
-    bool keepPlaying = ImGui::Button("Keep playing");
-    ImGui::SetItemDefaultFocus();
-    ImGui::SameLine();
-    const bool confirmed = ImGui::Button(reset ? "Reset" : "Quit");
-    keepPlaying |= ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false); // B
-    if (confirmed) {
-        ImGui::CloseCurrentPopup();
-        SPDLOG_INFO("Headset menu: {} chosen", reset ? "Reset" : "Quit");
-        if (reset) {
-            gNextGameState = GSTATE_BOOT;
-            sCloseMenuWhenReleased = true;
-        } else {
-            Ship::Context::GetInstance()->GetWindow()->Close();
-        }
-    } else if (keepPlaying) {
-        ImGui::CloseCurrentPopup();
-        SPDLOG_INFO("Headset menu: Keep playing chosen");
-        sCloseMenuWhenReleased = true;
-    }
-    ImGui::EndPopup();
-}
-
 void DrawGameMenu() {
     if (UIWidgets::BeginMenu("Starship")) {
         if (UIWidgets::MenuItem("Reset", "F4")) {
-            if (MenuIsInHeadset()) {
-                sHeadsetConfirm = HeadsetConfirm::Reset; // @vrcoop: ask first, see above
-                sHeadsetConfirmAsked = true;
-            } else {
-                gNextGameState = GSTATE_BOOT;
-            }
+            gNextGameState = GSTATE_BOOT;
         }
 #if !defined(__SWITCH__) && !defined(__WIIU__)
 
@@ -691,13 +597,53 @@ void DrawGameMenu() {
 #endif
 
         if (UIWidgets::MenuItem("Quit")) {
-            if (MenuIsInHeadset()) {
-                sHeadsetConfirm = HeadsetConfirm::Quit; // @vrcoop: ask first
-                sHeadsetConfirmAsked = true;
-            } else {
-                Ship::Context::GetInstance()->GetWindow()->Close();
-            }
+            Ship::Context::GetInstance()->GetWindow()->Close();
         }
+        ImGui::EndMenu();
+    }
+}
+
+// @vrcoop: the headset's settings (Starship-VR, RionRage's Steam Frame edition). The rest (post effects, lights, draw
+// distance, fade-in, ground flicker fix) are the co-op game's own menus, the same for the headset and the monitor
+static const char* vrModes[] = { "Auto (when SteamVR is running)", "Always", "Never" };
+
+void DrawVRMenu() {
+    if (UIWidgets::BeginMenu("VR")) {
+        UIWidgets::CVarCombobox("Start in VR", "gVR.Mode", vrModes, {
+            .tooltip = "Auto: the game starts in the headset when SteamVR is already running with a headset, and on the "
+                       "monitor otherwise. Always: starts SteamVR if needed. Never: the monitor only (also --novr). "
+                       "Takes effect the next time the game starts",
+            .defaultIndex = 0,
+        });
+        if (!VR::IsActive()) {
+            ImGui::TextDisabled("No headset in use");
+            ImGui::EndMenu();
+            return;
+        }
+        UIWidgets::CVarSliderFloat("HUD size (m)", "gVR.ScreenHeight", 0.5f, 4.0f, 2.0f, {
+            .format = "%.1f",
+            .step = 0.1f,
+        });
+        UIWidgets::CVarSliderInt("Refresh rate: %d Hz", "gVR.RefreshRate", 72, 144, 90, {
+            .tooltip = "The closest rate the headset supports is used, on headsets that let games choose",
+        });
+        UIWidgets::CVarCheckbox("Keep horizon level", "gVR.LevelHorizon", {
+            .tooltip = "Removes the camera roll while flying, which is more comfortable in VR",
+            .defaultValue = true,
+        });
+        UIWidgets::CVarSliderInt("Cockpit glass opacity: %d", "gVR.CockpitOpacity", 0, 255, 38, {
+            .tooltip = "The cockpit view's glass in the headset (the monitor uses the one in Enhancements)",
+        });
+        UIWidgets::CVarSliderFloat("Resolution scale", "gVR.ResolutionScale", 0.5f, 1.5f, 1.0f, {
+            .tooltip = "Takes effect after restarting the game",
+            .format = "%.2f",
+            .step = 0.05f,
+        });
+        ImGui::TextDisabled("Left stick click opens and closes this menu in the headset");
+        ImGui::TextDisabled("A: laser   B: bomb   Triggers: roll left / right");
+        ImGui::TextDisabled("Right grip: boost   Left grip: brake   Right stick click: cockpit view");
+        ImGui::TextDisabled("D-pad right (X or Y on controllers without a D-pad): call ROB");
+        ImGui::TextDisabled("The headset is Player 1; gamepads are Players 2 to 4");
         ImGui::EndMenu();
     }
 }
@@ -708,10 +654,6 @@ static const char* hudAspects[] = {
 
 static const char* radioCommBox[] = {
     "Original", "Expand"
-};
-
-static const char* vrFogModes[] = {
-    "Off", "World Distance", "Stock N64"
 };
 
 void DrawEnhancementsMenu() {
@@ -727,13 +669,13 @@ void DrawEnhancementsMenu() {
                 .defaultValue = true
             });
             UIWidgets::CVarCheckbox("Use red radio backgrounds for enemies.", "gEnemyRedRadio");
-            UIWidgets::CVarSliderInt("Cockpit Glass Opacity: %d", "gCockpitOpacity", 0, 255, 120);
             UIWidgets::CVarCheckbox("Skippable level intro", "gSkipLevelIntro", {
-                .tooltip = "Press START (the controller menu button in VR) during a level's opening fly-in to "
-                           "skip it, even on a fresh save. Off = vanilla, where you can only skip an intro after "
-                           "clearing that planet.",
+                .tooltip = "Press START (the headset controller's menu button in VR) during a level's opening flight to "
+                           "skip it, even on a fresh save. Off: as in the original, only after clearing that planet",
                 .defaultValue = true
             });
+            UIWidgets::CVarSliderInt("Cockpit Glass Opacity: %d", "gCockpitOpacity", 0, 255, 120);
+            
 
             ImGui::EndMenu();
         }
@@ -839,286 +781,7 @@ void DrawEnhancementsMenu() {
             ImGui::EndMenu();
         }
 
-        // VR options. The VR layer reads these CVars every frame, so changes apply live. Only useful
-        // while running in VR (headset connected, or forced with --vr).
-        if (UIWidgets::BeginMenu("VR")) {
-            ImGui::TextDisabled("Star Fox 64 VR " VR_PORT_VERSION_STR);
-            static const char* vrViewModes[] = { "Third Person", "First Person", "Cockpit", "Diorama", "Theater" };
-            UIWidgets::CVarCombobox("View Mode", "gVRViewMode", vrViewModes, {
-                .tooltip = "How the game is shown in VR. Third Person = the classic chase cam in stereo 3D; "
-                           "First Person = ride at the pilot's seat with the Arwing ahead of you; Cockpit = "
-                           "the game's own in-cockpit camera with the dashboard and glass; Diorama = the "
-                           "level shrunk to a tabletop you lean around; Theater = flat screen floating in "
-                           "front of you (most comfortable).",
-                .defaultIndex = 0,
-            });
-            UIWidgets::CVarSliderFloat("World Scale (units/m)", "gVRWorldScale", 5.0f, 2000.0f, 25.0f, {
-                .tooltip = "How big the world feels in Third Person. Smaller value = larger world. "
-                           "First Person and Diorama have their own scale knobs.",
-                .format = "%.0f",
-                .step = 5.0f,
-            });
-            UIWidgets::CVarSliderFloat("Third Person Distance (m)", "gVRThirdPersonDist", -15.0f, 50.0f, 0.0f, {
-                .tooltip = "Move the Third Person camera further behind the Arwing with positive values, or "
-                           "closer with negative. 0 = the game's stock chase distance.",
-                .format = "%.1f",
-                .step = 0.5f,
-            });
-            UIWidgets::CVarSliderFloat("Eye Height (m)", "gVREyeHeight", -1.0f, 1.0f, 0.16f, {
-                .tooltip = "Raise or lower the eye in Third Person. First Person has its own eye height.",
-                .format = "%.2f",
-                .step = 0.02f,
-            });
-            UIWidgets::CVarSliderFloat("First Person Forward (m)", "gVRFirstPersonFwd", -30.0f, 30.0f, 14.0f, {
-                .tooltip = "How far the eye is pushed toward the Arwing in First Person. Needs to be large "
-                           "enough to move you up into the ship, or the view looks like Third Person. Raise "
-                           "until you're at the nose; if it moves the wrong way, use a negative value.",
-                .format = "%.1f",
-                .step = 0.5f,
-            });
-            UIWidgets::CVarSliderFloat("First Person World Scale (units/m)", "gVRFirstPersonScale", 5.0f, 500.0f,
-                                       25.0f, {
-                .tooltip = "How big the world feels in First Person. Separate from the main World Scale so it "
-                           "won't change Third Person. Lower = larger world.",
-                .format = "%.0f",
-                .step = 5.0f,
-            });
-            UIWidgets::CVarSliderFloat("First Person Eye Height (m)", "gVRFirstPersonEyeHeight", -1.0f, 1.0f,
-                                       0.0f, {
-                .tooltip = "Raise or lower the eye in First Person.",
-                .format = "%.2f",
-                .step = 0.02f,
-            });
-            UIWidgets::CVarCheckbox("First Person Flip Cam", "gVRFlipCam", {
-                .tooltip = "In First Person, roll the whole view with the ship - so barrel rolls spin you and "
-                           "flying upside down puts you upside down. Turn off to keep the horizon level "
-                           "(more comfortable). Cockpit always rolls with the ship; Third Person stays level.",
-                .defaultValue = true,
-            });
-            if (ImGui::Button("Recenter View")) {
-                // Re-zero the view yaw/position where the player is looking and re-park the panel.
-                // Same action as holding the left stick click or the RECENTER row in the VR menu.
-                vr_recenter();
-            }
-            UIWidgets::CVarCheckbox("Motion Controllers", "gVRMotionControls", {
-                .tooltip = "Read the VR motion controllers as flight input. Turn OFF to play purely on a "
-                           "gamepad: controllers resting in their dock can't press phantom buttons, drift "
-                           "the menu pointer, or swallow the pad's fire button.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarCheckbox("Cockpit Roll", "gVRCockpitRoll", {
-                .tooltip = "In Cockpit view, roll the view with the ship's bank (the stock cockpit camera). "
-                           "Turn OFF to keep the horizon level while banking - much easier steering, and "
-                           "warp-zone gates become flyable. Loops/somersaults still pitch through either way.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarCheckbox("Right Stick Turning", "gVRRightStickTurn", {
-                .tooltip = "Steer left/right with the right stick's X axis too (motion controllers). Boost and "
-                           "brake stay on its Y axis. While this is on, the flick-right-to-answer gesture is "
-                           "disabled so a hard turn can't answer a call - use Y to answer instead.",
-                .defaultValue = false,
-            });
-            UIWidgets::CVarSliderFloat("Diorama Distance (m)", "gVRDioramaDist", 0.1f, 3.0f, 0.25f, {
-                .tooltip = "How far in front of you the tabletop sits (Diorama mode).",
-                .format = "%.2f",
-                .step = 0.01f,
-            });
-            UIWidgets::CVarSliderFloat("Diorama World Scale (units/m)", "gVRDioramaWorldScale", 20.0f, 2000.0f,
-                                       800.0f, {
-                .tooltip = "Size of the tabletop world (Diorama mode). Higher = smaller tabletop.",
-                .format = "%.0f",
-                .step = 5.0f,
-            });
-            UIWidgets::CVarSliderFloat("Diorama Height (m)", "gVRDioramaHeight", -1.5f, 1.0f, -0.16f, {
-                .tooltip = "Raise or lower the tabletop to a comfortable height (Diorama mode).",
-                .format = "%.2f",
-                .step = 0.01f,
-            });
-            UIWidgets::CVarCheckbox("Cockpit Floor", "gVRCockpitFloor", {
-                .tooltip = "Draw a solid floor under the pilot in Cockpit mode so you can't see the world "
-                           "through the bottom of the cockpit when you look down. On-rails cockpit only.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarSliderFloat("Cockpit Floor Height", "gVRCockpitFloorY", -50.0f, 20.0f, -6.0f, {
-                .tooltip = "Raise or lower the Cockpit floor. Raise it until it sits just below your feet and "
-                           "you can no longer see the world under the cockpit; lower it if it pokes into view.",
-                .format = "%.0f",
-                .step = 1.0f,
-            });
-            UIWidgets::CVarSliderFloat("Cockpit Floor Size", "gVRCockpitFloorSize", 10.0f, 200.0f, 42.0f, {
-                .tooltip = "How far the Cockpit floor extends. Keep it small so it stays inside the cockpit; "
-                           "raise it only if you can see the world past its edges.",
-                .format = "%.0f",
-                .step = 2.0f,
-            });
-            UIWidgets::CVarSliderFloat("Stereo Depth", "gVRStereo", 0.0f, 1.5f, 0.5f, {
-                .tooltip = "Stereo separation strength. Lower is gentler / less eye strain.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarSliderFloat("HUD Size", "gVRHudScale", 0.2f, 1.2f, 0.35f, {
-                .tooltip = "How much of your view the in-game HUD (radar, gauges, radio) fills. Smaller = "
-                           "more central.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarSliderFloat("HUD Distance (m)", "gVRHudDist", 0.5f, 8.0f, 2.9f, {
-                .format = "%.1f",
-                .step = 0.1f,
-            });
-            UIWidgets::CVarCheckbox("Loop Cam (First Person)", "gVRLoopCam", {
-                .tooltip = "Carry the view through loops and somersaults so you go over the top with the "
-                           "ship. Off = the camera stays level and the world sweeps past instead.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarSliderFloat("Cockpit Forward (m)", "gVRCockpitFwd", -5.0f, 20.0f, 0.0f, {
-                .tooltip = "Cockpit view: push your seat forward into the cockpit (the stock cockpit camera "
-                           "sits quite far back in VR).",
-                .format = "%.2f",
-                .step = 0.25f,
-            });
-            UIWidgets::CVarSliderFloat("Cockpit Height (m)", "gVRCockpitHeight", -2.0f, 5.0f, -0.15f, {
-                .tooltip = "Cockpit view: raise your seat in small steps so the moving cockpit frame stops "
-                           "blocking the view.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarCheckbox("Cockpit Glass", "gVRCockpitGlass", {
-                .tooltip = "Show the canopy glass in Cockpit view. Turn off for a completely clear view.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarCheckbox("Cockpit Comm Screen", "gVRCockpitComm", {
-                .tooltip = "In Cockpit view, show the radio caller's portrait on a small dash panel while a "
-                           "call is playing - the conversation happens in the cockpit instead of only on the "
-                           "HUD. Use the sliders below to place it on your dash.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarSliderFloat("Comm Screen Height", "gVRCockpitCommY", -12.0f, 12.0f, -2.0f, {
-                .tooltip = "Raise or lower the comm panel on the dash (Cockpit view).",
-                .format = "%.1f",
-                .step = 0.25f,
-            });
-            UIWidgets::CVarSliderFloat("Comm Screen Forward", "gVRCockpitCommZ", -20.0f, 20.0f, 9.0f, {
-                .tooltip = "Move the comm panel toward or away from you. If it isn't visible, sweep this "
-                           "through its range while a call is playing; negative flips to the other side.",
-                .format = "%.1f",
-                .step = 0.5f,
-            });
-            UIWidgets::CVarSliderFloat("Comm Screen Size", "gVRCockpitCommSize", 0.5f, 12.0f, 2.6f, {
-                .tooltip = "Size of the comm panel.",
-                .format = "%.1f",
-                .step = 0.1f,
-            });
-            UIWidgets::CVarCheckbox("Cutscenes in VR", "gVRCutscenes", {
-                .tooltip = "Play cutscenes in full stereo instead of on the flat theater screen. The scripted "
-                           "camera sweeps can be intense - off is the comfortable default.",
-                .defaultValue = false,
-            });
-            UIWidgets::CVarCheckbox("Hide HUD", "gVRHideHud", {
-                .tooltip = "Hide the 2D overlay (radar, gauges, rings, lives, boss health) for a clean "
-                           "view. Radio messages and the aiming reticle stay.",
-                .defaultValue = false,
-            });
-            UIWidgets::CVarCheckbox("HUD Locked to World", "gVRHudWorldLock", {
-                .tooltip = "Pin the HUD plane to the room direction it was facing when enabled, so you can "
-                           "turn your head and look around it. Off = the HUD rides your face.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarSliderFloat("Menu Distance (m)", "gVRMenuDist", 1.0f, 8.0f, 3.2f, {
-                .format = "%.1f",
-                .step = 0.1f,
-            });
-            UIWidgets::CVarSliderFloat("Menu Size", "gVRMenuSize", 2.0f, 12.0f, 4.2f, {
-                .format = "%.1f",
-                .step = 0.2f,
-            });
-            UIWidgets::CVarSliderFloat("Settings Menu Opacity", "gVRImGuiOpacity", 0.3f, 1.0f, 1.0f, {
-                .tooltip = "How solid this settings menu is on the VR panel. 1.0 = opaque (recommended for "
-                           "readability).",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarSliderFloat("Menu Pointer Speed", "gVRPointerSpeed", 0.5f, 3.0f, 1.0f, {
-                .tooltip = "How fast the stick-driven pointer glides across this menu.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarCheckbox("World-Anchored Sky Dome", "gVRSkyDome", {
-                .tooltip = "Replace the flat sky with a world-anchored 3D dome (blue sky + clouds on planets, "
-                           "stars in space) that stays put as you turn your head. Turn off for the flat game sky.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarCheckbox("Level Backdrops", "gVRLevelBackdrop", {
-                .tooltip = "Layer the level's own 2D backdrop panorama over the sky dome (Sector Z's nebula, "
-                           "Area 6's planet Venom, ...). Turn off for the clean dome sky if a level's panorama "
-                           "reads too dark. Stages whose backdrop is the level itself always keep it.",
-                .defaultValue = true,
-            });
-            UIWidgets::CVarSliderFloat("Sky Brightness", "gVRSkyBright", 0.2f, 2.0f, 1.0f, {
-                .tooltip = "Brightness of the dome sky gradient. Raise if it looks too dark/foggy, lower if too "
-                           "washed out.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            UIWidgets::CVarSliderFloat("Cloud Opacity", "gVRCloudAlpha", 0.0f, 3.0f, 1.0f, {
-                .tooltip = "How solid the dome clouds are (planet levels). 0 = no clouds, higher = thicker.",
-                .format = "%.2f",
-                .step = 0.1f,
-            });
-            UIWidgets::CVarSliderFloat("Cloud Coverage", "gVRCloudCover", 0.0f, 1.0f, 1.0f, {
-                .tooltip = "How much of the sky the dome clouds fill (planet levels). Lower = sparser, clearer sky.",
-                .format = "%.2f",
-                .step = 0.05f,
-            });
-            ImGui::SeparatorText("VR Rendering");
-            UIWidgets::CVarCombobox("Fog (flying modes)", "gVRFogMode", vrFogModes, {
-                .tooltip = "Distance fog in Third / First / Cockpit view. World Distance rebuilds the fog from "
-                           "real distance so it reads correctly under the VR projection (and hides object "
-                           "pop-in again). Stock N64 keeps the game's raw fog, which the per-eye projection "
-                           "saturates - comparison only. Theater and Diorama always use the stock fog.",
-                .defaultIndex = 1,
-            });
-            UIWidgets::CVarSliderFloat("Fog Start (m)", "gVRFogNear", 0.0f, 2000.0f, 150.0f, {
-                .tooltip = "World Distance fog: how far out the fog begins, in meters at life size.",
-                .format = "%.0f",
-                .step = 25.0f,
-            });
-            UIWidgets::CVarSliderFloat("Fog Full (m)", "gVRFogFar", 50.0f, 5000.0f, 500.0f, {
-                .tooltip = "World Distance fog: where the fog becomes solid. The game spawns/despawns objects "
-                           "around 500 m, so values near that hide pop-in like the original fog did.",
-                .format = "%.0f",
-                .step = 25.0f,
-            });
-            UIWidgets::CVarCheckbox("Disable Backface Culling", "gVRDisableCulling", {
-                .tooltip = "Draw both sides of every surface. Can fill culled back-face holes in VR, but on "
-                           "this N64 engine it also lets back-faces overdraw front-faces so some geometry goes "
-                           "missing - leave OFF unless you know you want it.",
-                .defaultValue = false,
-            });
-            UIWidgets::CVarSliderFloat("Draw Distance (x)", "gVRDrawDistance", 1.0f, 8.0f, 1.0f, {
-                .tooltip = "Pushes the far clip out so distant terrain and large objects aren't cut off. "
-                           "Higher = see further; very high values can cause z-fighting far away.",
-                .format = "%.1f",
-                .step = 0.5f,
-            });
-            if (UIWidgets::CVarSliderFloat("Internal Resolution (x)", "gInternalResolution", 0.5f, 4.0f, 1.0f, {
-                    .tooltip = "Supersampling: render at this multiple of native resolution then downscale for "
-                               "a much sharper, cleaner image in the headset. 1.5-2x is a big upgrade; higher "
-                               "costs performance.",
-                    .format = "%.2f",
-                    .step = 0.1f,
-                })) {
-                Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(
-                    CVarGetFloat("gInternalResolution", 1.0f));
-            }
-            UIWidgets::CVarCheckbox("Mixed Reality (passthrough)", "gVRPassthrough", {
-                .tooltip = "Show your real room behind the game using headset passthrough (Quest). Locks the "
-                           "view to Diorama - the shrunk level sits on your table.",
-            });
-            ImGui::EndMenu();
-        }
-
-        if (UIWidgets::BeginMenu("Accessibility")) {
+        if (UIWidgets::BeginMenu("Accessibility")) { 
             UIWidgets::CVarCheckbox("Disable Gorgon (Area 6 boss) screen flashes", "gDisableGorgonFlash", {
                 .tooltip = "Gorgon flashes the screen repeatedly when firing its beam or when teleporting, which causes eye pain for some players and may be harmful to those with photosensitivity.",
                 .defaultValue = false
@@ -1624,8 +1287,12 @@ void DrawCoopMenu() {
                                       .defaultValue = true });
         }
         UIWidgets::Spacer(0);
-        if (CVarGetInteger("gCoopPlayers", 2) >= 3) {
-            bool four = CVarGetInteger("gCoopPlayers", 2) >= 4;
+        // @vrcoop: with the headset in use, the layouts are for the players on the monitor (one fewer)
+        const int monitorPlayers = CVarGetInteger("gCoopPlayers", 2) - (VR::IsActive() ? 1 : 0);
+        if (monitorPlayers <= 1) {
+            ImGui::TextDisabled("Player 2 has the whole window (16:9)");
+        } else if (monitorPlayers >= 3) {
+            bool four = monitorPlayers >= 4;
             UIWidgets::CVarCombobox("Screen layout ", "gCoopLayoutMulti", std::span<const char*>(four ? coopLayouts4 : coopLayouts3, 3), {
                 .tooltip = "One screen: everyone on this window.\n"
                            "Own windows: Player 1 stays here, every other player gets a window of their own (drag "
@@ -1636,6 +1303,13 @@ void DrawCoopMenu() {
             });
         } else
             CoopLayoutCombo("Screen layout");
+        UIWidgets::CVarCheckbox("Every view 16:9", "gCoopAll169", {
+            .tooltip = "Gives every player a 16:9 view in the layouts that otherwise use 4:3 or stretched ones: two "
+                       "players side by side or over and under, three players in one window (Player 1 on top, "
+                       "Players 2 and 3 below), and the pairs in the two-window layouts. The views get smaller to "
+                       "keep the shape, with black bars around them",
+            .defaultValue = false,
+        });
         UIWidgets::Spacer(0);
         UIWidgets::CVarCombobox("Enemy health", "gCoopEnemyHealth", coopEnemyHealth, {
                 .tooltip = "Makes enemies and bosses tougher for a bigger team. Health bars look the same; they "
@@ -1657,12 +1331,6 @@ void DrawCoopMenu() {
                            "away. (Same as Cheats > Invincible.)",
                 .defaultValue = false
             });
-        if (vr_is_active()) {
-            // @vrcoop
-            ImGui::TextWrapped("In VR two can play: Player 1 flies in the headset and Player 2's view (16:9) fills the "
-                               "desktop window. A third and fourth player and the screen layout are for playing "
-                               "without VR.");
-        }
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
                 .tooltip = "Asks GitHub whether a newer version is out and offers to install it.",
@@ -1896,6 +1564,10 @@ void GameMenuBar::DrawElement() {
 
         ImGui::SetCursorPosY(0.0f);
 
+        DrawVRMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
         DrawCheatsMenu();
 
         ImGui::SetCursorPosY(0.0f);
@@ -1918,5 +1590,4 @@ void GameMenuBar::DrawElement() {
 
         ImGui::EndMenuBar();
     }
-    DrawHeadsetConfirm(); // @vrcoop
 }

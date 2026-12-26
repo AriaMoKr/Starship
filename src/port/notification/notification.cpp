@@ -4,7 +4,6 @@
 #include <cstring>
 #include <imgui_internal.h>
 #include "macros.h"
-#include "port/vr/vr.h"
 #include <libultraship/libultraship.h>
 
 extern "C" bool gCoopRestartAfterExit;
@@ -26,20 +25,13 @@ static int CoopPlayerCount() {
     return CVarGetInteger("gCoopSplitscreen", 0) ? std::clamp(CVarGetInteger("gCoopPlayers", 2), 2, 4) : 1;
 }
 
-// Whether the number of players set now is the one the game started with. @vrcoop: in VR two can play whatever the
-// setting says (see Play_Init), so there 3 and 4 are the same as 2, and picking them doesn't restart the game.
-static bool CoopCountAsStarted() {
-    const int most = vr_is_active() ? 2 : 4;
-    return std::min<int>(CoopPlayerCount(), most) == std::min<int>(sCoopStartCount, most);
-}
-
 void CoopPlayerCountChanged(bool announce) {
     SPDLOG_INFO("[coop] player count set to {} ({}; the game started with {})", CoopPlayerCount(),
                 announce ? "Co-op menu" : "double-tap", sCoopStartCount);
     if (!CVarGetInteger("gCoopAutoRestart", 1) || (sCoopStartCount < 0)) {
         return;
     }
-    if (CoopCountAsStarted()) {
+    if (CoopPlayerCount() == sCoopStartCount) {
         sCoopRestartAt = -1.0;
         Emit({ .prefix = "Players:",
                .message = std::to_string(sCoopStartCount),
@@ -69,7 +61,7 @@ static void CoopRestartTick() {
         return;
     }
     sCoopRestartAt = -1.0;
-    if (!CVarGetInteger("gCoopAutoRestart", 1) || CoopCountAsStarted()) {
+    if (!CVarGetInteger("gCoopAutoRestart", 1) || (CoopPlayerCount() == sCoopStartCount)) {
         return;
     }
     SPDLOG_INFO("[coop] restarting the game for {} players (was {})", CoopPlayerCount(), sCoopStartCount);
@@ -80,11 +72,8 @@ static void CoopRestartTick() {
 
 // @coop: double-tap (or double-click) the game screen to cycle 1, 2, 3, 4 players, with a note saying what it did.
 // Not on a menu or window (those get the clicks). Co-op > "Double-tap for player count"
-// @vrcoop: not in VR. With the menu open in the headset the trigger is the mouse button, so two quick pulls beside the
-// menu would do it, and the restart would throw Player 1 out of the headset.
 static void CoopDoubleTapPlayers() {
-    if (vr_is_active() || !CVarGetInteger("gCoopDoubleTap", 1) ||
-        !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    if (!CVarGetInteger("gCoopDoubleTap", 1) || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         return;
     }
     // The game picture sits in a full-screen dock window, so "over the game" means that window or nothing

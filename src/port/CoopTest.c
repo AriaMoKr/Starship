@@ -11,9 +11,16 @@
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
+//   STARSHIP_COOP_BOT_SPREAD=1       like CALM, but the bots hold lanes far out to the sides (Player 1 far right,
+//                                    Player 2 far left, Players 3 and 4 in between), to test culling for side players
 //   STARSHIP_COOP_BOT_FINISH=<n>     after n seconds in the level, it ends as if its boss was beaten (the bots hardly
 //                                    ever manage to beat one)
 //   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
+//   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
+//                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
+//                                    each one drives
+//   STARSHIP_COOP_BOT_HUMAN_P1=1     the bots leave Player 1 alone (a person plays it, e.g. in the VR headset): no
+//                                    flying, menu presses, intro skips or pauses for Player 1
 //
 // The test log lines all start with "[cooptest]" in logs/Starship.log.
 
@@ -194,6 +201,10 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
         } else {
             sSyncEvent = 0;
         }
+        // STARSHIP_COOP_BOT_HUMAN_P1=1: a person plays Player 1
+        if (CoopTest_Env("STARSHIP_COOP_BOT_HUMAN_P1") != NULL) {
+            return false;
+        }
     }
 
     if (gGameState != GSTATE_PLAY) {
@@ -219,12 +230,15 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
     // STARSHIP_COOP_BOT_CALM=1: a tidy formation for screenshots
     if (playing && (gPlayer != NULL) && (gPlayer[port].state == PLAYERSTATE_ACTIVE) && !gVersusMode &&
         (gLevelMode == LEVELMODE_ON_RAILS) &&
-        (CoopTest_Env("STARSHIP_COOP_BOT_CALM") != NULL)) {
+        ((CoopTest_Env("STARSHIP_COOP_BOT_CALM") != NULL) || (CoopTest_Env("STARSHIP_COOP_BOT_SPREAD") != NULL))) {
         static const f32 sLaneX[4] = { -90.0f, 230.0f, -400.0f, 540.0f };
+        static const f32 sSpreadX[4] = { 1000.0f, -1000.0f, -400.0f, 400.0f };
         static const f32 sLaneY[4] = { 60.0f, 130.0f, 170.0f, 40.0f };
         Player* player = &gPlayer[port];
+        bool spread = (CoopTest_Env("STARSHIP_COOP_BOT_SPREAD") != NULL);
         f32 wave = sBotFrame * 0.03f + port * 1.7f;
-        f32 dx = player->xPath + sLaneX[port] + SIN_DEG(wave * 57.3f) * 90.0f - player->pos.x;
+        f32 dx = spread ? (player->xPath + sSpreadX[port] - player->pos.x)
+                        : (player->xPath + sLaneX[port] + SIN_DEG(wave * 57.3f) * 90.0f - player->pos.x);
         f32 dy = player->yPath + sLaneY[port] + SIN_DEG(wave * 40.0f) * 60.0f - player->pos.y;
         s32 step = (sBotFrame + port * 45) % 180;
 
@@ -477,6 +491,16 @@ void CoopTest_Monitor(void) {
         }
     }
 
+    // STARSHIP_COOP_FAKEPADS=<n>: virtual test gamepads
+    {
+        static u32 sFakeFrame = 0;
+        const char* fake = CoopTest_Env("STARSHIP_COOP_FAKEPADS");
+        if (fake != NULL) {
+            extern void CoopTest_FakePads(int count, unsigned frame);
+            CoopTest_FakePads(atoi(fake), sFakeFrame++);
+        }
+    }
+
     // STARSHIP_COOP_PADLOG=1: which player each controller really drives
     if (CoopTest_Env("STARSHIP_COOP_PADLOG") != NULL) {
         static bool sPushed[4];
@@ -506,16 +530,30 @@ void CoopTest_Monitor(void) {
         sLastPhase = gLevelPhase;
     }
 
-    // STARSHIP_COOP_TRACE=1: every 6 updates, the path and each player's spot on the track
+    // STARSHIP_COOP_TRACE=1: every 6 updates, the path, how many scenery and sprite objects are loaded, and each
+    // player's spot on the track (state/somersault/offset/camera z/camera x)
     if ((CoopTest_Env("STARSHIP_COOP_TRACE") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
         ((sUpdates % 6) == 0)) {
-        char tr[256];
-        s32 tl = snprintf(tr, sizeof(tr), "tr path=%.0f vel=%.1f eng=%d", gPathProgress, gPathVelZ,
-                          Coop_SeparatePace());
+        char tr[320];
+        s32 scenery = 0;
+        s32 sprites = 0;
+        s32 tl;
 
-        for (i = 0; (i < gCamCount) && (tl < (s32) sizeof(tr) - 40); i++) {
-            tl += snprintf(tr + tl, sizeof(tr) - tl, " P%d:%d/%d/%.0f/%.0f", i + 1, gPlayer[i].state,
-                           gPlayer[i].somersault, Coop_TrackOffset(i), gPlayer[i].cam.eye.z);
+        for (i = 0; i < ARRAY_COUNT(gScenery); i++) {
+            if (gScenery[i].obj.status != OBJ_FREE) {
+                scenery++;
+            }
+        }
+        for (i = 0; i < ARRAY_COUNT(gSprites); i++) {
+            if (gSprites[i].obj.status != OBJ_FREE) {
+                sprites++;
+            }
+        }
+        tl = snprintf(tr, sizeof(tr), "tr path=%.0f vel=%.1f eng=%d sc=%d sp=%d", gPathProgress, gPathVelZ,
+                      Coop_SeparatePace(), scenery, sprites);
+        for (i = 0; (i < gCamCount) && (tl < (s32) sizeof(tr) - 48); i++) {
+            tl += snprintf(tr + tl, sizeof(tr) - tl, " P%d:%d/%d/%.0f/%.0f/%.0f", i + 1, gPlayer[i].state,
+                           gPlayer[i].somersault, Coop_TrackOffset(i), gPlayer[i].cam.eye.z, gPlayer[i].cam.eye.x);
         }
         CoopTest_File(tr);
     }

@@ -3,7 +3,7 @@ prevention and dangling pointer nulling (#1041)". Only the file's place is chang
 dropped when libultraship is updated to a version that has it.
 
 diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
-index 11321ee728614987ce662b3150cacb96c69b0c56..e8ad6ba8c711406695b31acceb602c639e1adab8 100644
+index 3c166aa3e4c99400553d0d48999b11e9175d0275..e6273cd955e66b86318083e673014db0eb59f0fb 100644
 --- a/src/graphic/Fast3D/interpreter.cpp
 +++ b/src/graphic/Fast3D/interpreter.cpp
 @@ -409,6 +409,11 @@ void Interpreter::TextureCacheClear() {
@@ -40,7 +40,7 @@ index 11321ee728614987ce662b3150cacb96c69b0c56..e8ad6ba8c711406695b31acceb602c63
                  mTextureCache.lru.erase(it->second.lru_location);
                  mTextureCache.free_texture_ids.push_back(it->second.texture_id);
                  mTextureCache.map.erase(it->first);
-@@ -4519,6 +4532,9 @@ void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi
+@@ -4421,6 +4434,9 @@ void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi
      }
  
      ucode_handler_index = UcodeHandlers::ucode_f3dex2;

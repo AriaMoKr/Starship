@@ -67,7 +67,6 @@ void Radio_PlayMessage(u16*, RadioCharacterId);
 void Radio_CalculatePositions();
 void func_radio_800BB388(void);
 void Radio_Draw(void);
-void Radio_DrawAgain(void); // @vrcoop
 
 typedef enum MsgCharCode {
     // Non-printing and whitespace

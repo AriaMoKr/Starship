@@ -475,9 +475,8 @@ void FrameInterpolation_RecordOpenChild(const void* a, int b) {
 void FrameInterpolation_RecordCloseChild(void) {
     if (!is_recording)
         return;
-    // Guard: never pop the root off the path. An unbalanced (extra) close would otherwise empty current_path
-    // and the next RecordOpenChild would crash on back(). Keeps the recorder crash-proof against any
-    // open/close imbalance in the draw code.
+    // Never take the root off the path: after one close too many in the drawing code, the next RecordOpenChild would
+    // crash on back().
     if (current_path.size() <= 1)
         return;
     // append(Op::CloseChild);

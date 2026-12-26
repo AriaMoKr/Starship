@@ -44,22 +44,6 @@ f32 gAndrossUnkBrightness;     // can be static
 
 f32 gAndrossUnkAlpha = 0.0f;
 u16 gBolseDynamicGround = true;
-
-extern bool vr_is_active(void); // src/port/vr/vr.h - true when the OpenXR session is rendering
-
-// The Andross head fight runs its green swirl at alpha 32 (the brain phase pushes it to 255) - faithful
-// to the N64, but a 12% swirl over pure black reads as NO background in a headset. Boost it in VR with a
-// multiplier, not a floor, so the script's fade-in/out still lands at the same endpoints (0 stays 0).
-static s32 Background_AndrossSwirlAlpha(void) {
-    s32 a = (s32) gAndrossUnkAlpha;
-    if (vr_is_active()) {
-        a *= 3;
-        if (a > 255) {
-            a = 255;
-        }
-    }
-    return a;
-}
 s32 D_bg_800C9C38 = 0; // unused?
 
 static f32 sGroundPositions360x_FIX[] = {
@@ -205,6 +189,80 @@ f32 gStarPrevX[3000];
 f32 gStarPrevY[3000];
 
 // @port: Starfield drawn with triangles, re-engineered by @Tharo & @TheBoy181
+// VR: the flat starfield would only cover a small screen in front of the player. Instead, every star is placed far
+// away around the camera, at the angle its 2D position corresponds to, so the sky surrounds the headset.
+// With partial set, only the stars seen behind rows yMin to yMax of the 2D screen are drawn (over what covers them).
+static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
+    const float starfieldWidth = gCurrentScreenWidth;
+    const float starfieldHeight = gCurrentScreenHeight;
+    // Radians per starfield unit, from the game's vertical field of view (the screen is 240 units tall)
+    const float radPerUnit = (gFovY * M_DTOR * 0.5f) / (SCREEN_HEIGHT / 2.0f);
+    const float distance = gProjectFar * 0.5f;
+    const float starScale = distance * radPerUnit;
+    f32* xStar = gStarOffsetsX;
+    f32* yStar = gStarOffsetsY;
+    u32* color = gStarFillColors;
+    s32 starCount = (gGameState != GSTATE_PLAY) ? 1000 : gStarCount;
+    f32 zCos = __cosf(gStarfieldRoll);
+    f32 zSin = __sinf(gStarfieldRoll);
+    const f32 screenTan = VR_ScreenHalfHeightTan();
+    s32 i;
+
+    if (gStarCount == 0) {
+        return;
+    }
+
+    // Only turning the head moves the stars: they are infinitely far away
+    gSPVRDepth(gMasterDisp++, 0);
+    Lib_InitPerspective(&gMasterDisp);
+    gSPDisplayList(gMasterDisp++, starSetupDL);
+
+    gStarfieldX = FloatMod(gStarfieldX, starfieldWidth);
+    gStarfieldY = FloatMod(gStarfieldY, starfieldHeight);
+
+    for (i = 0; i < starCount * 3; i++, yStar++, xStar++, color++) {
+        f32 bx = FloatMod(*xStar + gStarfieldX, starfieldWidth) - starfieldWidth / 2.0f;
+        f32 by = FloatMod(*yStar + gStarfieldY, starfieldHeight) - starfieldHeight / 2.0f;
+        f32 yaw = ((zCos * bx) + (zSin * by)) * radPerUnit;
+        f32 pitch = -((-zSin * bx) + (zCos * by)) * radPerUnit;
+        u8 r = ((*color >> 11) & 0x1F) << 3;
+        u8 g = ((*color >> 6) & 0x1F) << 3;
+        u8 b = ((*color >> 1) & 0x1F) << 3;
+
+        if (partial) {
+            f32 cosYaw = __cosf(yaw);
+            f32 cosPitch = __cosf(pitch);
+            f32 row;
+
+            if ((cosYaw < 0.1f) || (cosPitch < 0.1f) ||
+                (fabsf(__sinf(yaw) / cosYaw) > screenTan * SCREEN_WIDTH / SCREEN_HEIGHT)) {
+                continue;
+            }
+            row = (SCREEN_HEIGHT / 2.0f) * (1.0f - __sinf(pitch) / (cosPitch * cosYaw * screenTan));
+            if ((row < yMin) || (row > yMax)) {
+                continue;
+            }
+        }
+
+        FrameInterpolation_RecordOpenChild(partial ? "PartialStarfieldVR" : "StarfieldVR", i);
+        Matrix_Push(&gGfxMatrix);
+        Matrix_Translate(gGfxMatrix, __sinf(yaw) * __cosf(pitch) * distance, __sinf(pitch) * distance,
+                         -__cosf(yaw) * __cosf(pitch) * distance, MTXF_NEW);
+        Matrix_RotateY(gGfxMatrix, -yaw, MTXF_APPLY);
+        Matrix_RotateX(gGfxMatrix, pitch, MTXF_APPLY);
+        Matrix_Scale(gGfxMatrix, starScale, starScale, starScale, MTXF_APPLY);
+        Matrix_SetGfxMtx(&gMasterDisp);
+        gDPSetPrimColor(gMasterDisp++, 0, 0, r | (r >> 5), g | (g >> 5), b | (b >> 5), 255);
+        gSPDisplayList(gMasterDisp++, starDL);
+        Matrix_Pop(&gGfxMatrix);
+        FrameInterpolation_RecordCloseChild();
+    }
+
+    gSPVRDepth(gMasterDisp++, 255);
+    gDPPipeSync(gMasterDisp++);
+    gDPSetColorDither(gMasterDisp++, G_CD_MAGICSQ);
+}
+
 void Background_DrawStarfield(void) {
     f32 by;
     f32 bx;
@@ -224,6 +282,11 @@ void Background_DrawStarfield(void) {
     float vx;
     float vy;
     const float STAR_MARGIN = 40.0f; // Margin to hide seam stars
+
+    if (VR_IsActive()) {
+        Background_DrawStarfieldVR(false, 0.0f, 0.0f);
+        return;
+    }
 
     // Set projection to orthographic before drawing stars
     Lib_InitOrtho(&gMasterDisp);
@@ -387,6 +450,12 @@ void Background_DrawPartialStarfield(s32 yMin, s32 yMax) { // Stars that are in 
     f32* sp5C;
     u32* sp58;
 
+    if (VR_IsActive()) {
+        // The flat version's rows are 5 lower than asked for (245 instead of 240)
+        Background_DrawStarfieldVR(true, yMin + 5.0f, yMax + 5.0f);
+        return;
+    }
+
     yMin += 245;
     yMax += 245;
 
@@ -534,10 +603,6 @@ void Background_DrawBackdrop(void) {
 
     switch (levelType) {
         case LEVELTYPE_PLANET:
-            // NOTE: do NOT draw the panorama with fog disabled to fix its VR darkness - the fog is
-            // also what fades out the panorama's side/rear segments, and killing it exposes them as
-            // huge pale floating panels. Any brightness fix has to keep the fade (needs an in-headset
-            // tuning pass).
             RCP_SetupDL(&gMasterDisp, SETUPDL_17);
             switch (levelId) {
                 case LEVEL_FORTUNA:
@@ -739,8 +804,7 @@ void Background_DrawBackdrop(void) {
                             if (gDrawBackdrop == 5) {
                                 gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 64);
                             } else {
-                                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 0, 255, 128,
-                                                Background_AndrossSwirlAlpha());
+                                gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 0, 255, 128, (s32) gAndrossUnkAlpha);
                             }
                             Matrix_Translate(gGfxMatrix, 0.0f, 0.0f, -290.0f, MTXF_APPLY);
                             Matrix_Push(&gGfxMatrix);
@@ -932,20 +996,21 @@ void Background_DrawBackdrop(void) {
                         bgYpos = -(360.0f - bgYpos);
                     }
 
-                    // @port: Tag the transform. The scroll coords wrap modularly, and frame interpolation
-                    // would lerp a wrap as the backdrop sweeping clear across the sky (a planet visibly
-                    // sliding/jumping, obvious in VR's wide view). Bump the tag id on any wrap-sized jump
-                    // so that frame snaps instead of interpolating.
+                    // @port: Tag the transform. When the backdrop jumps (its place wraps around, or the camera cuts),
+                    // frame smoothing would show it sweeping across the sky, a planet sliding by. So a jump of that
+                    // size starts a new tag, which isn't smoothed. Each player's view has its own.
                     {
-                        static f32 sPrevBgX = 0.0f;
-                        static f32 sPrevBgY = 0.0f;
-                        static s32 sBgSnap = 0;
-                        if ((fabsf(bgXpos - sPrevBgX) > 240.0f) || (fabsf(bgYpos - sPrevBgY) > 120.0f)) {
-                            sBgSnap++;
+                        static f32 sPrevBgX[4];
+                        static f32 sPrevBgY[4];
+                        static s32 sBgJumps[4];
+
+                        if ((fabsf(bgXpos - sPrevBgX[gPlayerNum]) > 240.0f) ||
+                            (fabsf(bgYpos - sPrevBgY[gPlayerNum]) > 120.0f)) {
+                            sBgJumps[gPlayerNum]++;
                         }
-                        sPrevBgX = bgXpos;
-                        sPrevBgY = bgYpos;
-                        FrameInterpolation_RecordOpenChild("Backdrop_Space", sBgSnap);
+                        sPrevBgX[gPlayerNum] = bgXpos;
+                        sPrevBgY[gPlayerNum] = bgYpos;
+                        FrameInterpolation_RecordOpenChild("Backdrop_Space", sBgJumps[gPlayerNum]);
                     }
 
                     Matrix_RotateZ(gGfxMatrix, gStarfieldRoll, MTXF_APPLY);
@@ -1232,6 +1297,8 @@ void Background_DrawLensFlare(void) {
         Matrix_SetGfxMtx(&gMasterDisp);
         // @coop: stereo 3D: the flares sit between the sun (infinitely far) and the lens, as in the VR version
         Stereo_MarkScene(0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f));
+        // @port VR: the flares sit between the sun (infinitely far) and the lens, the farther along the nearer
+        gSPVRDepth(gMasterDisp++, (s32) (255.0f * (0.05f + 0.75f * CLAMP(*lensFlareShift / 70.0f, 0.0f, 1.0f))));
         alpha = *lensFlareAlpha;
         if (i >= 5) {
             alpha *= alphaMod;
@@ -1241,6 +1308,7 @@ void Background_DrawLensFlare(void) {
         gSPDisplayList(gMasterDisp++, *lensFlareDL);
         Matrix_Pop(&gGfxMatrix);
     }
+    gSPVRDepth(gMasterDisp++, 255);
     Matrix_Pop(&gGfxMatrix);
 }
 

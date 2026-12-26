@@ -1,0 +1,791 @@
+diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
+index f36db859..52643eb4 100644
+--- a/include/libultraship/libultra/gbi.h
++++ b/include/libultraship/libultra/gbi.h
+@@ -194,6 +194,27 @@
+ #define G_SETTARGETINTERPINDEX 0x45
+ #define G_POSTFX 0x46
+ #define G_SCREENDOOR 0x47
++#define G_VRSCREEN 0x48
++#define G_VRDEPTH 0x49
++
++// @vrcoop: VR: how much the eyes' offset applies to what follows. 255 = normal, 0 = infinitely far (sky, sun,
++// backdrops), in between = that much farther than drawn
++#define gSPVRDepth(pkt, amount)                                             \
++    {                                                                       \
++        Gfx* _g = (Gfx*)(pkt);                                              \
++                                                                            \
++        _g->words.w0 = _SHIFTL(G_VRDEPTH, 24, 8) | _SHIFTL((amount), 0, 8); \
++        _g->words.w1 = 0;                                                   \
++    }
++
++// @vrcoop: VR: draw what follows (even 3D models) flat on the virtual 2D screen, like the HUD and portraits (1 = on)
++#define gSPVRScreen(pkt, on)                                             \
++    {                                                                    \
++        Gfx* _g = (Gfx*)(pkt);                                           \
++                                                                         \
++        _g->words.w0 = _SHIFTL(G_VRSCREEN, 24, 8) | _SHIFTL((on), 0, 8); \
++        _g->words.w1 = 0;                                                \
++    }
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
+diff --git a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
+index df5c37ca..e52fb716 100644
+--- a/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
++++ b/src/graphic/Fast3D/backends/gfx_direct3d11.cpp
+@@ -2014,6 +2014,7 @@ struct PfxCB {
+     float stereo[4];  // this eye's sideways shift for the horizon (share of half the width) and the same times the
+                       // distance that sits at the screen; 0 without stereo 3D. Then the cockpit's console: how far
+                       // its furthest part is (0: none), and its nearness
++    float eye[4];     // @vrcoop: tangents of the view's field of view: left, right, up, down (left and down negative)
+ };
+ 
+ // What the game told us about each player's view (camera, sun, lights): the frame is built before it's drawn, so
+@@ -2087,11 +2088,23 @@ cbuffer P : register(b0) {
+     float4 uGround;  // the ground's plane (view space): up direction, height. The ground has no depth
+     float4 uStereo;  // stereo 3D: this eye's sideways shift for the horizon, and that times the screen's distance;
+                      // what's nearer than z (the cockpit's console) has w times that second value instead
++    float4 uEye;     // the view's field of view: tangents left, right, up, down (a VR eye's is lopsided)
+ };
+ // Stereo 3D: this eye's sideways shift (times the distance) of something z away
+ float stereoNear(float z) {
+     return uStereo.y * ((z < uStereo.z) ? uStereo.w : 1.0);
+ }
++// Where a point of the picture (-1 to 1 across and up) looks, as sideways and upward tangents
++float2 eyeTan(float2 ndc) {
++    return float2(lerp(uEye.x, uEye.y, ndc.x * 0.5 + 0.5), lerp(uEye.w, uEye.z, ndc.y * 0.5 + 0.5));
++}
++// Half the view's width and height, as tangents
++float eyeHalfW() {
++    return (uEye.y - uEye.x) * 0.5;
++}
++float eyeHalfH() {
++    return (uEye.z - uEye.w) * 0.5;
++}
+ cbuffer LB : register(b1) {
+     float4 uLight[64]; // per light: position (view space), reach; colour
+ };
+@@ -2124,8 +2137,8 @@ float3 viewPos(int2 p) {
+     float z = linZ(loadDepth(p));
+     float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
+     // (stereo 3D: undo this eye's shift, so both eyes find the same place for the same thing)
+-    float x = (ndc.x - uStereo.x) * z + stereoNear(z);
+-    return float3(x * uAo2.z * (uAo2.x / uAo2.y), ndc.y * z * uAo2.z, z);
++    float2 t = eyeTan(float2(ndc.x - uStereo.x, ndc.y));
++    return float3(t.x * z + stereoNear(z) * eyeHalfW(), t.y * z, z);
+ }
+ #endif
+ struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+@@ -2319,7 +2332,7 @@ float3 viewNormal(int2 p, float3 P) {
+     float3 dy = (abs(py1.z) < abs(py0.z)) ? py1 : py0;
+     float3 N = normalize(cross(dy, dx));
+     // What's visible faces the eye. (Not simply towards the picture: walls and floors along the view don't)
+-    float3 toP = P - float3(stereoNear(P.z) * uAo2.z * (uAo2.x / uAo2.y), 0.0, 0.0);
++    float3 toP = P - float3(stereoNear(P.z) * eyeHalfW(), 0.0, 0.0);
+     return (dot(N, toP) > 0.0) ? -N : N;
+ }
+ // Ambient occlusion (r: 1 = open, 0 = fully hidden) and sun contact shadows (g: 1 = lit, 0 = shadowed)
+@@ -2333,7 +2346,7 @@ float4 ps_ao(VO i) : SV_Target {
+     float3 P = viewPos(p);
+     float3 N = viewNormal(p, P);
+     float R = uAo.x;
+-    float rPix = clamp(R / (P.z * uAo2.z) * (uAo2.y * 0.5), 3.0, uAo2.y * 0.12);
++    float rPix = clamp(R / (P.z * eyeHalfH()) * (uAo2.y * 0.5), 3.0, uAo2.y * 0.12);
+     // (stereo 3D: the same pattern on the same spot of a surface in both eyes, or it would shimmer)
+     float jstep = max(1.0, uShadow2.w);
+     float jx = p.x - round((uStereo.x - stereoNear(P.z) / P.z) * uAo2.x * 0.5 / jstep) * jstep;
+@@ -2411,12 +2424,12 @@ float4 ps_lights(VO i) : SV_Target {
+     float d = loadDepth(p);
+     float3 P;
+     float3 N;
+-    float3 eye = float3(uStereo.y * uAo2.z * (uAo2.x / uAo2.y), 0.0, 0.0); // (stereo 3D: beside the camera)
++    float3 eye = float3(uStereo.y * eyeHalfW(), 0.0, 0.0); // (stereo 3D: beside the camera)
+     if (d >= 0.99999) {
+         // Nothing with depth here: the sky, or the ground (drawn without depth). Where this pixel's ray meets the
+         // ground's plane, light that spot
+         float2 ndc = float2((p.x + 0.5) / uAo2.x * 2.0 - 1.0, 1.0 - (p.y + 0.5) / uAo2.y * 2.0);
+-        float3 ray = float3((ndc.x - uStereo.x) * uAo2.z * (uAo2.x / uAo2.y), ndc.y * uAo2.z, 1.0);
++        float3 ray = float3(eyeTan(float2(ndc.x - uStereo.x, ndc.y)), 1.0);
+         float dn = dot(uGround.xyz, ray);
+         float t = (dn < -0.00001) ? (uGround.w - dot(uGround.xyz, eye)) / dn : -1.0;
+         if ((dot(uGround.xyz, uGround.xyz) < 0.25) || (t <= 0.0) || (t > uAo.w)) {
+@@ -2544,6 +2557,27 @@ bool GfxRenderingAPIDX11::BloomMaskReady() {
+            CVarGetInteger("gPfxBloomMask", 1);
+ }
+ 
++// @vrcoop
++void GfxRenderingAPIDX11::SetPostFxEye(const float* tans, const float* view) {
++    mPfxEyeOn = (tans != nullptr) && (view != nullptr);
++    if (mPfxEyeOn) {
++        memcpy(mPfxEyeTan, tans, sizeof(mPfxEyeTan));
++        memcpy(mPfxEyeView, view, sizeof(mPfxEyeView));
++    }
++}
++
++void* GfxRenderingAPIDX11::GetNativeDevice() {
++    return mDevice.Get();
++}
++
++void* GfxRenderingAPIDX11::GetNativeContext() {
++    return mContext.Get();
++}
++
++void* GfxRenderingAPIDX11::GetNativeWindowTarget() {
++    return mFrameBuffers.empty() ? nullptr : mFrameBuffers[0].render_target_view.Get();
++}
++
+ void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
+     using Microsoft::WRL::ComPtr;
+     PfxProfScope profScope(mContext.Get()); // (STARSHIP_PFX_PROFILE only)
+@@ -2758,14 +2792,48 @@ void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
+     cb.ao3[1] = 0.0f; // sun shadows: removed
+     cb.ao3[2] = CVarGetFloat("gPfxShadowLength", 600.0f);
+     cb.ao3[3] = cb.ao3[1] ? CVarGetFloat("gPfxShadowStrength", 0.6f) : 0.0f;
+-    cb.sun[0] = view.sun[0];
+-    cb.sun[1] = view.sun[1];
+-    cb.sun[2] = view.sun[2];
++    // @vrcoop: in a VR eye, positions and directions go from the game's view space (z forward) into the eye's
++    auto eyePoint = [&](const float* g, float* o, bool direction) {
++        if (!mPfxEyeOn) {
++            o[0] = g[0];
++            o[1] = g[1];
++            o[2] = g[2];
++            return;
++        }
++        const float gl[3] = { g[0], g[1], -g[2] };
++        float e[3];
++        for (int j = 0; j < 3; j++) {
++            e[j] = gl[0] * mPfxEyeView[0][j] + gl[1] * mPfxEyeView[1][j] + gl[2] * mPfxEyeView[2][j] +
++                   (direction ? 0.0f : mPfxEyeView[3][j]);
++        }
++        o[0] = e[0];
++        o[1] = e[1];
++        o[2] = -e[2];
++    };
++    if (mPfxEyeOn) {
++        memcpy(cb.eye, mPfxEyeTan, sizeof(cb.eye));
++    } else {
++        const float t = tanf(view.fovY * 0.5f * 3.14159265f / 180.0f);
++        const float a = (float)W / (float)H;
++        cb.eye[0] = -t * a;
++        cb.eye[1] = t * a;
++        cb.eye[2] = t;
++        cb.eye[3] = -t;
++    }
++    eyePoint(view.sun, cb.sun, true);
+     cb.sun[3] = 0.0f;
+     cb.shadow2[0] = (float)CVarGetInteger("gPfxShadowBackfaces", 1);
+     cb.tone[0] = tone ? CVarGetFloat("gPfxHighlights", 0.0f) : 0.0f;
+     cb.tone[1] = std::clamp(CVarGetFloat("gPfxLightContrast", 1.0f), 0.0f, 3.0f);
+     memcpy(cb.ground, view.ground, sizeof(cb.ground));
++    if (mPfxEyeOn && (view.ground[0] * view.ground[0] + view.ground[1] * view.ground[1] +
++                      view.ground[2] * view.ground[2]) > 0.25f) {
++        // The ground's plane n.p = w: its normal turns with the eye, and the eye's offset moves it
++        eyePoint(view.ground, cb.ground, true);
++        const float ne[3] = { cb.ground[0], cb.ground[1], -cb.ground[2] }; // (the eye's own z backward)
++        cb.ground[3] = view.ground[3] + ne[0] * mPfxEyeView[3][0] + ne[1] * mPfxEyeView[3][1] +
++                       ne[2] * mPfxEyeView[3][2];
++    }
+     cb.stereo[0] = mStereoShift;
+     cb.stereo[1] = mStereoShift * mStereoScreen;
+     cb.stereo[2] = mStereoConsoleFar * 1.01f;
+@@ -2856,9 +2924,7 @@ void GfxRenderingAPIDX11::PostProcess(int fbId, int stage) {
+                     continue;
+                 }
+                 float* o = &data[n * 8];
+-                o[0] = l[0];
+-                o[1] = l[1];
+-                o[2] = l[2];
++                eyePoint(l, o, false);
+                 o[3] = reach;
+                 const bool own = (l[6] >= 0.0f); // a player's shot: its own colour
+                 o[4] = (own ? l[6] : get("R", lk.r)) * bright;
+diff --git a/src/graphic/Fast3D/backends/gfx_direct3d_common.h b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
+index 0a9f9d2e..f8e2b77f 100644
+--- a/src/graphic/Fast3D/backends/gfx_direct3d_common.h
++++ b/src/graphic/Fast3D/backends/gfx_direct3d_common.h
+@@ -117,6 +117,10 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     void SetSrgbMode() override;
+     void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) override;
+     void PostProcess(int fbId, int stage) override;
++    void SetPostFxEye(const float* tans, const float* view) override;
++    void* GetNativeDevice() override;
++    void* GetNativeContext() override;
++    void* GetNativeWindowTarget() override;
+     void SetBloomWeight(float weight) override;
+     bool BloomMaskReady() override;
+     bool StereoReady() override;
+@@ -192,6 +196,9 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     float mBloomWeight = 1.0f;     // @coop: blend factor: the bloom weight written to the scene's alpha
+     float mLastBloomWeight = -1.0f;
+     float mStereoShift = 0.0f; // @coop: see SetStereoView
++    bool mPfxEyeOn = false;    // @vrcoop: see SetPostFxEye
++    float mPfxEyeTan[4] = {};
++    float mPfxEyeView[4][4] = {};
+     float mStereoConsoleFar = 0.0f;
+     float mStereoConsoleNearness = 1.0f;
+     float mStereoScreen = 0.0f;
+diff --git a/src/graphic/Fast3D/backends/gfx_dxgi.cpp b/src/graphic/Fast3D/backends/gfx_dxgi.cpp
+index 9588a28a..7f7f7e5f 100644
+--- a/src/graphic/Fast3D/backends/gfx_dxgi.cpp
++++ b/src/graphic/Fast3D/backends/gfx_dxgi.cpp
+@@ -751,7 +751,16 @@ static uint64_t qpc_to_100ns(uint64_t qpc) {
+     return qpc / qpc_freq * _100NANOSECONDS_IN_SECOND + qpc % qpc_freq * _100NANOSECONDS_IN_SECOND / qpc_freq;
+ }
+ 
++// @vrcoop: while a VR headset paces the game, the window is shown at once, without waiting for its own frame time or
++// for the monitor's refresh (that would hold up the headset's frames)
++extern "C" bool gLusPresentImmediately;
++bool gLusPresentImmediately = false;
++
+ bool GfxWindowBackendDXGI::IsFrameReady() {
++    if (gLusPresentImmediately) {
++        mDroppedFrame = false;
++        return true;
++    }
+     DXGI_FRAME_STATISTICS stats;
+     if (swap_chain->GetFrameStatistics(&stats) == S_OK &&
+         (stats.SyncRefreshCount != 0 || stats.SyncQPCTime.QuadPart != 0ULL)) {
+@@ -895,7 +904,7 @@ bool GfxWindowBackendDXGI::IsFrameReady() {
+ void GfxWindowBackendDXGI::SwapBuffersBegin() {
+     LARGE_INTEGER t;
+     mUseTimer = true;
+-    if (mUseTimer || (mTearingSupport && !mVsyncEnabled)) {
++    if (!gLusPresentImmediately && (mUseTimer || (mTearingSupport && !mVsyncEnabled))) {
+         ComPtr<ID3D11Device> mDevice;
+         mSwapChainDevice.As(&mDevice);
+ 
+@@ -930,11 +939,12 @@ void GfxWindowBackendDXGI::SwapBuffersBegin() {
+     }
+     QueryPerformanceCounter(&t);
+     mPreviousPresentTime = t;
+-    if (mTearingSupport && !mLengthInVsyncFrames) {
++    const UINT interval = gLusPresentImmediately ? 0 : mLengthInVsyncFrames;
++    if (mTearingSupport && !interval) {
+         // 512: DXGI_PRESENT_ALLOW_TEARING - allows for true V-Sync off with flip model
+-        ThrowIfFailed(swap_chain->Present(mLengthInVsyncFrames, DXGI_PRESENT_ALLOW_TEARING));
++        ThrowIfFailed(swap_chain->Present(interval, DXGI_PRESENT_ALLOW_TEARING));
+     } else {
+-        ThrowIfFailed(swap_chain->Present(mLengthInVsyncFrames, 0));
++        ThrowIfFailed(swap_chain->Present(interval, 0));
+     }
+ 
+     UINT this_present_id;
+diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+index e0d1985c..d006b7c6 100644
+--- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
++++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+@@ -81,6 +81,21 @@ class GfxRenderingAPI {
+     // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them.
+     virtual void PostProcess(int fbId, int stage) {
+     }
++    // @vrcoop: the post effects that place things in 3D (ambient occlusion, lights) use this eye's view: the tangents of
++    // its field of view (left, right, up, down) and the transform from the game's view space to the eye's (row
++    // vectors, 4x4, z backward). nullptr: the game's own camera.
++    virtual void SetPostFxEye(const float* tans, const float* view) {
++    }
++    // @vrcoop: the native device, immediate context and window render target (Direct3D 11 only), for OpenXR
++    virtual void* GetNativeDevice() {
++        return nullptr;
++    }
++    virtual void* GetNativeContext() {
++        return nullptr;
++    }
++    virtual void* GetNativeWindowTarget() {
++        return nullptr;
++    }
+     // @coop: selective bloom. How much of what's drawn next counts toward bloom (0-1), kept in the scene's alpha
+     // channel; and whether the post effects will read it this frame (otherwise the alpha must stay 1)
+     virtual void SetBloomWeight(float weight) {
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index b2bfc225..b02d1151 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -1094,7 +1094,13 @@ void Interpreter::GfxSpMatrix(uint8_t parameters, const int32_t* addr) {
+ 
+     if (parameters & mtx_projection) {
+         if (parameters & mtx_load) {
+-            memcpy(mRsp->P_matrix, matrix, sizeof(matrix));
++            if (IsVRActive()) {
++                // @vrcoop: the eye's own projection (and view) replaces the game's
++                memcpy(mVrGameProj, matrix, sizeof(matrix));
++                VRProjectionFromGame(mRsp->P_matrix, matrix);
++            } else {
++                memcpy(mRsp->P_matrix, matrix, sizeof(matrix));
++            }
+         } else {
+             MatrixMul(mRsp->P_matrix, matrix, mRsp->P_matrix);
+         }
+@@ -1131,6 +1137,9 @@ void Interpreter::GfxSpPopMatrix(uint32_t count) {
+ }
+ 
+ float Interpreter::AdjXForAspectRatio(float x) const {
++    if (IsVRActive()) {
++        return x; // @vrcoop: the virtual screen is 4:3
++    }
+     if (mFbActive) {
+         if ((mActiveFrameBuffer != mFrameBuffers.end()) && mActiveFrameBuffer->second.wide_aspect &&
+             (mActiveFrameBuffer->second.applied_height != 0)) {
+@@ -1475,15 +1484,21 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     }
+ 
+     if (mRdp->viewport_or_scissor_changed) {
+-        if (memcmp(&mRdp->viewport, &mRenderingState.viewport, sizeof(mRdp->viewport)) != 0) {
++        XYWidthHeight viewport = mRdp->viewport;
++        XYWidthHeight scissor = mRdp->scissor;
++        if (IsVRActive()) {
++            // @vrcoop: the eye projection already covers the whole field of view
++            viewport = scissor = { 0, 0, mCurDimensions.width, mCurDimensions.height };
++        }
++        if (memcmp(&viewport, &mRenderingState.viewport, sizeof(viewport)) != 0) {
+             Flush();
+-            mRapi->SetViewport(mRdp->viewport.x, mRdp->viewport.y, mRdp->viewport.width, mRdp->viewport.height);
+-            mRenderingState.viewport = mRdp->viewport;
++            mRapi->SetViewport(viewport.x, viewport.y, viewport.width, viewport.height);
++            mRenderingState.viewport = viewport;
+         }
+-        if (memcmp(&mRdp->scissor, &mRenderingState.scissor, sizeof(mRdp->scissor)) != 0) {
++        if (memcmp(&scissor, &mRenderingState.scissor, sizeof(scissor)) != 0) {
+             Flush();
+-            mRapi->SetScissor(mRdp->scissor.x, mRdp->scissor.y, mRdp->scissor.width, mRdp->scissor.height);
+-            mRenderingState.scissor = mRdp->scissor;
++            mRapi->SetScissor(scissor.x, scissor.y, scissor.width, scissor.height);
++            mRenderingState.scissor = scissor;
+         }
+         mRdp->viewport_or_scissor_changed = false;
+     }
+@@ -2327,25 +2342,24 @@ void Interpreter::GfxDrawRectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_
+     struct LoadedVertex* lr = &mRsp->loaded_vertices[MAX_VERTICES + 2];
+     struct LoadedVertex* ur = &mRsp->loaded_vertices[MAX_VERTICES + 3];
+ 
+-    ul->x = ulxf;
+-    ul->y = ulyf;
+-    ul->z = -1.0f;
+-    ul->w = 1.0f;
++    const float corners[4][2] = { { ulxf, ulyf }, { ulxf, lryf }, { lrxf, lryf }, { lrxf, ulyf } };
++    struct LoadedVertex* rectVerts[4] = { ul, ll, lr, ur };
+ 
+-    ll->x = ulxf;
+-    ll->y = lryf;
+-    ll->z = -1.0f;
+-    ll->w = 1.0f;
++    // @vrcoop: in VR, rectangles covering the whole N64 screen (clears, fades) fill the whole eye; everything else is
++    // drawn onto the virtual screen
++    bool vrScreenRect = IsVRActive() && !(ulx <= 0 && uly <= 0 && lrx >= (int32_t)(mNativeDimensions.width - 1) * 4 &&
++                                          lry >= (int32_t)(mNativeDimensions.height - 1) * 4);
+ 
+-    lr->x = lrxf;
+-    lr->y = lryf;
+-    lr->z = -1.0f;
+-    lr->w = 1.0f;
+-
+-    ur->x = lrxf;
+-    ur->y = ulyf;
+-    ur->z = -1.0f;
+-    ur->w = 1.0f;
++    for (int i = 0; i < 4; i++) {
++        float x = corners[i][0], y = corners[i][1], z = -1.0f, w = 1.0f;
++        if (vrScreenRect) {
++            VRTransformScreenVertex(x, y, z, w);
++        }
++        rectVerts[i]->x = x;
++        rectVerts[i]->y = y;
++        rectVerts[i]->z = z;
++        rectVerts[i]->w = w;
++    }
+ 
+     // The coordinates for texture rectangle shall bypass the viewport setting
+     struct XYWidthHeight default_viewport;
+@@ -3572,6 +3586,48 @@ bool gfx_screen_door_handler_custom(F3DGfx** cmd0) {
+     return false;
+ }
+ 
++// @vrcoop: VR: draw what follows flat on the virtual 2D screen (G_VRSCREEN)
++bool gfx_vrscreen_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    const bool on = (C0(0, 8) & 1) != 0;
++    if (!gfx->IsVRActive() || on == gfx->mVrForceScreen) {
++        return false;
++    }
++    gfx->Flush();
++    gfx->mVrForceScreen = on;
++    if (on) {
++        // Like the HUD, it goes over the 3D scene drawn so far
++        gfx->mRapi->ClearFramebuffer(false, true);
++    }
++    auto* rsp = gfx->mRsp;
++    gfx->VRProjectionFromGame(rsp->P_matrix, gfx->mVrGameProj);
++    if (rsp->modelview_matrix_stack_size > 0) {
++        Interpreter::MatrixMul(rsp->MP_matrix, rsp->modelview_matrix_stack[rsp->modelview_matrix_stack_size - 1],
++                               rsp->P_matrix);
++    }
++    return false;
++}
++
++// @vrcoop: VR: how much of the eyes' offset applies to what follows (G_VRDEPTH)
++bool gfx_vrdepth_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    const float scale = (float)(C0(0, 8) & 0xFF) / 255.0f;
++    if (!gfx->IsVRActive() || scale == gfx->mVrDepthScale) {
++        return false;
++    }
++    gfx->Flush();
++    gfx->mVrDepthScale = scale;
++    auto* rsp = gfx->mRsp;
++    gfx->VRProjectionFromGame(rsp->P_matrix, gfx->mVrGameProj);
++    if (rsp->modelview_matrix_stack_size > 0) {
++        Interpreter::MatrixMul(rsp->MP_matrix, rsp->modelview_matrix_stack[rsp->modelview_matrix_stack_size - 1],
++                               rsp->P_matrix);
++    }
++    return false;
++}
++
+ bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     F3DGfx* cmd = *cmd0;
+@@ -3642,6 +3698,13 @@ bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
+     if (fb != 0) {
+         gfx->mRapi->SetStereoView(gfx->mStereoEye * gfx->mStereoStrength, gfx->mStereoScreen,
+                                   gfx->mStereoConsoleFar, gfx->mStereoConsoleNearness);
++        // @vrcoop: in an eye, the effects that find places in 3D (ambient occlusion, lights) use the eye's own view
++        if (gfx->IsVRActive()) {
++            const float tans[4] = { gfx->mVr.tanLeft, gfx->mVr.tanRight, gfx->mVr.tanUp, gfx->mVr.tanDown };
++            gfx->mRapi->SetPostFxEye(tans, &gfx->mVr.view[0][0]);
++        } else {
++            gfx->mRapi->SetPostFxEye(nullptr, nullptr);
++        }
+         gfx->mRapi->PostProcess(fb, stage);
+     }
+     return false;
+@@ -4122,6 +4185,8 @@ static constexpr UcodeHandler otrHandlers = {
+     { OTR_G_LOAD_SHADER, { "G_LOAD_SHADER", gfx_set_shader_custom } },
+     { OTR_G_POSTFX, { "G_POSTFX", gfx_postfx_handler_custom } },
+     { OTR_G_SCREENDOOR, { "G_SCREENDOOR", gfx_screen_door_handler_custom } },
++    { OTR_G_VRSCREEN, { "G_VRSCREEN", gfx_vrscreen_handler_custom } },
++    { OTR_G_VRDEPTH, { "G_VRDEPTH", gfx_vrdepth_handler_custom } },
+ };
+ 
+ static constexpr UcodeHandler f3dex2Handlers = {
+@@ -4398,7 +4463,7 @@ bool Interpreter::ViewportMatchesRendererResolution() {
+ 
+ void Interpreter::StartFrame() {
+     // @coop: stereo 3D
+-    mStereo = CVarGetInteger("gStereo3D", 0) && mRapi->StereoReady();
++    mStereo = CVarGetInteger("gStereo3D", 0) && mRapi->StereoReady() && !mVrEnabled; // (@vrcoop: not in the headset)
+     mStereoEye = 0.0f;
+     mStereoMode = 0;
+     mStereoNearness = 1.0f;
+@@ -4411,10 +4476,13 @@ void Interpreter::StartFrame() {
+         // Avoid division by zero
+         mCurDimensions.height = 1;
+     }
+-    mCurDimensions.aspect_ratio = (float)mCurDimensions.width / (float)mCurDimensions.height;
++    // @vrcoop: in VR the game lays out its 2D content for the virtual 4:3 screen
++    mCurDimensions.aspect_ratio =
++        mVrEnabled ? 4.0f / 3.0f : (float)mCurDimensions.width / (float)mCurDimensions.height;
+ 
+-    // Update the framebuffer sizes when the viewport or native dimension changes
+-    if (mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
++    // Update the framebuffer sizes when the viewport or native dimension changes (@vrcoop: not for the headset, whose
++    // size differs from the window's: the game's own pictures keep the window's size)
++    if (!mVrEnabled && mCurDimensions.width != mPrvDimensions.width || mCurDimensions.height != mPrvDimensions.height ||
+         mNativeDimensions.width != mPrevNativeDimensions.width ||
+         mNativeDimensions.height != mPrevNativeDimensions.height) {
+ 
+@@ -4473,7 +4541,11 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+                                        false, true, true, !mRendersToFb);
+     mRapi->StartFrame();
+     mRapi->StartDrawToFramebuffer(mRendersToFb ? mGameFb : 0, (float)mCurDimensions.height / mNativeDimensions.height);
+-    mRapi->ClearFramebuffer(false, true);
++    // @vrcoop: in VR both eyes share the game framebuffer, so effects that keep the previous frame must not see the
++    // other eye's picture
++    mRapi->ClearFramebuffer(mVrEnabled, true);
++    mVrForceScreen = false;
++    mVrDepthScale = 1.0f;
+     mRdp->viewport_or_scissor_changed = true;
+     mRenderingState.viewport = {};
+     mRdp->screen_door = 0.0f; // @coop: every frame starts with no screen-door fade
+@@ -4720,6 +4792,114 @@ void Interpreter::SetMsaaLevel(uint32_t level) {
+     mMsaaLevel = level;
+ }
+ 
++// @vrcoop: row-vector projection matrix for an asymmetric OpenXR field of view, matching guPerspective's depth mapping
++static void VRBuildProjection(float res[4][4], const VREyeParams& vr, float nearZ, float farZ) {
++    memset(res, 0, sizeof(float) * 16);
++    res[0][0] = 2.0f / (vr.tanRight - vr.tanLeft);
++    res[1][1] = 2.0f / (vr.tanUp - vr.tanDown);
++    res[2][0] = (vr.tanRight + vr.tanLeft) / (vr.tanRight - vr.tanLeft);
++    res[2][1] = (vr.tanUp + vr.tanDown) / (vr.tanUp - vr.tanDown);
++    res[2][2] = -(farZ + nearZ) / (farZ - nearZ);
++    res[2][3] = -1.0f;
++    res[3][2] = -2.0f * farZ * nearZ / (farZ - nearZ);
++}
++
++void Interpreter::SetVREye(const VREyeParams* params) {
++    const bool was = mVrEnabled;
++    mVrEnabled = params != nullptr;
++    if (was != mVrEnabled) {
++        // The headset draws into game pictures of its own (its size differs from the window's): switching the window's
++        // to and fro every frame would rebuild them each time
++        if (mVrGameFb == 0) {
++            mVrGameFb = mRapi->CreateFramebuffer();
++            mVrGameFbMsaaResolved = mRapi->CreateFramebuffer();
++        }
++        std::swap(mGameFb, mVrGameFb);
++        std::swap(mGameFbMsaaResolved, mVrGameFbMsaaResolved);
++        std::swap(mPrvDimensions, mVrPrvDimensions);
++    }
++    if (!mVrEnabled) {
++        return;
++    }
++    mVr = *params;
++    mVrForceScreen = false;
++    mVrDepthScale = 1.0f;
++
++    // 2D content: game NDC -> point on the virtual screen (meters) -> eye space -> eye clip space
++    float toScreen[4][4] = {
++        { mVr.screenHalfWidth, 0, 0, 0 },
++        { 0, mVr.screenHalfHeight, 0, 0 },
++        { 0, 0, -mVr.screenDepth, 0 },
++        { 0, 0, -mVr.screenDistance, 1 },
++    };
++    float proj[4][4];
++    float tmp[4][4];
++    VRBuildProjection(proj, mVr, 0.05f, 100.0f);
++    MatrixMul(tmp, toScreen, mVr.screenView);
++    MatrixMul(mVrScreenMatrix, tmp, proj);
++
++    // The same screen, 1000 times farther and larger, seen without the eye's offset: infinitely far
++    const float k = 1000.0f;
++    float toFarScreen[4][4] = {
++        { mVr.screenHalfWidth * k, 0, 0, 0 },
++        { 0, mVr.screenHalfHeight * k, 0, 0 },
++        { 0, 0, -mVr.screenDepth * k, 0 },
++        { 0, 0, -mVr.screenDistance * k, 1 },
++    };
++    float turnOnly[4][4];
++    memcpy(turnOnly, mVr.screenView, sizeof(turnOnly));
++    turnOnly[3][0] = turnOnly[3][1] = turnOnly[3][2] = 0.0f;
++    VRBuildProjection(proj, mVr, 1.0f, 1.0e6f);
++    MatrixMul(tmp, toFarScreen, turnOnly);
++    MatrixMul(mVrScreenInfMatrix, tmp, proj);
++}
++
++bool Interpreter::IsVRActive() const {
++    return mVrEnabled && !mFbActive;
++}
++
++void Interpreter::VRProjectionFromGame(float res[4][4], const float game[4][4]) const {
++    if (fabsf(game[2][3]) < 1e-6f || mVrForceScreen) {
++        // Orthographic projection: 2D content, place it on the virtual screen. A perspective one maps there too
++        // (the screen mapping is affine, so it works on the game's clip coordinates)
++        MatrixMul(res, game, (mVrDepthScale <= 0.0f) ? mVrScreenInfMatrix : mVrScreenMatrix);
++        return;
++    }
++
++    // Perspective projection (guPerspective): keep the game's depth range, replace the field of view
++    float scale = -game[2][3];
++    float a = game[2][2] / scale;
++    float b = game[3][2] / scale;
++    float nearZ = b / (a - 1.0f);
++    float farZ = b / (a + 1.0f);
++    float proj[4][4];
++    VRBuildProjection(proj, mVr, nearZ, farZ);
++    if (mVrDepthScale < 1.0f) {
++        // Farther than drawn: less of the eye's offset (none = infinitely far, only turning the head moves it)
++        float view[4][4];
++        memcpy(view, mVr.view, sizeof(view));
++        for (int j = 0; j < 3; j++) {
++            view[3][j] *= mVrDepthScale;
++        }
++        MatrixMul(res, view, proj);
++        return;
++    }
++    MatrixMul(res, mVr.view, proj);
++}
++
++void Interpreter::VRTransformScreenVertex(float& x, float& y, float& z, float& w) const {
++    const auto& m = (mVrDepthScale <= 0.0f) ? this->mVrScreenInfMatrix : this->mVrScreenMatrix;
++    const float in[4] = { x, y, z, w };
++    float out[4];
++    for (int i = 0; i < 4; i++) {
++        out[i] = in[0] * m[0][i] + in[1] * m[1][i] + in[2] * m[2][i] + in[3] * m[3][i];
++    }
++    x = out[0];
++    y = out[1];
++    z = out[2];
++    w = out[3];
++}
++
+ void Interpreter::GetCurDimensions(uint32_t* width, uint32_t* height) {
+     *width = mCurDimensions.width;
+     *height = mCurDimensions.height;
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index cfb28993..0d41d8ae 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -353,6 +353,19 @@ struct FBInfo {
+     bool wide_aspect = false;
+ };
+ 
++// @vrcoop: per-eye parameters for VR (Starship-VR's way, SgtBilko76 / RionRage edition). All matrices use the row-vector
++// convention of the interpreter (v' = v * M).
++struct VREyeParams {
++    // Transform from the game's view space into this eye's view space, in game units
++    float view[4][4];
++    // Transform from the virtual 2D screen's space into this eye's view space, in meters
++    float screenView[4][4];
++    // Tangents of the eye's field of view half-angles (left and down are negative)
++    float tanLeft, tanRight, tanUp, tanDown;
++    // Size and placement of the virtual screen that 2D content (HUD, menus) is drawn on, in meters
++    float screenHalfWidth, screenHalfHeight, screenDistance, screenDepth;
++};
++
+ struct MaskedTextureEntry {
+     uint8_t* mask;
+     uint8_t* replacementData;
+@@ -392,6 +405,12 @@ class Interpreter {
+     void SetMsaaLevel(uint32_t level);
+     void GetCurDimensions(uint32_t* width, uint32_t* height);
+ 
++    // @vrcoop: enables stereoscopic rendering of the following Run() calls for one eye, or disables it with nullptr
++    void SetVREye(const VREyeParams* params);
++    bool IsVRActive() const;
++    void VRProjectionFromGame(float res[4][4], const float game[4][4]) const;
++    void VRTransformScreenVertex(float& x, float& y, float& z, float& w) const;
++
+     // private: TODO make these private
+     void Flush();
+     ShaderProgram* LookupOrCreateShaderProgram(uint64_t id0, uint64_t id1);
+@@ -489,6 +508,7 @@ class Interpreter {
+     int32_t mCurWindowPosY{};
+     GfxDimensions mCurDimensions{};        // gfx_current_dimensions;
+     GfxDimensions mPrvDimensions{};        // gfx_prev_dimensions;
++    GfxDimensions mVrPrvDimensions{};      // @vrcoop: the headset's, swapped in while it draws
+     XYWidthHeight mGameWindowViewport{};   // gfx_current_game_window_viewport;
+     XYWidthHeight mNativeDimensions{};     // gfx_native_dimensions;
+     XYWidthHeight mPrevNativeDimensions{}; // gfx_prev_native_dimensions;
+@@ -535,6 +555,8 @@ class Interpreter {
+ 
+     int mGameFb{};             // game_framebuffer;
+     int mGameFbMsaaResolved{}; // game_framebuffer_msaa_resolved;
++    int mVrGameFb{};             // @vrcoop: the headset's (swapped with the two above while it draws)
++    int mVrGameFbMsaaResolved{};
+ 
+     std::set<std::pair<float, float>> mGetPixelDepthPending; // get_pixel_depth_pending;
+     std::unordered_map<std::pair<float, float>, uint16_t, hash_pair_ff> mGetPixelDepthCached; // get_pixel_depth_cached;
+@@ -545,6 +567,15 @@ class Interpreter {
+     std::vector<std::string> shader_ids;
+     int mInterpolationIndex;
+     int mInterpolationIndexTarget;
++
++    // @vrcoop
++    bool mVrEnabled = false;
++    VREyeParams mVr{};
++    float mVrScreenMatrix[4][4]{};    // game NDC -> eye clip space for 2D content
++    float mVrScreenInfMatrix[4][4]{}; // like mVrScreenMatrix, infinitely far
++    float mVrGameProj[4][4]{};        // the game's last projection matrix
++    bool mVrForceScreen = false;      // draw 3D content flat on the virtual screen (G_VRSCREEN)
++    float mVrDepthScale = 1.0f;       // how much of the eye's offset applies (G_VRDEPTH); 0 = infinitely far
+ };
+ 
+ void gfx_set_target_ucode(UcodeHandlers ucode);
+diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
+index 5e9ab40e..553fc275 100644
+--- a/src/graphic/Fast3D/lus_gbi.h
++++ b/src/graphic/Fast3D/lus_gbi.h
+@@ -74,6 +74,9 @@ constexpr int8_t RDP_G_SETTARGETINTERPINDEX = OPCODE(0x45);
+ constexpr int8_t OTR_G_POSTFX = OPCODE(0x46);
+ // @coop: screen-door fade for what is drawn next (w1: 0-255 of the pixels left out in an ordered pattern; 0 = off)
+ constexpr int8_t OTR_G_SCREENDOOR = OPCODE(0x47);
++// @vrcoop: VR: 2D on the virtual screen (w0 low byte: 1 on, 0 off); how far the eyes' offset applies (0-255)
++constexpr int8_t OTR_G_VRSCREEN = OPCODE(0x48);
++constexpr int8_t OTR_G_VRDEPTH = OPCODE(0x49);
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user
+diff --git a/src/window/gui/Gui.cpp b/src/window/gui/Gui.cpp
+index 4c94ee14..105367dc 100644
+--- a/src/window/gui/Gui.cpp
++++ b/src/window/gui/Gui.cpp
+@@ -53,6 +53,11 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARA
+ 
+ #endif
+ 
++// @vrcoop: Auto resolution (the game lowers this when the monitor drops below 60 fps)
++extern "C" {
++float gLusAutoResolutionScale = 1.0f;
++}
++
+ namespace Ship {
+ #define TOGGLE_BTN ImGuiKey_F1
+ #define TOGGLE_PAD_BTN ImGuiKey_GamepadBack
+@@ -508,7 +513,7 @@ void Gui::DrawMenu() {
+ 
+     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+     ImGui::SetNextWindowPos(viewport->WorkPos);
+-    ImGui::SetNextWindowSize(ImVec2((int)wnd->GetWidth(), (int)wnd->GetHeight()));
++    ImGui::SetNextWindowSize(viewport->Size); // (@vrcoop: the VR panel's size while it draws)
+     ImGui::SetNextWindowViewport(viewport->ID);
+     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+@@ -668,8 +673,10 @@ void Gui::CalculateGameViewport() {
+     mainPos.x -= mTemporaryWindowPos.x;
+     mainPos.y -= mTemporaryWindowPos.y;
+     ImVec2 size = ImGui::GetContentRegionAvail();
+-    mInterpreter.lock()->mCurDimensions.width = (uint32_t)(size.x * mInterpreter.lock()->mCurDimensions.internal_mul);
+-    mInterpreter.lock()->mCurDimensions.height = (uint32_t)(size.y * mInterpreter.lock()->mCurDimensions.internal_mul);
++    // @vrcoop: Auto resolution's share of the internal resolution (set by the game, 1 = as set)
++    const float renderScale = mInterpreter.lock()->mCurDimensions.internal_mul * gLusAutoResolutionScale;
++    mInterpreter.lock()->mCurDimensions.width = (uint32_t)(size.x * renderScale);
++    mInterpreter.lock()->mCurDimensions.height = (uint32_t)(size.y * renderScale);
+     mInterpreter.lock()->mGameWindowViewport.x = (int16_t)mainPos.x;
+     mInterpreter.lock()->mGameWindowViewport.y = (int16_t)mainPos.y;
+     mInterpreter.lock()->mGameWindowViewport.width = (int16_t)size.x;
+@@ -822,6 +829,29 @@ void Gui::EndDraw() {
+     CheckSaveCvars();
+ }
+ 
++// @vrcoop: the menus alone, into the render target bound now, for the floating panel in the headset (Starship-VR's
++// way). The pointer is given in panel pixels.
++void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel) {
++    ImGuiBackendNewFrame();
++    ImGuiWMNewFrame();
++    // Replace the window-based display size and mouse state set by the platform backend
++    mImGuiIo->DisplaySize = ImVec2(width, height);
++    mImGuiIo->DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
++    mImGuiIo->MouseDrawCursor = true;
++    mImGuiIo->AddMousePosEvent(pointerX, pointerY);
++    mImGuiIo->AddMouseButtonEvent(ImGuiMouseButton_Left, pointerDown);
++    if (wheel != 0.0f) {
++        mImGuiIo->AddMouseWheelEvent(0.0f, wheel);
++    }
++    ImGui::NewFrame();
++    DrawMenu();
++    ImGui::Render();
++    ImGuiRenderDrawData(ImGui::GetDrawData());
++    ImGui::EndFrame();
++    mImGuiIo->MouseDrawCursor = false;
++    CheckSaveCvars();
++}
++
+ ImTextureID Gui::GetTextureById(int32_t id) {
+     Fast::GfxRenderingAPI* api = mInterpreter.lock()->GetCurrentRenderingAPI();
+     return api->GetTextureById(id);
+diff --git a/src/window/gui/Gui.h b/src/window/gui/Gui.h
+index 1d430d8f..1199f7cb 100644
+--- a/src/window/gui/Gui.h
++++ b/src/window/gui/Gui.h
+@@ -75,6 +75,9 @@ class Gui {
+     void Init(GuiWindowInitData windowImpl);
+     void StartDraw();
+     void EndDraw();
++    // @vrcoop: draws the menus alone into the currently bound render target, for a floating panel in VR. The pointer is
++    // given in panel pixels.
++    void DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel);
+     void HandleWindowEvents(WindowEvent event);
+     void SaveConsoleVariablesNextFrame();
+     bool SupportsViewports();

@@ -113,9 +113,8 @@ add_compile_definitions(
     GBI_FLOATS=1
 )
 
-# Find necessary libraries. Android is UNIX but has no desktop GL: the GLES3/EGL libraries
-# come from the NDK sysroot in the OpenXR block below.
-if (UNIX AND NOT APPLE AND NOT USE_OPENGLES)
+# Find necessary libraries
+if (UNIX AND NOT APPLE)
 find_package(OpenGL REQUIRED)
 endif()
 
@@ -192,11 +191,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
         MACOSX_BUNDLE_INFO_PLIST ${IOS_DIR}/plist.in
         RESOURCE "${IMAGE_FILES};${STORYBOARD_FILE};${ICON_FILES}"
     )
-elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
-    # SDL's Java side loads the game as libmain.so (System.loadLibrary("main") in SDLActivity),
-    # so the game builds as a shared library named main instead of an executable.
-    add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
-    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME main)
 else()
     add_executable(${PROJECT_NAME} ${ALL_FILES})
 endif()
@@ -286,17 +280,20 @@ include_directories(
 
 # Our libultraship changes are kept as patches so the submodule can stay on the upstream commit. Each is made on top of
 # the ones before it, and they are applied in this order:
-#   libultraship-vr.patch              VR: RaYRoD's OpenXR per-eye rendering hooks
-#   libultraship-coop-unleashed.patch  Starship: Co-op Unleashed: split-screen rendering, the separate Player 2 window
-#   libultraship-vr-coop.patch         VR co-op: Player 2's flat view, run outside the headset's eye passes, and
-#                                      gamepads that keep playing while a menu is open
+#   libultraship-coop-unleashed.patch  Starship: Co-op Unleashed, exactly as in the co-op game (split screen, player
+#                                      windows, post effects, lights, stereo 3D)
+#   libultraship-frame-vr.patch        VR, the way Starship-VR (SgtBilko76, RionRage edition) draws it: each eye runs
+#                                      the game's own frame with the eye's projection, 2D on a virtual screen; on
+#                                      Direct3D 11, with the post effects and lights for each eye
+#   libultraship-coop-views.patch      Aria's fixes for the players' views: anti-aliasing works in them, and OpenGL
+#                                      shows them as sharp and as bright as Direct3D
 #   libultraship-texture-cache.patch   libultraship's own later fix for a rare crash: a texture that was removed from
 #                                      the cache was still written to, in memory that belonged to something else by then
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-coop.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-frame-vr.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-views.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
@@ -332,31 +329,11 @@ add_subdirectory(libultraship ${CMAKE_CURRENT_SOURCE_DIR}/libultraship)
 add_dependencies(${PROJECT_NAME} libultraship)
 target_link_libraries(${PROJECT_NAME} PRIVATE libultraship)
 
-################################################################################
-# OpenXR (VR) - Windows only. Binds to libultraship's OpenGL backend via WGL.
-# Statically linked from vcpkg (openxr-loader), so no extra runtime DLLs ship.
-################################################################################
+# VR (Windows): OpenXR on libultraship's Direct3D 11 renderer (XR_KHR_D3D11_enable). The loader is linked statically
+# from vcpkg (openxr-loader), so no extra DLL ships.
 if (WIN32)
     find_package(OpenXR CONFIG REQUIRED)
-    find_package(GLEW REQUIRED)
-    target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader GLEW::GLEW opengl32)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1 GLEW_STATIC)
-elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
-    # Quest standalone: the Khronos OpenXR loader vendored under src/port/vr/openxr-android,
-    # the same .so the shipping Quest APKs carry. vr.cpp binds via EGL/GLES3
-    # (XR_KHR_opengl_es_enable); the loader ships in the APK beside libmain.so.
-    add_library(openxr_loader SHARED IMPORTED)
-    set_target_properties(openxr_loader PROPERTIES IMPORTED_LOCATION
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/port/vr/openxr-android/arm64-v8a/libopenxr_loader.so)
-    target_include_directories(${PROJECT_NAME} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/port/vr/openxr-android/include)
-    # GLES3 + EGL from the NDK sysroot (libultraship's GLES backend targets ES 3.0).
-    find_library(GLES3_LIBRARY GLESv3 REQUIRED)
-    find_library(EGL_LIBRARY EGL REQUIRED)
-    find_library(ANDROID_LOG_LIBRARY log REQUIRED)
-    find_library(ANDROID_PLATFORM_LIBRARY android REQUIRED)
-    target_link_libraries(${PROJECT_NAME} PRIVATE openxr_loader
-        ${GLES3_LIBRARY} ${EGL_LIBRARY} ${ANDROID_LOG_LIBRARY} ${ANDROID_PLATFORM_LIBRARY})
+    target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader d3d11 d3dcompiler)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
 endif()
 
@@ -440,42 +417,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
     )
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${DEVKITPRO}/portlibs/wiiu/include/
-    )
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
-    # No system Ogg/Vorbis in the NDK - build both from source, same versions vcpkg carries.
-    # OVERRIDE_FIND_PACKAGE lets vorbis' own find_package(Ogg) resolve to the fetched ogg.
-    include(FetchContent)
-    set(BUILD_TESTING OFF)
-    set(INSTALL_DOCS OFF)
-    set(INSTALL_PKG_CONFIG_MODULE OFF)
-    # ogg/vorbis 1.3.x declare ancient cmake_minimum_required versions CMake 4 refuses outright.
-    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-    FetchContent_Declare(
-        Ogg
-        GIT_REPOSITORY https://github.com/xiph/ogg.git
-        GIT_TAG v1.3.5
-        OVERRIDE_FIND_PACKAGE
-    )
-    FetchContent_MakeAvailable(Ogg)
-    FetchContent_Declare(
-        Vorbis
-        GIT_REPOSITORY https://github.com/xiph/vorbis.git
-        GIT_TAG v1.3.7
-        OVERRIDE_FIND_PACKAGE
-    )
-    FetchContent_MakeAvailable(Vorbis)
-    # vorbis' in-tree build exports plain targets only; the namespaced ones exist just in its
-    # installed config, so alias them here to match what the link lines below expect.
-    foreach(vorbis_tgt vorbis vorbisenc vorbisfile)
-      if (TARGET ${vorbis_tgt} AND NOT TARGET Vorbis::${vorbis_tgt})
-        add_library(Vorbis::${vorbis_tgt} ALIAS ${vorbis_tgt})
-      endif()
-    endforeach()
-    set(ADDITIONAL_LIBRARY_DEPENDENCIES
-        "Ogg::ogg"
-        "Vorbis::vorbis"
-        "Vorbis::vorbisenc"
-        "Vorbis::vorbisfile"
     )
 else()
     find_package(Ogg REQUIRED)
@@ -688,9 +629,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
       if(NOT DEFINED CPU_OPTION)
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
           set(CPU_OPTION -msse2 -mfpmath=sse)
-        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
-          # -mcpu=native asks the compiler about the machine it is running on, which is the wrong
-          # answer in a cross build. The NDK toolchain already targets armv8-a for arm64-v8a.
+        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
           set(CPU_OPTION -mcpu=native)
         endif()
       endif()
@@ -723,12 +662,6 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
   endif()
 endif()
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Android")
-    # The NDK turns format-security into a hard error by default. A generic -Wno-error does not
-    # undo a per-warning -Werror=, so it has to be named: ImGui::Text(label) trips it everywhere.
-    target_compile_options(${PROJECT_NAME} PRIVATE -Wno-error=format-security)
-endif()
-
 add_custom_command(
 	TARGET ${PROJECT_NAME} POST_BUILD
 	COMMENT "Copying asset yamls..."
@@ -736,10 +669,7 @@ add_custom_command(
 	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/" "$<TARGET_FILE_DIR:Starship>/assets/"
 )
 
-# Android: no host-tool builds inside the cross build - sf64.o2r and starship.o2r come from
-# the desktop build and ship in the APK assets, so TorchExternal and the extract targets are
-# skipped. Torch itself still links into the game for on-device o2r generation.
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
 include(ExternalProject)
 ExternalProject_Add(TorchExternal
 	PREFIX TorchExternal

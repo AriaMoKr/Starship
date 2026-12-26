@@ -24,8 +24,6 @@ void Coop_ResetPlayer2Loadout(void);
 #include "assets/ast_area_6.h"
 #include "assets/ast_zoness.h"
 #include "port/hooks/Events.h"
-#include "vr_menu.h"
-#include "port/vr/vr.h"
 
 extern float gCurrentScreenWidth;
 extern float gCurrentScreenHeight;
@@ -3036,8 +3034,8 @@ void Play_Init(void) {
         Coop_GoldRingsLevelStart();
     }
     if (gCoopMode) {
-        // 2, 3 or 4 players. In VR always 2: Player 1 in the headset, Player 2 on the desktop window
-        gCamCount = vr_is_active() ? 2 : CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
+        // 2, 3 or 4 players
+        gCamCount = CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
     }
 
     for (i = TEAM_ID_FALCO; i < TEAM_ID_MAX; i++) {
@@ -4150,6 +4148,8 @@ static f32 sCoopOffset[4];         // each player's offset from the track
 static f32 sCoopRecoverVel[4];     // how fast each player is easing back into formation
 static f32 sCoopCamOffset[4];      // the offset each player's camera was last shifted by
 static f32 sCoopCullEyeZ = 0.0f;
+static s32 sCoopCullSideCount = 0;  // how many of sCoopCullSidePlayer count this frame
+static s32 sCoopCullSidePlayer[4];  // the other players (2-4) whose cameras count for the sideways culling
 
 // Tuning, read from the settings file once per frame so it can be adjusted for testing (not shown in the menu)
 static f32 sCoopMaxAhead = 700.0f;     // furthest a player can get ahead of the formation
@@ -4178,6 +4178,24 @@ bool Coop_SeparatePace(void) {
 // frame in Coop_FrameStart)
 f32 Coop_CullEyeZ(void) {
     return sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+}
+
+// How far an object is off to the side of the nearest player's camera, for the on-rails culling (Scenery_Move,
+// Sprite_Move): the further out, the sooner it is cleared. Player 1's camera plus every other flying player's (worked
+// out once per frame in Coop_FrameStart), so a building next to a player out on one side isn't cleared early because
+// Player 1 is far over on the other. Single player: Player 1's camera, as before.
+f32 Coop_CullSideDist(f32 x) {
+    f32 dist = fabsf(x - gPlayer[0].cam.eye.x);
+    s32 k;
+
+    for (k = 0; k < sCoopCullSideCount; k++) {
+        f32 d = fabsf(x - gPlayer[sCoopCullSidePlayer[k]].cam.eye.x);
+
+        if (d < dist) {
+            dist = d;
+        }
+    }
+    return dist;
 }
 
 // The players' boost (or brake) that sets the formation's pace. Players in a somersault don't count.
@@ -4264,6 +4282,15 @@ static void Coop_FrameStart(void) {
         for (i = 1; i < gCamCount; i++) {
             if (Coop_PlayerActive(i) && (gPlayer[i].cam.eye.z > sCoopCullEyeZ)) {
                 sCoopCullEyeZ = gPlayer[i].cam.eye.z;
+            }
+        }
+    }
+
+    sCoopCullSideCount = 0;
+    if (gCoopMode && (gCamCount >= 2)) {
+        for (i = 1; i < gCamCount; i++) {
+            if (Coop_PlayerActive(i)) {
+                sCoopCullSidePlayer[sCoopCullSideCount++] = i;
             }
         }
     }
@@ -5620,13 +5647,7 @@ void Player_ArwingBoost(Player* player) {
             player->somersault = true;
             if (gLevelMode == LEVELMODE_ON_RAILS) {
                 player->savedAlternateView = player->alternateView;
-                // The stock game kicks to the external camera for the loop because its flat cockpit cam
-                // can't follow one. VR Cockpit mode stays seated: the VR loop cam pitches the view with
-                // the ship (the cockpit camera itself only tracks rot.x, not aerobaticPitch).
-                // @vrcoop: the headset is Player 1's; Player 2 (on the desktop window) loops as usual.
-                if (!(vr_is_active() && (vr_get_view_mode() == VR_VIEW_COCKPIT) && (player->num == 0))) {
-                    player->alternateView = false;
-                }
+                player->alternateView = false;
             }
             player->unk_014 = player->unk_018 = 0.0f;
             if (player->aerobaticPitch > 340.0f) {
@@ -6589,27 +6610,6 @@ void Player_Update(Player* player) {
                 player->unk_014 = 0.1f;
             }
 
-            // VR: Cockpit is its own view mode, so keep the game's in-cockpit camera (alternateView) locked
-            // to it - selecting VR_VIEW_COCKPIT turns it on, any other mode turns it off - instead of the
-            // manual C-Up toggle above. Same eligibility as that toggle (Arwing, or versus Landmaster).
-            // All-range battles keep the in-ship camera too: the stock C-Up view has no on-rails gate, so
-            // neither does this - the interior art doesn't exist off-rails, but staying inside the ship
-            // beats being thrown to the chase camera mid-battle (the immersion break testers reported).
-            // @vrcoop: only Player 1's, who wears the headset; Player 2 keeps the C-Up toggle.
-            if (vr_is_active() && (player->num == 0) && !player->somersault &&
-                ((player->form == FORM_ARWING) || (gVersusMode && (player->form == FORM_LANDMASTER)))) {
-                s32 wantCockpit = (vr_get_view_mode() == VR_VIEW_COCKPIT);
-
-                if (player->alternateView != wantCockpit) {
-                    player->alternateView = wantCockpit;
-                    AUDIO_PLAY_SFX(wantCockpit ? NA_SE_VIEW_MOVE_IN : NA_SE_VIEW_MOVE_OUT, gDefaultSfxSource, 4);
-                    if (!wantCockpit && (gLevelMode == LEVELMODE_ON_RAILS)) {
-                        player->camRoll = 0.0f;
-                    }
-                    player->unk_014 = 0.1f;
-                }
-            }
-
             switch (gLevelMode) {
                 case LEVELMODE_ON_RAILS:
                     gLoadLevelObjects = true;
@@ -6815,16 +6815,6 @@ void Player_Update(Player* player) {
                             gNextGameState = GSTATE_MAP;
                             gLastGameState = GSTATE_PLAY;
                             gDrawMode = DRAW_NONE;
-                            break;
-                        // VR: "TO TITLE" in the VR options menu (VrGame_ExitLevel). Same sequence the
-                        // training level uses to hand control back to the main menu, minus its level check.
-                        case 9:
-                            gGameState = GSTATE_MENU;
-                            gNextGameStateTimer = 2;
-                            gOptionMenuStatus = OPTION_WAIT;
-                            gDrawMode = DRAW_NONE;
-                            gLastGameState = GSTATE_PLAY;
-                            gStarCount = 0;
                             break;
                         default:
                             gDrawMode = DRAW_NONE;
@@ -8186,9 +8176,8 @@ void Play_Main(void) {
                 Play_Update();
             }
 
-            // Skip the level-start intro fly-in with START. Vanilla only allows this once the planet has
-            // been cleared (normalClear); gSkipLevelIntro (default on) drops that requirement so you can
-            // skip it on a fresh save too - handy in VR where sitting through every intro gets old fast.
+            // START skips a level's opening flight. The original only allows it once the planet has been cleared;
+            // "Skippable level intro" (gSkipLevelIntro, on by default) allows it from the start.
             if ((gControllerPress[gMainController].button & START_BUTTON) &&
                 (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO) &&
                 (CVarGetInteger("gSkipLevelIntro", 1) ||
@@ -8222,9 +8211,6 @@ void Play_Main(void) {
             break;
 
         case PLAY_PAUSE:
-            // VR options overlay: opens on Z while paused, and when open it consumes pad 0 below so the
-            // reticle toggle / unpause don't also fire. No-op outside VR or when the overlay is closed.
-            VrMenu_Update();
             Object_LoadLevelObjectsPaused(); // @coop: the scenery draw distance slider works in the pause menu
             if (!gVersusMode) {
                 if ((gControllerPress[gMainController].button & R_TRIG) && (gPlayer[0].form != FORM_BLUE_MARINE) &&
@@ -8255,51 +8241,4 @@ void Play_Main(void) {
             gPauseEnabled = true;
             break;
     }
-}
-
-// VR: is the player-1 camera under cinematic/cutscene control right now (not free flight)? The VR engine
-// loop routes these to the flat head-locked panel instead of stereo, so scripted camera sweeps (level
-// intros, level-complete fly-bys, warp-zone entries, boss set-pieces, the ship going down) don't drag
-// the view around in the headset. ACTIVE / U_TURN / NEXT are the player-driven flight states -> stereo.
-s32 VrGame_IsCinematic(void) {
-    if (gPlayer == NULL) {
-        return 1;
-    }
-    switch (gPlayer[0].state) {
-        case PLAYERSTATE_ACTIVE:
-        case PLAYERSTATE_U_TURN:
-        case PLAYERSTATE_NEXT:
-            return 0;
-        default:
-            return 1;
-    }
-}
-
-// Step to the next VR view mode (right stick click - motion controller or gamepad). Cockpit is
-// selectable everywhere: all-range battles use the game's own in-ship camera (no interior art
-// off-rails, but you stay inside the ship instead of snapping to the chase camera).
-void VrGame_CycleViewMode(void) {
-    vr_set_view_mode((vr_get_view_mode() + 1) % 5);
-}
-
-// Leave the level from the pause menu: toTitle 0 = back to the Lylat map (where the level select
-// lives), 1 = back to the main menu. Rides the game's OWN end-of-level path rather than forcing a
-// game state - PLAYERSTATE_NEXT fades the screen to black and then runs the full teardown (object
-// data, audio voice, ring counts) before dispatching on gFadeoutType, so the map/menu is entered
-// exactly as it is at the end of a mission. Unpauses so that state machine can actually run.
-void VrGame_ExitLevel(s32 toTitle) {
-    Player* player = &gPlayer[0];
-
-    if ((gGameState != GSTATE_PLAY) || (player->state == PLAYERSTATE_NEXT)) {
-        return; // already leaving, or not in a level
-    }
-    player->state = PLAYERSTATE_NEXT;
-    player->csTimer = 0;
-    player->csState = 0;
-    Audio_FadeOutAll(10);
-    gFillScreenRed = gFillScreenGreen = gFillScreenBlue = 0;
-    gFillScreenAlphaTarget = 255;
-    gFillScreenAlphaStep = 16; // PLAYERSTATE_NEXT sets the target but not the step
-    gFadeoutType = toTitle ? 9 : 4; // 9 = the VR menu's "to the main menu" (see Play_Update)
-    gPlayState = PLAY_UPDATE;
 }

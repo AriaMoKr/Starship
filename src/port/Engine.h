@@ -34,6 +34,7 @@ class GameEngine {
     static bool GenAssetFile(bool exitOnFail = true);
     static bool GenAssetFileFromPath(const std::string& romPath);
     static void Create();
+    static void VR_StartIfAsked(); // @vrcoop
     static void HandleAudioThread();
     static void StartAudioFrame();
     static void EndAudioFrame();
@@ -64,6 +65,13 @@ void* GameEngine_Malloc(size_t size);
 bool GameEngine_HasVersion(SF64Version ver);
 void GameEngine_ProcessGfxCommands(Gfx* commands);
 float GameEngine_GetAspectRatio();
+// @vrcoop: VR, the way Starship-VR draws it (src/port/vr/VRManager.h)
+// True while rendering stereoscopically to a VR headset
+bool VR_IsActive(void);
+// Reports the roll of the gameplay camera for the current frame, so VR can keep the horizon level
+void VR_SetCameraRoll(float degrees);
+// Tangent of the angle from the middle of the 2D screen to its top edge
+float VR_ScreenHalfHeightTan(void);
 uint8_t GameEngine_OTRSigCheck(const char* imgData);
 uint32_t OTRGetCurrentWidth(void);
 uint32_t OTRGetCurrentHeight(void);

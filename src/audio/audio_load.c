@@ -625,9 +625,7 @@ void AudioLoad_RelocateFont(s32 fontId, uintptr_t fontBaseAddr, SampleBankRelocI
 }
 
 void AudioLoad_SyncDma(uintptr_t devAddr, u8* ramAddr, u32 size, s32 medium) {
-    // devAddr is a uintptr_t standing in for the N64's ROM address. Android's fortified string.h
-    // declares memcpy with overloads, so an integer there is a hard error rather than a warning.
-    memcpy(ramAddr, (const void*) devAddr, size);
+    memcpy(ramAddr, devAddr, size);
 
     return;
     size = ALIGN16(size);
@@ -936,7 +934,7 @@ s32 AudioLoad_SlowLoadSample(s32 fontId, u8 instId, s8* status) {
     slowLoad->bytesRemaining = ALIGN16(sample->size);
     slowLoad->ramAddr = slowLoad->curRamAddr;
     slowLoad->curDevAddr = GameEngine_Malloc(sample->size * 2);
-    memcpy((void*) slowLoad->curDevAddr, sample->sampleAddr, sample->size);
+    memcpy(slowLoad->curDevAddr, sample->sampleAddr, sample->size);
     slowLoad->medium = sample->medium;
     slowLoad->seqOrFontId = fontId;
     slowLoad->instId = instId;
