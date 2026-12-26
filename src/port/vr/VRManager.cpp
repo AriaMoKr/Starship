@@ -170,6 +170,8 @@ struct State {
     bool menuOpen = false;
     bool menuToggleHeld = false;
     bool menuToggleRequested = false;
+    bool menuCloseRequested = false; // once the pointer's button is let go
+    bool menuDrawing = false;        // what is being drawn is the headset's menu, not the monitor's
     XrPosef panelPose = { { 0, 0, 0, 1 }, { 0, 0, -kPanelDistanceM } };
     bool pointerValid = false;
     float pointerX = 0.0f;
@@ -719,6 +721,20 @@ void SetAxis(SDL_GameControllerAxis axis, Sint16 value) {
     SDL_JoystickSetVirtualAxis(sState.virtualJoystick, axis, value);
 }
 
+// Closes the monitor's own menu (F1). The headset's is another one: opening it changes nothing on the monitor, which
+// goes on showing the other players' picture
+void HideMonitorMenu() {
+    auto window = Ship::Context::GetInstance()->GetWindow();
+    auto bar = window->GetGui()->GetMenuBar();
+    if ((bar == nullptr) || !bar->IsVisible()) {
+        return;
+    }
+    bar->Hide();
+    if (window->IsFullscreen()) {
+        window->SetMouseCapture(!(window->GetGui()->GetMenuOrMenubarVisible() || window->ShouldForceCursorVisibility()));
+    }
+}
+
 void ReleaseVirtualGamepad() {
     for (int b = 0; b <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT; b++) {
         SDL_JoystickSetVirtualButton(sState.virtualJoystick, b, SDL_RELEASED);
@@ -779,6 +795,9 @@ void UpdateInput(XrTime time) {
         UpdatePointer(time);
         sState.pointerDown = GetFloat(sState.triggerAction, right) > 0.5f || GetBool(sState.buttonA);
         sState.pointerWheel = fabsf(look.y) > 0.3f ? look.y * 0.5f : 0.0f;
+        if (sState.menuCloseRequested && !sState.pointerDown) {
+            sState.menuToggleRequested = true;
+        }
         return;
     }
 
@@ -860,8 +879,14 @@ void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
             sState.sessionRunning = false;
             break;
         case XR_SESSION_STATE_EXITING:
+            // The player quit from the headset's own menu (Meta's Quit), or its software was closed. Close the game too,
+            // like the menu's Quit: it would carry on on the monitor, unseen
+            sState.sessionRunning = false;
+            VR_LOG_INFO("Quit from the headset's own menu: closing the game");
+            Ship::Context::GetInstance()->GetWindow()->Close();
+            break;
         case XR_SESSION_STATE_LOSS_PENDING:
-            // (The game carries on on the monitor)
+            // (The headset is gone. The game carries on on the monitor)
             sState.sessionRunning = false;
             break;
         default:
@@ -1042,8 +1067,10 @@ void RenderPanel() {
     sState.ctx->ClearRenderTargetView(sState.panelStage.rtv, clear);
 
     auto gui = Ship::Context::GetInstance()->GetWindow()->GetGui();
+    sState.menuDrawing = true;
     gui->DrawPanel((float)kPanelWidthPx, (float)kPanelHeightPx, sState.pointerValid ? sState.pointerX : -FLT_MAX,
                    sState.pointerValid ? sState.pointerY : -FLT_MAX, sState.pointerDown, sState.pointerWheel);
+    sState.menuDrawing = false;
 
     ID3D11RenderTargetView* noRtv = nullptr;
     sState.ctx->OMSetRenderTargets(1, &noRtv, nullptr);
@@ -1198,11 +1225,19 @@ bool Init(void* d3dDevice, void* d3dContext) {
 
     sState.views.fill({ XR_TYPE_VIEW });
     sState.initialized = true;
+    HideMonitorMenu(); // always starts closed, even if it was open when the game was last closed
+    // "Menubar Controller Navigation" lets a gamepad open the monitor's menu, and takes all gamepads away from the game
+    // while it's open: one press of another player's View button would stop everybody, the headset's player included. In
+    // VR it does nothing
+    Ship::Context::GetInstance()->GetWindow()->GetGui()->TurnOffGamepadMenu();
     VR_LOG_INFO("OpenXR started%s", sState.frameControllers ? " (Steam Frame controllers known)" : "");
     return true;
 }
 
 void Shutdown() {
+    if (sState.menuOpen) {
+        Ship::Context::GetInstance()->GetWindow()->GetGui()->ClosePanel();
+    }
     if (sState.virtualJoystick != nullptr) {
         SDL_JoystickClose(sState.virtualJoystick);
         SDL_JoystickDetachVirtual(sState.virtualJoystickId);
@@ -1247,6 +1282,13 @@ uint32_t GetRefreshRate() {
 
 bool MenuOpen() {
     return sState.initialized && sState.menuOpen;
+}
+
+void CloseMenu() {
+    // (not when a question is answered on the monitor)
+    if (sState.menuDrawing) {
+        sState.menuCloseRequested = true;
+    }
 }
 
 int32_t VirtualGamepadId() {
@@ -1305,14 +1347,14 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     UpdateInput(frameState.predictedDisplayTime);
     if (sState.menuToggleRequested) {
         sState.menuToggleRequested = false;
+        sState.menuCloseRequested = false;
         sState.menuOpen = !sState.menuOpen;
         if (sState.menuOpen) {
             PlacePanel();
-            auto gui = Ship::Context::GetInstance()->GetWindow()->GetGui();
-            if (gui->GetMenuBar() && !gui->GetMenuBar()->IsVisible()) {
-                gui->GetMenuBar()->ToggleVisibility();
-            }
+        } else {
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->ClosePanel();
         }
+        VR_LOG_INFO("Menu %s", sState.menuOpen ? "opened" : "closed");
     }
 
     std::array<XrCompositionLayerProjectionView, kEyeCount> projectionViews;
@@ -1465,6 +1507,8 @@ void* GetMirrorTexture(int*, int*) {
 }
 bool MenuOpen() {
     return false;
+}
+void CloseMenu() {
 }
 int32_t VirtualGamepadId() {
     return -1;

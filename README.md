@@ -36,7 +36,15 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 **VR**
 
+- **It also starts by itself without SteamVR**, for example with a Quest over Link.
+- **The headset has a menu of its own.** It always starts closed, picks what you point at, and doesn't show on the
+  monitor, where the other players go on seeing their picture.
+- **Reset and Quit ask first** in the headset, because they end the game for every player.
+- **Quitting in the headset's own menu** (Meta's Quit, for example) closes the game.
 - **Auto resolution** goes by the headset's own frames, so it no longer lowers a headset's resolution for nothing.
+- **The menus don't get in anybody's way.** A gamepad's View button no longer opens the monitor's menu in VR, which
+  stopped everybody's controls, and two quick trigger pulls beside the headset's menu no longer change the number of
+  players.
 
 ## VR and split screen at the same time
 
@@ -50,8 +58,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
   each eye, so the headset looks exactly like the monitor.
 - **Everyone has their own controller.** The VR controllers are Player 1 (Steam Frame, Meta Touch or Pico: right grip
   boosts, left grip brakes); gamepads are Players 2 to 4 on the monitor, in any co-op layout.
-- **It just works.** Start SteamVR with your headset on, then the game: it goes into VR by itself. Without SteamVR it's
-  plain co-op on the monitor, and it never starts SteamVR on its own.
+- **It just works.** Get your headset ready (Meta Quest Link, Air Link, Virtual Desktop or SteamVR), then start the game:
+  it goes into VR by itself. Without a headset it's plain co-op on the monitor, and it never starts SteamVR on its own.
   **Start in VR** in the **VR** menu (F1) can change that, and `--vr` or `--novr` choose for one start.
 - **Stays smooth.** Auto resolution lowers the resolution a little at a time if the PC can't keep up, the monitor's first
   and the headset's last. Frame smoothing runs on the monitor too.
@@ -226,9 +234,10 @@ Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.m
 cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
 co-op nor VR.
 
-The changes to libultraship are kept as four patches. CMake applies them to the `libultraship` submodule when you
+The changes to libultraship are kept as five patches. CMake applies them to the `libultraship` submodule when you
 configure, in this order: `patches/libultraship-coop-unleashed.patch` (Co-op Unleashed), `libultraship-frame-vr.patch`
-(its VR), `libultraship-coop-views.patch` and `libultraship-texture-cache.patch` (this fork's fixes). On Windows it also installs the OpenXR loader through vcpkg.
+(its VR), `libultraship-coop-views.patch`, `libultraship-texture-cache.patch` and `libultraship-vr-menu.patch` (this
+fork's fixes). On Windows it also installs the OpenXR loader through vcpkg.
 
 [tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
 second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.

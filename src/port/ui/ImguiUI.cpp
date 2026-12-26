@@ -355,7 +355,7 @@ void DrawSettingsMenu(){
             UIWidgets::Spacer(0);
 
             UIWidgets::CVarCheckbox("Menubar Controller Navigation", "gControlNav", {
-                .tooltip = "Allows controller navigation of the SOH menu bar (Settings, Enhancements,...)\nCAUTION: This will disable game inputs while the menubar is visible.\n\nD-pad to move between items, A to select, and X to grab focus on the menu bar"
+                .tooltip = "Allows controller navigation of the SOH menu bar (Settings, Enhancements,...)\nCAUTION: This will disable game inputs while the menubar is visible.\n\nD-pad to move between items, A to select, and X to grab focus on the menu bar\n\nIt does nothing in VR, where the headset has a menu of its own"
             });
 
             UIWidgets::CVarCheckbox("Invert Y Axis", "gInvertYAxis",{
@@ -584,10 +584,74 @@ void DrawMenuBarIcon() {
     }
 }
 
+// @vrcoop: in VR, Reset and Quit ask first. In the headset the pointer can slip, and either one ends the game for every
+// player. Without a headset both work at once.
+static bool sAskReset = false; // the question is about Reset, not Quit
+static bool sAskNow = false;
+
+static void ResetOrQuit(bool reset) {
+    if (reset) {
+        gNextGameState = GSTATE_BOOT;
+    } else {
+        Ship::Context::GetInstance()->GetWindow()->Close();
+    }
+}
+
+static void AskOrDo(bool reset) {
+    if (VR::IsActive()) {
+        sAskReset = reset;
+        sAskNow = true;
+    } else {
+        ResetOrQuit(reset);
+    }
+}
+
+// Called after the menu bar, in the same window, so OpenPopup and BeginPopupModal share one ID. (The headset and the
+// monitor each have their own menu, so the question is only where it was asked.)
+static void DrawQuestion() {
+    static const char* kPopupId = "##ResetOrQuit";
+    const bool asked = sAskNow;
+    if (asked) {
+        sAskNow = false;
+        ImGui::OpenPopup(kPopupId);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kPopupId, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
+                                    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+    if (ImGui::IsWindowAppearing() && !asked) {
+        // The menu was closed with the question up, and is open again: drop it
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    const ImVec2 buttonSize(ImGui::GetFontSize() * 9.0f, ImGui::GetFontSize() * 2.5f);
+    ImGui::TextUnformatted(sAskReset ? "Reset the game?" : "Quit the game?");
+    if (CVarGetInteger("gCoopSplitscreen", 0) != 0) {
+        ImGui::TextUnformatted("This ends the game for every player.");
+    }
+    ImGui::Spacing();
+    const bool keepPlaying = ImGui::Button("Keep playing", buttonSize);
+    ImGui::SameLine();
+    const bool confirmed = ImGui::Button(sAskReset ? "Reset" : "Quit", buttonSize);
+    if (keepPlaying || confirmed) {
+        ImGui::CloseCurrentPopup();
+        SPDLOG_INFO("[VR] {} asked first; the answer: {}", sAskReset ? "Reset" : "Quit",
+                    confirmed ? "yes" : "keep playing");
+        if (confirmed) {
+            ResetOrQuit(sAskReset);
+        }
+        VR::CloseMenu();
+    }
+    ImGui::EndPopup();
+}
+
 void DrawGameMenu() {
     if (UIWidgets::BeginMenu("Starship")) {
         if (UIWidgets::MenuItem("Reset", "F4")) {
-            gNextGameState = GSTATE_BOOT;
+            AskOrDo(true);
         }
 #if !defined(__SWITCH__) && !defined(__WIIU__)
 
@@ -597,7 +661,7 @@ void DrawGameMenu() {
 #endif
 
         if (UIWidgets::MenuItem("Quit")) {
-            Ship::Context::GetInstance()->GetWindow()->Close();
+            AskOrDo(false);
         }
         ImGui::EndMenu();
     }
@@ -605,14 +669,14 @@ void DrawGameMenu() {
 
 // @vrcoop: the headset's settings (Starship-VR, RionRage's Steam Frame edition). The rest (post effects, lights, draw
 // distance, fade-in, ground flicker fix) are the co-op game's own menus, the same for the headset and the monitor
-static const char* vrModes[] = { "Auto (when SteamVR is running)", "Always", "Never" };
+static const char* vrModes[] = { "Auto (when a headset is ready)", "Always", "Never" };
 
 void DrawVRMenu() {
     if (UIWidgets::BeginMenu("VR")) {
         UIWidgets::CVarCombobox("Start in VR", "gVR.Mode", vrModes, {
-            .tooltip = "Auto: the game starts in the headset when SteamVR is already running with a headset, and on the "
-                       "monitor otherwise. Always: starts SteamVR if needed. Never: the monitor only (also --novr). "
-                       "Takes effect the next time the game starts",
+            .tooltip = "Auto: the game starts in the headset when one is ready, such as a Quest over Link, and on the "
+                       "monitor otherwise. With SteamVR, only when that's already running. Always: starts SteamVR if "
+                       "needed. Never: the monitor only (also --novr). Takes effect the next time the game starts",
             .defaultIndex = 0,
         });
         if (!VR::IsActive()) {
@@ -1590,4 +1654,5 @@ void GameMenuBar::DrawElement() {
 
         ImGui::EndMenuBar();
     }
+    DrawQuestion();
 }

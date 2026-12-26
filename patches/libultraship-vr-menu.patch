@@ -1,0 +1,206 @@
+diff --git a/src/controller/controldeck/ControlDeck.cpp b/src/controller/controldeck/ControlDeck.cpp
+index 6d44df4..5d82214 100644
+--- a/src/controller/controldeck/ControlDeck.cpp
++++ b/src/controller/controldeck/ControlDeck.cpp
+@@ -72,7 +72,7 @@ bool ControlDeck::AllGameInputBlocked() {
+ bool ControlDeck::GamepadGameInputBlocked() {
+     // block controller input when using the controller to navigate imgui menus
+     return AllGameInputBlocked() || Context::GetInstance()->GetWindow()->GetGui()->GetMenuOrMenubarVisible() &&
+-                                        CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0);
++                                        Context::GetInstance()->GetWindow()->GetGui()->GamepadMenu();
+ }
+ 
+ bool ControlDeck::KeyboardGameInputBlocked() {
+diff --git a/src/window/gui/Gui.cpp b/src/window/gui/Gui.cpp
+index 105367d..820c94f 100644
+--- a/src/window/gui/Gui.cpp
++++ b/src/window/gui/Gui.cpp
+@@ -149,7 +149,7 @@ void Gui::Init(GuiWindowInitData windowImpl) {
+         mImGuiIo->ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+     }
+ 
+-    if (CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0) && GetMenuOrMenubarVisible()) {
++    if (GamepadMenu() && GetMenuOrMenubarVisible()) {
+         mImGuiIo->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+     } else {
+         mImGuiIo->ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+@@ -318,6 +318,15 @@ void Gui::HandleWindowEvents(WindowEvent event) {
+     }
+ }
+ 
++bool Gui::GamepadMenu() {
++    return !mGamepadMenuOff && CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0);
++}
++
++void Gui::TurnOffGamepadMenu() {
++    mGamepadMenuOff = true;
++    BlockGamepadNavigation();
++}
++
+ bool Gui::GamepadNavigationEnabled() {
+     return mImGuiIo->ConfigFlags & ImGuiConfigFlags_NavEnableGamepad;
+ }
+@@ -327,7 +336,7 @@ void Gui::BlockGamepadNavigation() {
+ }
+ 
+ void Gui::UnblockGamepadNavigation() {
+-    if (CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0) && GetMenuOrMenubarVisible()) {
++    if (GamepadMenu() && GetMenuOrMenubarVisible()) {
+         mImGuiIo->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+     }
+ }
+@@ -538,7 +547,7 @@ void Gui::DrawMenu() {
+     ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None | ImGuiDockNodeFlags_NoDockingInCentralNode);
+ 
+     if (ImGui::IsKeyPressed(TOGGLE_BTN, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+-        (ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false) && CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0))) {
++        (ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false) && GamepadMenu())) {
+         if ((ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false)) && GetMenu()) {
+             GetMenu()->ToggleVisibility();
+         } else if ((ImGui::IsKeyPressed(TOGGLE_BTN, false) || ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false)) &&
+@@ -549,7 +558,7 @@ void Gui::DrawMenu() {
+             Context::GetInstance()->GetWindow()->SetMouseCapture(
+                 !(GetMenuOrMenubarVisible() || wnd->ShouldForceCursorVisibility()));
+         }
+-        if (CVarGetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0) && GetMenuOrMenubarVisible()) {
++        if (GamepadMenu() && GetMenuOrMenubarVisible()) {
+             mImGuiIo->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+         } else {
+             mImGuiIo->ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+@@ -831,27 +840,83 @@ void Gui::EndDraw() {
+ 
+ // @vrcoop: the menus alone, into the render target bound now, for the floating panel in the headset (Starship-VR's
+ // way). The pointer is given in panel pixels.
++// The panel is an ImGui context of its own. As one more frame of the monitor's, which it was before, the two took turns:
++// the game's picture on the monitor was new in every frame, so it took the focus and closed any menu that had just been
++// opened, and it wasn't shown yet, so the other players saw grey. The pointer also started from the window's place on the
++// desktop, and the monitor's mouse moved it. Now the monitor doesn't notice the panel, and doesn't show its menu.
+ void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel) {
+-    ImGuiBackendNewFrame();
+-    ImGuiWMNewFrame();
+-    // Replace the window-based display size and mouse state set by the platform backend
+-    mImGuiIo->DisplaySize = ImVec2(width, height);
+-    mImGuiIo->DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+-    mImGuiIo->MouseDrawCursor = true;
+-    mImGuiIo->AddMousePosEvent(pointerX, pointerY);
+-    mImGuiIo->AddMouseButtonEvent(ImGuiMouseButton_Left, pointerDown);
++    ImGuiBackendNewFrame(); // (the renderer's own things, the same for both)
++    ImGuiContext* monitor = ImGui::GetCurrentContext();
++    const ImGuiStyle style = ImGui::GetStyle();
++    const auto now = std::chrono::steady_clock::now();
++    float elapsed = 1.0f / 60.0f;
++    if (mPanel == nullptr) {
++        mPanel = ImGui::CreateContext(mImGuiIo->Fonts);
++    } else {
++        elapsed = std::chrono::duration<float>(now - mPanelDrawn).count();
++    }
++    mPanelDrawn = now;
++
++    ImGui::SetCurrentContext(mPanel);
++    ImGui::GetStyle() = style;
++    ImGuiIO& io = ImGui::GetIO();
++    io.IniFilename = nullptr;
++    io.LogFilename = nullptr;
++    io.ConfigFlags = ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NoMouseCursorChange;
++    io.BackendFlags = mImGuiIo->BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset;
++    io.BackendRendererUserData = mImGuiIo->BackendRendererUserData;
++    io.FontDefault = mImGuiIo->FontDefault;
++    io.FontGlobalScale = mImGuiIo->FontGlobalScale;
++    io.DisplaySize = ImVec2(width, height);
++    io.DeltaTime = elapsed < 0.0001f ? 0.0001f : elapsed > 0.1f ? 0.1f : elapsed;
++    io.MouseDrawCursor = true;
++    io.AddMousePosEvent(pointerX, pointerY);
++    io.AddMouseButtonEvent(ImGuiMouseButton_Left, pointerDown);
+     if (wheel != 0.0f) {
+-        mImGuiIo->AddMouseWheelEvent(0.0f, wheel);
++        io.AddMouseWheelEvent(0.0f, wheel);
+     }
++
+     ImGui::NewFrame();
+-    DrawMenu();
++    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
++    ImGui::SetNextWindowSize(io.DisplaySize);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
++    ImGui::Begin("Panel", nullptr,
++                 ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoDecoration |
++                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_MenuBar);
++    ImGui::PopStyleVar(2);
++    if (GetMenuBar()) {
++        GetMenuBar()->Update();
++        GetMenuBar()->DrawElement(); // whether or not the monitor shows its menu bar
++    }
++    if (GetMenu()) {
++        GetMenu()->Update();
++        GetMenu()->Draw();
++    }
++    for (auto& windowIter : mGuiWindows) {
++        windowIter.second->Update();
++        windowIter.second->Draw();
++    }
++    ImGui::End();
+     ImGui::Render();
+     ImGuiRenderDrawData(ImGui::GetDrawData());
+-    ImGui::EndFrame();
+-    mImGuiIo->MouseDrawCursor = false;
++    ImGui::SetCurrentContext(monitor);
+     CheckSaveCvars();
+ }
+ 
++// @vrcoop: the panel was closed. The next one starts afresh, with no menu left open in it
++void Gui::ClosePanel() {
++    if (mPanel == nullptr) {
++        return;
++    }
++    ImGuiContext* monitor = ImGui::GetCurrentContext();
++    ImGui::SetCurrentContext(mPanel);
++    ImGui::GetIO().BackendRendererUserData = nullptr; // (the renderer goes on for the monitor)
++    ImGui::SetCurrentContext(monitor);
++    ImGui::DestroyContext(mPanel);
++    mPanel = nullptr;
++}
++
+ ImTextureID Gui::GetTextureById(int32_t id) {
+     Fast::GfxRenderingAPI* api = mInterpreter.lock()->GetCurrentRenderingAPI();
+     return api->GetTextureById(id);
+diff --git a/src/window/gui/Gui.h b/src/window/gui/Gui.h
+index 1199f7c..b7bb911 100644
+--- a/src/window/gui/Gui.h
++++ b/src/window/gui/Gui.h
+@@ -4,6 +4,7 @@
+ 
+ #include <imgui.h>
+ #include <imgui_internal.h>
++#include <chrono>
+ #include <memory>
+ #include <string>
+ #include <map>
+@@ -78,6 +79,7 @@ class Gui {
+     // @vrcoop: draws the menus alone into the currently bound render target, for a floating panel in VR. The pointer is
+     // given in panel pixels.
+     void DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel);
++    void ClosePanel();
+     void HandleWindowEvents(WindowEvent event);
+     void SaveConsoleVariablesNextFrame();
+     bool SupportsViewports();
+@@ -108,6 +110,10 @@ class Gui {
+     bool IsMouseOverAnyGuiItem();
+     bool IsMouseOverActivePopup();
+ 
++    // @vrcoop: a gamepad can open and work the menu bar: the setting, unless it's turned off (in VR), which leaves the
++    // setting as it is
++    bool GamepadMenu();
++    void TurnOffGamepadMenu();
+     bool GamepadNavigationEnabled();
+     void BlockGamepadNavigation();
+     void UnblockGamepadNavigation();
+@@ -137,6 +143,9 @@ class Gui {
+     std::map<std::string, std::shared_ptr<GuiWindow>> mGuiWindows;
+     std::weak_ptr<Fast::Interpreter> mInterpreter;
+     unsigned int mStereoLastMouseEvent = 0; // @coop
++    ImGuiContext* mPanel = nullptr;         // @vrcoop: the headset's menu, while it's open
++    std::chrono::steady_clock::time_point mPanelDrawn;
++    bool mGamepadMenuOff = false;
+ 
+   private:
+     GuiWindowInitData mImpl;

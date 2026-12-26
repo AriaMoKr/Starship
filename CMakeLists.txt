@@ -289,12 +289,16 @@ include_directories(
 #                                      shows them as sharp and as bright as Direct3D
 #   libultraship-texture-cache.patch   libultraship's own later fix for a rare crash: a texture that was removed from
 #                                      the cache was still written to, in memory that belonged to something else by then
+#   libultraship-vr-menu.patch         Aria's fix for the headset's menu: it is drawn apart from the monitor's, so its
+#                                      menus open, its pointer goes where the controller points, and the monitor goes on
+#                                      showing the game. In VR, gamepads can't open the monitor's menu
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-frame-vr.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-views.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-menu.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})

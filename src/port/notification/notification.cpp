@@ -1,10 +1,12 @@
 
 #include "notification.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <imgui_internal.h>
 #include "macros.h"
 #include <libultraship/libultraship.h>
+#include "port/vr/VRManager.h"
 
 extern "C" bool gCoopRestartAfterExit;
 extern "C" void SaveState_Request(int what);
@@ -13,6 +15,12 @@ namespace Notification {
 
 static uint32_t nextId = 0;
 static std::vector<Options> notifications = {};
+
+// @vrcoop: in seconds. Not ImGui's time: the headset's menu has its own ImGui context, which draws the notes too, and
+// its time starts when the menu is opened
+static double Now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 // @coop: a new player count needs a fresh start, so the game restarts by itself a few seconds after the count was
 // last changed (time to double-tap through the counts first). Back at the count it started with: no restart.
@@ -41,7 +49,7 @@ void CoopPlayerCountChanged(bool announce) {
                .remainingTime = 3.0f });
         return;
     }
-    sCoopRestartAt = ImGui::GetTime() + kCoopRestartDelay;
+    sCoopRestartAt = Now() + kCoopRestartDelay;
     if (announce) {
         int n = CoopPlayerCount();
         Emit({ .prefix = "Players:",
@@ -57,7 +65,7 @@ static void CoopRestartTick() {
     if (sCoopStartCount < 0) {
         sCoopStartCount = CoopPlayerCount();
     }
-    if ((sCoopRestartAt < 0.0) || (ImGui::GetTime() < sCoopRestartAt)) {
+    if ((sCoopRestartAt < 0.0) || (Now() < sCoopRestartAt)) {
         return;
     }
     sCoopRestartAt = -1.0;
@@ -72,8 +80,11 @@ static void CoopRestartTick() {
 
 // @coop: double-tap (or double-click) the game screen to cycle 1, 2, 3, 4 players, with a note saying what it did.
 // Not on a menu or window (those get the clicks). Co-op > "Double-tap for player count"
+// @vrcoop: nor in VR. In the headset's menu the trigger is the mouse button, so two quick pulls beside the menu would do
+// it, and the game would restart for everybody.
 static void CoopDoubleTapPlayers() {
-    if (!CVarGetInteger("gCoopDoubleTap", 1) || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    if (VR::IsActive() || !CVarGetInteger("gCoopDoubleTap", 1) ||
+        !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         return;
     }
     // The game picture sits in a full-screen dock window, so "over the game" means that window or nothing
@@ -214,11 +225,16 @@ void Window::Draw() {
 
 
 void Window::UpdateElement() {
+    static double sLast = Now();
+    const double now = Now();
+    const float elapsed = (float)(now - sLast);
+    sLast = now;
+
     for (int index = 0; index < notifications.size(); ++index) {
         auto& notification = notifications[index];
 
         // decrement remainingTime
-        notification.remainingTime -= ImGui::GetIO().DeltaTime;
+        notification.remainingTime -= elapsed;
 
         // remove notification if it has expired
         if (notification.remainingTime <= 0) {

@@ -32,6 +32,8 @@ void EndGameFrame();
 void* GetMirrorTexture(int* width, int* height);
 // The menu panel is open in the headset
 bool MenuOpen();
+// Closes it, once the button that was pressed in it is let go (the game would take the press for a shot or a roll)
+void CloseMenu();
 // The SDL joystick fed by the headset's controllers (-1: none)
 int32_t VirtualGamepadId();
 } // namespace VR

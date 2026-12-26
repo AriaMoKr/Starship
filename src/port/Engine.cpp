@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include <algorithm>
+#include <cwctype>
 #include <array>
 #include <map>
 #include "CoopGamepads.h"
@@ -350,8 +351,31 @@ void GameEngine::Create() {
     VR_StartIfAsked();
 }
 
-// @vrcoop: is SteamVR running? (Asking OpenXR for a headset starts SteamVR when it's the OpenXR runtime, so Auto only
-// asks when it's already up.)
+// @vrcoop: which program answers when the game asks OpenXR for a headset
+enum class VrRuntime { None, SteamVR, Other };
+static VrRuntime VR_FindRuntime() {
+#ifdef _WIN32
+    // Where the OpenXR loader looks: an environment variable first, then the registry
+    wchar_t path[1024];
+    const DWORD length = GetEnvironmentVariableW(L"XR_RUNTIME_JSON", path, (DWORD) std::size(path));
+    if ((length == 0) || (length >= std::size(path))) {
+        DWORD size = sizeof(path);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime", RRF_RT_REG_SZ, nullptr,
+                         path, &size) != ERROR_SUCCESS) {
+            return VrRuntime::None;
+        }
+    }
+    // (SteamVR's is ...\SteamVR\steamxr_win64.json)
+    std::wstring name = path;
+    std::transform(name.begin(), name.end(), name.begin(), [](wchar_t c) { return (wchar_t) towlower(c); });
+    return (name.find(L"steamxr") != std::wstring::npos) ? VrRuntime::SteamVR : VrRuntime::Other;
+#else
+    return VrRuntime::None;
+#endif
+}
+
+// @vrcoop: is SteamVR running? (Asking OpenXR for a headset starts SteamVR when it's the OpenXR runtime, so then Auto
+// only asks when it's already up.)
 static bool VR_SteamVRRunning() {
 #ifdef _WIN32
     bool found = false;
@@ -370,9 +394,10 @@ static bool VR_SteamVRRunning() {
 #endif
 }
 
-// @vrcoop: the headset (Starship-VR's way). "VR" setting gVR.Mode: 0 Auto (when SteamVR is already running and finds a
-// headset), 1 Always (starts SteamVR if needed), 2 Never. --vr starts it whatever the setting, --novr keeps the game on
-// the monitor. It needs the Direct3D 11 renderer; otherwise, or without a headset, the game stays on the monitor.
+// @vrcoop: the headset (Starship-VR's way). "VR" setting gVR.Mode: 0 Auto (when a headset is ready, such as a Quest over
+// Link; with SteamVR only when that's already running), 1 Always (starts SteamVR if needed), 2 Never. --vr starts it
+// whatever the setting, --novr keeps the game on the monitor. It needs the Direct3D 11 renderer; otherwise, or without a
+// headset, the game stays on the monitor.
 void GameEngine::VR_StartIfAsked() {
     int mode = CVarGetInteger("gVR.Mode", 0);
     if (CVarGetInteger("gVR.Enabled", 0) != 0) {
@@ -390,9 +415,16 @@ void GameEngine::VR_StartIfAsked() {
     if (mode == 2) {
         return;
     }
-    if ((mode == 0) && !VR_SteamVRRunning()) {
-        SPDLOG_INFO("VR: SteamVR isn't running, so the game starts on the monitor (VR setting: Auto)");
-        return;
+    if (mode == 0) {
+        const VrRuntime runtime = VR_FindRuntime();
+        if (runtime == VrRuntime::None) {
+            SPDLOG_INFO("VR: this PC has no OpenXR runtime, so the game starts on the monitor (VR setting: Auto)");
+            return;
+        }
+        if ((runtime == VrRuntime::SteamVR) && !VR_SteamVRRunning()) {
+            SPDLOG_INFO("VR: SteamVR isn't running, so the game starts on the monitor (VR setting: Auto)");
+            return;
+        }
     }
     auto interpreter = GameEngine_GetInterpreter();
     auto rapi = (interpreter != nullptr) ? interpreter->GetCurrentRenderingAPI() : nullptr;
