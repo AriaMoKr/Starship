@@ -619,7 +619,9 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
 // the monitor shows the headset's left eye
 extern "C" Gfx* gVrMonitorDisp;
 Gfx* gVrMonitorDisp = nullptr;
-extern "C" bool gLusPresentImmediately;
+#ifdef _WIN32
+extern "C" bool gLusPresentImmediately; // (Direct3D's: gfx_dxgi.cpp)
+#endif
 
 // In VR the headset's refresh rate paces rendering. Game ticks are scheduled by the clock instead of by a fixed number
 // of rendered frames, so the game (and the audio it produces each tick) keeps its native rate even when the headset
@@ -806,7 +808,9 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     }
     wnd->SetRendererUCode(UcodeHandlers::ucode_f3dex);
 
+#ifdef _WIN32
     gLusPresentImmediately = VR::IsActive();
+#endif
     if (VR::IsActive()) {
         wnd->HandleEvents();
         RunVRFrames(wnd.get(), commands);
