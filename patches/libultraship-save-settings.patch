@@ -1,0 +1,78 @@
+diff --git a/src/config/Config.cpp b/src/config/Config.cpp
+index 69be631f..f668e10d 100644
+--- a/src/config/Config.cpp
++++ b/src/config/Config.cpp
+@@ -1,5 +1,7 @@
+ #include "Config.h"
+ 
++#include <chrono>
++#include <cstdio>
+ #include <fstream>
+ #include <string>
+ #include <filesystem>
+@@ -12,6 +14,12 @@
+ #include "graphic/Fast3D/backends/gfx_metal.h"
+ #endif
+ 
++#ifdef _WIN32
++#include <io.h> // _commit
++#else
++#include <unistd.h> // fsync
++#endif
++
+ namespace fs = std::filesystem;
+ 
+ namespace Ship {
+@@ -212,10 +220,50 @@ void Config::Reload() {
+     } catch (...) { mFlattenedJson = nlohmann::json::object(); }
+ }
+ 
++// Written to the disk for good, not only to the system's memory
++static bool WriteThrough(FILE* file) {
++#ifdef _WIN32
++    return _commit(_fileno(file)) == 0;
++#else
++    return fsync(fileno(file)) == 0;
++#endif
++}
++
++// The new settings go into a file beside the old one, which then takes its place: if the game or the power ends in between,
++// the old settings are still there
+ void Config::Save() {
+-    std::ofstream file(mPath);
+     mNestedJson = mFlattenedJson.unflatten();
+-    file << mNestedJson.dump(4);
++    const std::string text = mNestedJson.dump(4);
++    const std::string beside = mPath + ".tmp";
++    std::error_code error;
++
++    FILE* file = fopen(beside.c_str(), "wb");
++    if (file != nullptr) {
++        bool written = (fwrite(text.data(), 1, text.size(), file) == text.size()) && (fflush(file) == 0);
++        // (This takes a moment. While somebody drags a slider it's only done now and then)
++        static std::chrono::steady_clock::time_point sLast;
++        const auto now = std::chrono::steady_clock::now();
++        if (written && ((sLast.time_since_epoch().count() == 0) || (now - sLast > std::chrono::seconds(1)))) {
++            written = WriteThrough(file);
++            sLast = now;
++        }
++        written = (fclose(file) == 0) && written;
++        if (written) {
++            fs::rename(beside, mPath, error);
++            if (!error) {
++                return;
++            }
++        }
++        std::error_code ignored;
++        fs::remove(beside, ignored);
++        if (!written) {
++            SPDLOG_ERROR("Couldn't save the settings, the old ones stay (is the disk full?)");
++            return;
++        }
++    }
++    // The folder can't be written, or another program has the old file open: write over it
++    std::ofstream old(mPath);
++    old << text;
+ }
+ 
+ template <typename T> std::vector<T> Config::GetArray(const std::string& key) {
