@@ -36,6 +36,13 @@
     @{update_floats(4)}
 @end
 
+@if(o_cut)
+    // @ar: the miniature's edges: how far inside each of them a point is
+    uniform mat4 uCut[2];
+    @{out} vec4 vCutA;
+    @{out} vec4 vCutB;
+@end
+
 @for(i in 0..o_inputs)
     @if(o_alpha)
         @{attr} vec4 aInput@{i + 1};
@@ -71,6 +78,10 @@ void main() {
     @end
     @for(i in 0..o_inputs)
         vInput@{i + 1} = aInput@{i + 1};
+    @end
+    @if(o_cut)
+        vCutA = uCut[0] * vec4(aVtxPos.xyw, 1.0);
+        vCutB = uCut[1] * vec4(aVtxPos.xyw, 1.0);
     @end
     gl_Position = aVtxPos;
     @if(opengles)

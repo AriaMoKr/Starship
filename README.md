@@ -52,8 +52,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 - **The menus don't get in anybody's way.** A gamepad's View button no longer opens the monitor's menu in VR, which
   stopped everybody's controls, and two quick trigger pulls beside the headset's menu no longer change the number of
   players.
-- **It also runs on a Quest 3 itself**, without a PC: the same game as an app for the headset, for one player. See
-  [android/README.md](android/README.md).
+- **It also runs on a Quest 3 itself**, without a PC: the same game as an app for the headset, for one player, in VR or in
+  your own room (AR). See [android/README.md](android/README.md).
 
 ## VR and split screen at the same time
 

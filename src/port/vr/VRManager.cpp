@@ -155,6 +155,8 @@ struct State {
     XrAction hapticAction = XR_NULL_HANDLE;     // per hand
     XrAction aimAction = XR_NULL_HANDLE;        // right hand pointer
     XrSpace aimSpace = XR_NULL_HANDLE;
+    XrAction holdAction = XR_NULL_HANDLE; // @ar: per hand: where it is
+    std::array<XrSpace, 2> holdSpaces = {};
     std::array<Hand, 2> hands; // 0 = left, 1 = right
 
     SDL_JoystickID virtualJoystickId = -1;
@@ -206,6 +208,11 @@ XrPath ToPath(const char* str) {
     XrPath path = XR_NULL_PATH;
     xrStringToPath(sState.instance, str, &path);
     return path;
+}
+
+bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const char* name) {
+    return std::any_of(extensions.begin(), extensions.end(),
+                       [name](const XrExtensionProperties& e) { return strcmp(e.extensionName, name) == 0; });
 }
 
 // Fills the next image of swapchain sc with draw(image)
@@ -271,6 +278,16 @@ XrVector3f Rotate(const XrQuaternionf& q, const XrVector3f& v) {
 XrQuaternionf Conjugate(const XrQuaternionf& q) {
     return { -q.x, -q.y, -q.z, q.w };
 }
+
+} // namespace
+} // namespace VR
+
+#ifdef VR_STANDALONE
+#include "VRRoom.h" // @ar
+#endif
+
+namespace VR {
+namespace {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Virtual gamepad fed by the headset's controllers
@@ -347,6 +364,9 @@ bool CreateActions() {
               makeAction(&sState.thumbClickAction, "thumb_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true) &&
               makeAction(&sState.hapticAction, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, true) &&
               makeAction(&sState.aimAction, "aim", XR_ACTION_TYPE_POSE_INPUT, false);
+#ifdef VR_STANDALONE
+    ok = ok && makeAction(&sState.holdAction, "hold", XR_ACTION_TYPE_POSE_INPUT, true);
+#endif
     if (!ok) {
         return false;
     }
@@ -369,6 +389,10 @@ bool CreateActions() {
         { sState.hapticAction, ToPath("/user/hand/right/output/haptic") },
         { sState.aimAction, ToPath("/user/hand/right/input/aim/pose") },
     };
+#ifdef VR_STANDALONE
+    bindings.push_back({ sState.holdAction, ToPath("/user/hand/left/input/grip/pose") });
+    bindings.push_back({ sState.holdAction, ToPath("/user/hand/right/input/grip/pose") });
+#endif
     bool anyProfileAccepted = false;
     // The Steam Frame's own controllers have a D-pad and bumpers, and all four face buttons on the right
     if (sState.frameControllers) {
@@ -443,6 +467,17 @@ bool CreateActions() {
         return false;
     }
 
+#ifdef VR_STANDALONE
+    for (size_t i = 0; i < sState.hands.size(); i++) {
+        XrActionSpaceCreateInfo info = { XR_TYPE_ACTION_SPACE_CREATE_INFO };
+        info.action = sState.holdAction;
+        info.subactionPath = sState.hands[i].path;
+        info.poseInActionSpace.orientation.w = 1.0f;
+        if (!XrCheck(xrCreateActionSpace(sState.session, &info, &sState.holdSpaces[i]), "xrCreateActionSpace")) {
+            return false;
+        }
+    }
+#endif
     XrActionSpaceCreateInfo aimSpaceInfo = { XR_TYPE_ACTION_SPACE_CREATE_INFO };
     aimSpaceInfo.action = sState.aimAction;
     aimSpaceInfo.poseInActionSpace.orientation.w = 1.0f;
@@ -592,6 +627,11 @@ void UpdateInput(XrTime time) {
     }
     sState.menuToggleHeld = menuToggle;
 
+#ifdef VR_STANDALONE
+    const float grips[2] = { GetFloat(sState.gripAction, left), GetFloat(sState.gripAction, right) };
+    sRoom.Move(sState.localSpace, time, sState.holdSpaces, grips, sState.menuOpen || VR_Paused());
+#endif
+
     if (sState.menuOpen) {
         // The controllers drive the menu instead of the game
         ReleaseVirtualGamepad();
@@ -713,6 +753,9 @@ void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
 void PollEvents() {
     XrEventDataBuffer event = { XR_TYPE_EVENT_DATA_BUFFER };
     while (xrPollEvent(sState.instance, &event) == XR_SUCCESS) {
+#ifdef VR_STANDALONE
+        sRoom.HandleEvent(event);
+#endif
         switch (event.type) {
             case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED:
                 HandleSessionStateChange(*reinterpret_cast<XrEventDataSessionStateChanged*>(&event));
@@ -886,11 +929,6 @@ void RenderPanel() {
     DrawToSwapchain(sState.panel, [](Graphics::Image& image) { sState.gfx.CopyPanel(image); });
 }
 
-bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const char* name) {
-    return std::any_of(extensions.begin(), extensions.end(),
-                       [name](const XrExtensionProperties& e) { return strcmp(e.extensionName, name) == 0; });
-}
-
 Fast::VREyeParams MakeEyeParams(const XrView& view) {
     const float worldScale = (std::max)(1.0f, sCurWorldScale);
     // The screen keeps the same apparent size at any distance
@@ -968,6 +1006,9 @@ bool Init(void* device, void* context) {
         enabled.push_back(kFrameControllerExtension);
         sState.frameControllers = true;
     }
+#ifdef VR_STANDALONE
+    sRoom.AddExtensions(extensions, enabled);
+#endif
 #ifdef __ANDROID__
     enabled.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
     const bool hasPerfSettings = HasExtension(extensions, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
@@ -1016,6 +1057,9 @@ bool Init(void* device, void* context) {
         return false;
     }
     QueryRefreshRate();
+#ifdef VR_STANDALONE
+    sRoom.Start(sState.instance, sState.systemId, sState.session);
+#endif
 #ifdef __ANDROID__
     if (hasPerfSettings) {
         // The game and its audio run on the processor: keep the clocks up, so neither stalls
@@ -1059,6 +1103,14 @@ void Shutdown() {
     if (sState.aimSpace != XR_NULL_HANDLE) {
         xrDestroySpace(sState.aimSpace);
     }
+    for (XrSpace space : sState.holdSpaces) {
+        if (space != XR_NULL_HANDLE) {
+            xrDestroySpace(space);
+        }
+    }
+#ifdef VR_STANDALONE
+    sRoom.Stop();
+#endif
     if (sState.localSpace != XR_NULL_HANDLE) {
         xrDestroySpace(sState.localSpace);
     }
@@ -1078,6 +1130,23 @@ bool IsActive() {
 
 void EndGameFrame() {
     sState.cameraRollDeg = 0.0f;
+#ifdef VR_STANDALONE
+    sRoom.Step();
+#endif
+}
+
+bool HasRoom() {
+#ifdef VR_STANDALONE
+    return sState.initialized && sRoom.Available();
+#else
+    return false;
+#endif
+}
+
+void PutRoomBack() {
+#ifdef VR_STANDALONE
+    Room::PutBack();
+#endif
 }
 
 uint32_t GetRefreshRate() {
@@ -1237,21 +1306,47 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
         VR_LOG_INFO("Menu %s", sState.menuOpen ? "opened" : "closed");
     }
 
+    // @ar: around the player (VR), or in their room (AR)
+    using Fast::VRShow;
+    VRShow show = VRShow::Around;
+#ifdef VR_STANDALONE
+    if (render) {
+        sRoom.Picture(Between(sState.views[0].pose, sState.views[1].pose));
+    }
+    show = sRoom.Showing();
+#endif
+
     std::array<XrCompositionLayerProjectionView, kEyeCount> projectionViews;
+    std::array<XrRect2Di, kEyeCount> parts; // of the swapchains' images that get the pictures
     if (render) {
         // The window's sizes come back for the monitor afterwards
         const auto savedViewport = interpreter->mGameWindowViewport;
         const auto savedDimensions = interpreter->mCurDimensions;
         for (uint32_t eye = 0; eye < kEyeCount; eye++) {
             Swapchain& sc = sState.swapchains[eye];
-            Fast::VREyeParams params = MakeEyeParams(sState.views[eye]);
+            Fast::VREyeParams params;
+            XrExtent2Di size = { sc.width, sc.height };
+            if (show == VRShow::Around) {
+                params = MakeEyeParams(sState.views[eye]);
+            }
+#ifdef VR_STANDALONE
+            else {
+                params = sRoom.Eye(sState.views[eye]);
+                if (show == VRShow::Window) { // (4:3)
+                    size.width = (std::min)(sc.width, sc.height * 4 / 3) & ~7;
+                    size.height = size.width * 3 / 4;
+                }
+            }
+#endif
+            // (in the middle of the image, so it makes no difference which of its ends is the upper one)
+            parts[eye] = { { (sc.width - size.width) / 2, (sc.height - size.height) / 2 }, size };
 
             // Render the eye through the interpreter's offscreen game framebuffer
             interpreter->SetVREye(&params);
             interpreter->mGameWindowViewport = { 0, 0, 1, 1 };
             // (@vrcoop: Auto resolution can render the eyes smaller; the copy to the headset scales them up)
-            interpreter->mCurDimensions.width = (std::max)(16u, (uint32_t)(sc.width * sAutoResolutionScale));
-            interpreter->mCurDimensions.height = (std::max)(16u, (uint32_t)(sc.height * sAutoResolutionScale));
+            interpreter->mCurDimensions.width = (std::max)(16u, (uint32_t)(size.width * sAutoResolutionScale));
+            interpreter->mCurDimensions.height = (std::max)(16u, (uint32_t)(size.height * sAutoResolutionScale));
             interpreter->mCurDimensions.internal_mul = 1.0f;
             interpreter->StartFrame();
             interpreter->Run(commands, mtxReplacements);
@@ -1259,6 +1354,11 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
             const uintptr_t picture = interpreter->mGfxFrameBuffer;
             if (sState.gfx.PrepareEye(picture, (int)interpreter->mCurDimensions.width,
                                       (int)interpreter->mCurDimensions.height, sc.width, sc.height)) {
+#ifdef VR_STANDALONE
+                if (show != VRShow::Around) {
+                    sState.gfx.PlaceEye(parts[eye], show == VRShow::Miniature, sRoom.Share());
+                }
+#endif
                 DrawToSwapchain(sc, [](Graphics::Image& image) { sState.gfx.CopyEye(image); });
                 if (eye == 0) {
                     const float windowAspect =
@@ -1291,10 +1391,42 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
 #endif
     }
 
+    // What the headset shows, from the back to the front
+    std::array<const XrCompositionLayerBaseHeader*, 5> layers;
+    uint32_t layerCount = 0;
+    auto addLayer = [&](const void* layer) { layers[layerCount++] = (const XrCompositionLayerBaseHeader*)layer; };
+
     XrCompositionLayerProjection layer = { XR_TYPE_COMPOSITION_LAYER_PROJECTION };
     layer.space = sState.localSpace;
     layer.viewCount = kEyeCount;
     layer.views = projectionViews.data();
+#ifdef VR_STANDALONE
+    if (sRoom.Layer() != nullptr) {
+        addLayer(sRoom.Layer());
+    }
+#endif
+    std::array<XrCompositionLayerQuad, kEyeCount> windowLayers;
+    if (show != VRShow::Window) {
+        if (show == VRShow::Miniature) {
+            layer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        }
+        addLayer(&layer);
+    }
+#ifdef VR_STANDALONE
+    else if (render) {
+        for (uint32_t eye = 0; eye < kEyeCount; eye++) {
+            XrCompositionLayerQuad& quad = windowLayers[eye];
+            quad = { XR_TYPE_COMPOSITION_LAYER_QUAD };
+            quad.space = sState.localSpace;
+            quad.eyeVisibility = (eye == 0) ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_RIGHT;
+            quad.subImage.swapchain = sState.swapchains[eye].handle;
+            quad.subImage.imageRect = parts[eye];
+            if (sRoom.Window(quad, parts[eye].extent.height)) {
+                addLayer(&quad);
+            }
+        }
+    }
+#endif
 
     XrCompositionLayerQuad panelLayer = { XR_TYPE_COMPOSITION_LAYER_QUAD };
     panelLayer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
@@ -1305,14 +1437,15 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     panelLayer.pose = sState.panelPose;
     panelLayer.size = { kPanelWidthM, kPanelHeightM };
 
-    const XrCompositionLayerBaseHeader* layers[] = { (XrCompositionLayerBaseHeader*)&layer,
-                                                     (XrCompositionLayerBaseHeader*)&panelLayer };
+    if (sState.menuOpen) {
+        addLayer(&panelLayer);
+    }
 
     XrFrameEndInfo endInfo = { XR_TYPE_FRAME_END_INFO };
     endInfo.displayTime = frameState.predictedDisplayTime;
     endInfo.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-    endInfo.layerCount = render ? (sState.menuOpen ? 2 : 1) : 0;
-    endInfo.layers = layers;
+    endInfo.layerCount = render ? layerCount : 0;
+    endInfo.layers = layers.data();
     XrCheck(xrEndFrame(sState.session, &endInfo), "xrEndFrame");
     TimePart(Part::Finish);
     return render;
@@ -1341,6 +1474,30 @@ extern "C" int32_t VR_VirtualGamepadId(void) {
     return VR::VirtualGamepadId();
 }
 
+extern "C" int32_t VR_Showing(void) {
+#ifdef VR_STANDALONE
+    return (int32_t)VR::sRoom.Showing();
+#else
+    return VR_SHOWS_AROUND;
+#endif
+}
+
+extern "C" void VR_SetMiniatureShare(float share) {
+#ifdef VR_STANDALONE
+    VR::sRoom.SetGameShare(share);
+#endif
+}
+
+extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
+    XrVector3f at = {};
+#ifdef VR_STANDALONE
+    at = VR::sRoom.Viewer();
+#endif
+    *x = at.x;
+    *y = at.y;
+    *z = at.z;
+}
+
 #else
 
 extern "C" bool VR_IsActive(void) {
@@ -1358,7 +1515,23 @@ extern "C" int32_t VR_VirtualGamepadId(void) {
     return -1;
 }
 
+extern "C" int32_t VR_Showing(void) {
+    return VR_SHOWS_AROUND;
+}
+
+extern "C" void VR_SetMiniatureShare(float) {
+}
+
+extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
+    *x = *y = *z = 0.0f;
+}
+
 namespace VR {
+bool HasRoom() {
+    return false;
+}
+void PutRoomBack() {
+}
 bool Init(void*, void*) {
     return false;
 }

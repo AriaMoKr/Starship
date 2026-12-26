@@ -1,6 +1,7 @@
 #include "sys.h"
 
 #include "port/interpolation/FrameInterpolation.h"
+#include "port/Engine.h"
 #define qs1616(e) ((s32) ((e) *0x00010000))
 
 #define IPART(x) ((qs1616(x) >> 16) & 0xFFFF)
@@ -589,6 +590,9 @@ void Matrix_LookAt(Matrix* mtx, f32 xEye, f32 yEye, f32 zEye, f32 xAt, f32 yAt, 
 
     guLookAtF(lookAt.m, xEye, yEye, zEye, xAt, yAt, zAt, xUp, yUp, zUp);
     Matrix_Mult(mtx, &lookAt, mode);
+    if (mtx == gGfxMatrix) {
+        VR_FocusAt(sqrtf(SQ(xAt - xEye) + SQ(yAt - yEye) + SQ(zAt - zEye))); // @ar
+    }
 }
 
 // Converts the current Gfx matrix to a Mtx and sets it to the display list

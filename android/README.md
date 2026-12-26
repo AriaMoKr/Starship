@@ -63,11 +63,35 @@ How many pictures a second the headset shows is set in the menu, under VR, "Refr
 on its charging cable kept 90 as well in the eight heaviest levels; how that is on battery, or at 120, hasn't been
 measured. With the lights on, the headset reports more screen tears at 90 than at 72.
 
+## In your own room (AR)
+
+In the menu, under AR, "Play in my room (AR)" shows your own room with the game in it, instead of the game all around you:
+
+- The flight through Corneria is a miniature, a strip 1 m wide and 2 m long at the height of a table, with an Arwing about
+  6 cm wide.
+- Everything else is behind a window in the room, in 3D: the menus, the map, the other levels, the open battle at the end
+  of Corneria, and the view from the cockpit.
+
+To move the miniature or the window, pause the game or open the menu, then hold a grip and move your hand. With both grips
+you change its size. "Put both back" puts them in front of you again: ahead is where you looked when you last held the Meta
+button.
+
+The headset itself puts its cameras' pictures behind the game. The app never gets them, so it doesn't need a permission for
+that. The miniature always covers your hands and the furniture: it doesn't know where they are.
+
+This needs a headset that offers `XR_FB_passthrough` to apps, like the Quest 3. On others the switch in the menu can't be
+used and says so. In a first flight through Corneria on a Quest 3, on battery, it kept 90 pictures a second, apart from
+some late ones in the miniature's first seconds.
+
 ## How it's built
 
 - `src/port/vr/VRManager.cpp` is the VR for PC and headset. What differs is in `VRGraphicsD3D11.h` (PC) and
   `VRGraphicsGLES.h` (headset). `VR_STANDALONE` in `VRManager.h` marks what applies only when the game runs on the headset
   itself.
+- AR is in `src/port/vr/VRRoom.h` (the window and the miniature: where they are and how the eyes see them) and
+  `VRPassthrough.h` (asks the headset to show the room). `patches/libultraship-ar.patch` draws for them: the picture behind
+  a window, or a scene seen from outside, with soft edges and nothing around it. `VR_ARMode` in `src/engine/fox_vrstate.c`
+  decides what is shown as a miniature.
 - `patches/libultraship-quest.patch` brings the library to Android, gives OpenGL ES the lights and the fade that Direct3D
   has, and makes the drawing code quicker, on the PC too.
 - The headset's way of drawing can be tested on a Windows PC with an OpenXR runtime that takes OpenGL: configure a separate

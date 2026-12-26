@@ -319,6 +319,8 @@ include_directories(
 #   libultraship-quest.patch           for the Quest 3 app: the libraries Android needs, and for OpenGL (ES) the scenery
 #                                      that fades in and the lights (Starship-VR's, by RionRage). Also quicker drawing
 #                                      code, for the PC too
+#   libultraship-ar.patch              for AR on the Quest 3 (OpenGL ES): the game behind a window in the room, or as a
+#                                      miniature with soft edges and nothing around it
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
@@ -326,7 +328,8 @@ set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-views.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-menu.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-quest.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-quest.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})

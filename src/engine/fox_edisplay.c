@@ -981,7 +981,15 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
 
     if (isBanned) {
         f32 prevRot = obj->rot.y;
-        if (gPlayer[0].cam.eye.x < obj->pos.x) {
+        f32 eyeX = gPlayer[0].cam.eye.x;
+
+        if (VR_Showing() == VR_SHOWS_MINIATURE) {
+            f32 eyeY, eyeZ;
+
+            VR_MiniatureViewer(&eyeX, &eyeY, &eyeZ); // @ar
+            eyeX += gPlayer[0].xPath;
+        }
+        if (eyeX < obj->pos.x) {
             obj->rot.y = 271.0f;
         } else {
             obj->rot.y = 0.0f;
@@ -2142,7 +2150,7 @@ void Object_Draw(s32 arg0) {
     gReflectY = 1;
     Object_DrawAll(1);
 
-    if ((gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
+    if (Display_WaterMirrors()) {
         gReflectY = -1;
         Lights_SetOneLight(&gMasterDisp, gLight1x, -1 * gLight1y, gLight1z, gLight1R, gLight1G, gLight1B, gAmbientR,
                            gAmbientG, gAmbientB);
@@ -2159,7 +2167,7 @@ void Effect_Draw(u8 arg0) {
     if (arg0 == 0) {
         gReflectY = 1;
         Effect_DrawAll(1);
-    } else if ((gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
+    } else if (Display_WaterMirrors()) {
         gReflectY = -1;
         Matrix_Push(&gGfxMatrix);
         Matrix_Scale(gGfxMatrix, 1.0f, -1.0f, 1.0f, MTXF_APPLY);

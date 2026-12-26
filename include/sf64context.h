@@ -322,6 +322,8 @@ typedef enum StereoKind {
 #define STEREO_COCKPIT_DISTANCE 120.0f // in the cockpit view, what's outside sits at the screen at this distance
 void Stereo_Mark(s32 mode);
 void Stereo_MarkConsole(f32 nearness); // the same, for something solid right at the eyes (the cockpit's console)
+bool Display_WaterMirrors(void);
+void Stereo_FocusWindow(void); // @ar: AR: tells what sits right at the window in the player's room
 void Stereo_MarkScene(f32 nearness); // the scene, but further away than drawn (0: infinitely far, 1: as drawn)
 void Stereo_BeginCutscene(void);     // a scene seen by the cutscene camera (title, ending)
 // @coop: Aquas per-player submarine state (lock-on, torpedo); returns false (nothing swapped) for Player 1

@@ -14,6 +14,7 @@
 //   STARSHIP_COOP_TEST_OLD_DRAWS=1   on the headset, everything is drawn in the old, slower way (gfx_opengl.cpp)
 //   STARSHIP_COOP_TEST_TIMES=1       in VR, once a second the log tells what the pictures' time went into
 //   STARSHIP_COOP_TEST_VIEW=1        in VR, whoever wears the headset looks straight ahead, even if it lies on a desk
+//   STARSHIP_COOP_TEST_AR=1|window   on the headset, AR is on (with "window" the miniature never shows)
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
@@ -24,6 +25,8 @@
 //   STARSHIP_COOP_BOT_OUTCOME=<how>  with BOT_FINISH, how it ends: "complete" (the mission's weaker result: another end
 //                                    scene in some levels, and another way on the map) or "warp" (into the warp zone,
 //                                    Meteo and Sector X); by default the mission is accomplished
+//   STARSHIP_COOP_BOT_ROUTE=2        Corneria goes the other way, to the carrier, as if someone had flown through all the
+//                                    arches
 //   STARSHIP_COOP_BOT_INTROS=1       the bots watch each level's opening scene to its end, instead of skipping it
 //   STARSHIP_COOP_BOT_MORTAL_AT=<n>  in god mode: from this place of the level's path on the players can lose their ship
 //   STARSHIP_COOP_BOT_AIM=1          every shot of the players hits something: the boss if there is one, else an enemy
@@ -446,6 +449,25 @@ static void CoopTest_SwitchLights(f64 time) {
     }
 }
 
+// @ar: STARSHIP_COOP_BOT_ROUTE
+static void CoopTest_TakeRoute(void) {
+    const char* route = CoopTest_Env("STARSHIP_COOP_BOT_ROUTE");
+    s32 i;
+
+    if ((route == NULL) || (atoi(route) != 2) || (gGameState != GSTATE_PLAY) || (gPlayState != PLAY_UPDATE) ||
+        (gPlayer == NULL) || (gCurrentLevel != LEVEL_CORNERIA) || (gLevelMode != LEVELMODE_ON_RAILS)) {
+        return;
+    }
+    gRingPassCount = 7;
+    gTeamShields[TEAM_ID_FALCO] = MAX(gTeamShields[TEAM_ID_FALCO], 100); // (he asks for it)
+    for (i = 0; i < ARRAY_COUNT(gItems); i++) {
+        if ((gItems[i].obj.status == OBJ_ACTIVE) && (gItems[i].obj.id == OBJ_ITEM_PATH_TURN_RIGHT) &&
+            ((gItems[i].obj.pos.z + gPathProgress) > -100.0f)) {
+            gItems[i].collected = true;
+        }
+    }
+}
+
 // @vrcoop: STARSHIP_COOP_BOT_FINISH, in game steps like all that the bots do
 static void CoopTest_FinishLevel(void) {
     const char* seconds = CoopTest_Env("STARSHIP_COOP_BOT_FINISH");
@@ -653,6 +675,7 @@ void CoopTest_Monitor(void) {
         return;
     }
     CoopRecord_Step();
+    CoopTest_TakeRoute();
     CoopTest_FinishLevel();
     CoopTest_AimShots();
     CoopTest_StartEnding();

@@ -52,6 +52,19 @@ f32 D_display_800CA248[3] = { 2.0f, 1.0f, 0.5f };
 void KillBoss(void);
 #endif
 
+// Whether the ground is water that shows everything upside down
+bool Display_WaterMirrors(void) {
+    return (gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO) &&
+           (VR_Showing() != VR_SHOWS_MINIATURE); // (@ar: beside the miniature's water it would hang in the air)
+}
+
+// @ar: The ships, and what one aims with, are there beyond the miniature's edges, too
+static void Display_IgnoreEdges(bool ignore) {
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        gSPVREdges(gMasterDisp++, !ignore);
+    }
+}
+
 void Display_DrawHelpAlert(void) {
     bool centered; // Enemy pos is centered, so both help arrows should be displayed
     f32 sp78;
@@ -735,6 +748,9 @@ s32 VR_InCutscene(void);
 // @port VR: how much of the eyes' offset applies to the first person cockpit (gSPVRDepth). Less of it is the same as a
 // larger cockpit, farther away: it fills the same part of the view but looks deeper. The world's 3D is not affected
 static s32 Display_CockpitVRDepth(void) {
+    if (VR_Showing() == VR_SHOWS_WINDOW) {
+        return 255 * 20 / STEREO_COCKPIT_DISTANCE; // @ar: around the window (the console is about 20 units away)
+    }
     // Percent of the cockpit's own distance, tuned in the headset
     return 255 * 100 / 216;
 }
@@ -1900,6 +1916,9 @@ void Display_Update(void) {
     Vec3f tempVec;
     Vec3f playerCamUp;
     Vec3f playerPos;
+    Vec3f viewer;
+    f32 camYaw;
+    f32 camPitch;
     s32 pad;
     Player* player;
     Player* camPlayer = &gPlayer[gPlayerNum];
@@ -2004,6 +2023,8 @@ void Display_Update(void) {
     Matrix_RotateY(gCalcMatrix, -camPlayer->camYaw, MTXF_NEW);
     Matrix_RotateX(gCalcMatrix, camPlayer->camPitch, MTXF_APPLY);
     Matrix_RotateZ(gCalcMatrix, -camPlayer->camRoll * M_DTOR, MTXF_APPLY);
+    camYaw = camPlayer->camYaw;
+    camPitch = camPlayer->camPitch;
     tempVec.x = 0.0f;
     tempVec.y = 100.0f;
     tempVec.z = 0.0f;
@@ -2030,6 +2051,22 @@ void Display_Update(void) {
     Matrix_Push(&gGfxMatrix);
     Matrix_LookAt(gGfxMatrix, gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z,
                   playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
+    Stereo_FocusWindow(); // @ar
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        // @ar: The miniature's origin is the ground under the ship, in the middle of the way. It keeps its place in the
+        // player's room, and everything from here on is seen from there. (The sky and the sun, drawn before, don't show)
+        Matrix_Push(&gGfxMatrix);
+        Matrix_Translate(gGfxMatrix, camPlayer->xPath, 0.0f, 0.0f, MTXF_APPLY);
+        Matrix_SetGfxMtx(&gMasterDisp);
+        gSPVRAnchor(gMasterDisp++);
+        Matrix_Pop(&gGfxMatrix);
+        // What always faces the camera faces the player's eyes there
+        VR_MiniatureViewer(&viewer.x, &viewer.y, &viewer.z);
+        viewer.y -= 300.0f; // (as seen from the middle of the scene)
+        viewer.z += 600.0f;
+        camPlayer->camYaw = -Math_Atan2F(viewer.x, viewer.z);
+        camPlayer->camPitch = -Math_Atan2F(viewer.y, sqrtf(SQ(viewer.x) + SQ(viewer.z)));
+    }
 
     if ((gLevelType == LEVELTYPE_PLANET) || (gCurrentLevel == LEVEL_BOLSE)) {
         Pfx_BloomTag(PFX_BLOOM_GROUND);
@@ -2051,6 +2088,7 @@ void Display_Update(void) {
     Lights_SetOneLight(&gMasterDisp, gLight2x, gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR, gAmbientG,
                        gAmbientB);
 
+    Display_IgnoreEdges(true);
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         playerPos.x = player->pos.x;
         playerPos.y = player->pos.y;
@@ -2061,8 +2099,9 @@ void Display_Update(void) {
         FrameInterpolation_RecordCloseChild();
         Display_SetupPlayerSfxPos(player);
     }
+    Display_IgnoreEdges(false);
 
-    if ((gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
+    if (Display_WaterMirrors()) {
         Lights_SetOneLight(&gMasterDisp, gLight2x, -1 * gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR,
                            gAmbientG, gAmbientB);
         Matrix_Push(&gGfxMatrix);
@@ -2085,7 +2124,7 @@ void Display_Update(void) {
     gReflectY = 1;
     PlayerShot_DrawAll();
 
-    if ((gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
+    if (Display_WaterMirrors()) {
         Matrix_Push(&gGfxMatrix);
         Matrix_Scale(gGfxMatrix, 1.0f, -1.0f, 1.0f, MTXF_APPLY);
         gReflectY = -1;
@@ -2095,7 +2134,7 @@ void Display_Update(void) {
 
     gReflectY = -1;
 
-    if ((gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
+    if (Display_WaterMirrors()) {
         Matrix_Push(&gGfxMatrix);
         Matrix_Scale(gGfxMatrix, 1.0f, -1.0f, 1.0f, MTXF_APPLY);
         for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
@@ -2122,6 +2161,9 @@ void Display_Update(void) {
         Effect_Draw(1);
         Background_DrawGround();
     }
+    if (VR_Showing() == VR_SHOWS_MINIATURE) { // @ar
+        gSPVRSolidDone(gMasterDisp++);
+    }
 
     if ((gCurrentLevel != LEVEL_AQUAS) &&
         (((gCurrentLevel != LEVEL_CORNERIA) && (gCurrentLevel != LEVEL_VENOM_ANDROSS)) ||
@@ -2134,8 +2176,10 @@ void Display_Update(void) {
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         if (sPlayersVisible[i]) {
             Display_PlayerShadow_Update(player);
+            Display_IgnoreEdges(true);
             Display_PlayerFeatures(player);
-            Display_ArwingWingTrail_Update(player);
+            Display_IgnoreEdges(false);
+            Display_ArwingWingTrail_Update(player); // (@ar: long enough to reach the player's face)
         }
     }
 
@@ -2154,7 +2198,9 @@ void Display_Update(void) {
     // @port: post effects stop here, so the lens flare is part of the scene but the reticles, lock-on and wingman
     // markers stay crisp and true to colour
     Stereo_Mark(STEREO_SKY);
-    Background_DrawLensFlare();
+    if (VR_Showing() != VR_SHOWS_MINIATURE) { // (@ar: the camera's lens has nothing to do with it)
+        Background_DrawLensFlare();
+    }
     Pfx_MarkSceneEarly();
     Stereo_Mark(STEREO_SCENE);
 
@@ -2167,6 +2213,7 @@ void Display_Update(void) {
         Stereo_Mark(STEREO_SCENE);
     }
 
+    Display_IgnoreEdges(true);
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         if (sPlayersVisible[i]) {
             if (gShowReticles[i]) {
@@ -2179,6 +2226,7 @@ void Display_Update(void) {
             }
         }
     }
+    Display_IgnoreEdges(false);
 
     if ((gLevelMode == LEVELMODE_TURRET) && (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
         Turret_Draw(gPlayer);
@@ -2199,10 +2247,22 @@ void Display_Update(void) {
     }
 
     Matrix_Pop(&gGfxMatrix);
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        camPlayer->camYaw = camYaw; // @ar: (the lights and the alert are the camera's)
+        camPlayer->camPitch = camPitch;
+    }
     // @coop: the "help me" alert is aimed with Player 1's camera and its timer runs while it's drawn: Player 1's
     // view only
     if (!gCoopMode || (gPlayerNum == 0)) {
+        // @ar: (it belongs to the screen, not to the scene)
+        const bool flat = VR_Showing() != VR_SHOWS_AROUND;
+        if (flat) {
+            gSPVRScreen(gMasterDisp++, 1);
+        }
         Display_DrawHelpAlert();
+        if (flat) {
+            gSPVRScreen(gMasterDisp++, 0);
+        }
     }
     sPlayersVisible[gPlayerNum] = false;
     Matrix_Pop(&gGfxMatrix);

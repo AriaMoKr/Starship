@@ -3,6 +3,8 @@
 #define LOAD_ASSET(path) (path == NULL ? NULL : (GameEngine_OTRSigCheck((const char*) path) ? ResourceGetDataByName((const char*) path) : path))
 #define LOAD_ASSET_RAW(path) ResourceGetDataByName((const char*) path)
 
+#include "vr/VRShows.h"
+
 typedef enum {
     SF64_VER_US = 0x94F1D5A7,
     SF64_VER_EU = 0x6EE9ADE7,
@@ -74,6 +76,8 @@ bool VR_IsActive(void);
 void VR_SetCameraRoll(float degrees);
 // Tangent of the angle from the middle of the 2D screen to its top edge
 float VR_ScreenHalfHeightTan(void);
+// @ar: AR, behind the window: what's drawn next is about things this far away from the camera (fox_vrstate.c)
+void VR_FocusAt(float distance);
 uint8_t GameEngine_OTRSigCheck(const char* imgData);
 uint32_t OTRGetCurrentWidth(void);
 uint32_t OTRGetCurrentHeight(void);

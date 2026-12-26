@@ -824,6 +824,38 @@ void DrawVRMenu() {
     }
 }
 
+#ifdef VR_STANDALONE
+// @ar: the game in the player's own room
+void DrawARMenu() {
+    if (UIWidgets::BeginMenu("AR")) {
+        UIWidgets::CVarCheckbox("Play in my room (AR)", "gVR.AR", {
+            .tooltip = "You see your own room, and the game is in it: the flight through Corneria as a miniature at the "
+                       "height of a table, everything else behind a window. Off: the game is all around you (VR)",
+            .disabled = !VR::HasRoom(),
+            .disabledTooltip = "This headset can't show the room",
+        });
+        ImGui::TextDisabled("Moving the window or the miniature: pause the game or open this menu,");
+        ImGui::TextDisabled("then hold a grip and move your hand. With both grips you change its size");
+        UIWidgets::CVarSliderFloat("Size of the miniature", "gVR.ARSize", 0.3f, 3.0f, 1.0f, {
+            .tooltip = "At 1.0 the Arwing is about 6 cm wide",
+            .format = "%.2f",
+            .step = 0.05f,
+        });
+        UIWidgets::CVarSliderFloat("Size of the window", "gVR.ARWindowSize", 0.3f, 3.0f, 1.0f, {
+            .tooltip = "At 1.0 it's about 2 m wide",
+            .format = "%.2f",
+            .step = 0.05f,
+        });
+        if (UIWidgets::Button("Put both back", { .tooltip = "To where they are at first, in front of you: ahead is where "
+                                                            "you looked when you last held the Meta button" })) {
+            VR::PutRoomBack();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        ImGui::EndMenu();
+    }
+}
+#endif
+
 static const char* hudAspects[] = {
     "Expand", "Custom", "Original (4:3)", "Widescreen (16:9)", "Nintendo 3DS (5:3)", "16:10 (8:5)", "Ultrawide (21:9)"
 };
@@ -1800,6 +1832,12 @@ void GameMenuBar::DrawElement() {
         DrawVRMenu();
 
         ImGui::SetCursorPosY(0.0f);
+
+#ifdef VR_STANDALONE
+        DrawARMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+#endif
 
         DrawCheatsMenu();
 

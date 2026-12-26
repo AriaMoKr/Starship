@@ -780,6 +780,45 @@ static void Stereo_Begin(s32 slot, s32 set, Vec3f* eye, f32 dist) {
     (gMasterDisp - 1)->words.w1 = (u32) (sStereoStrength[slot] * 65535.0f);
 }
 
+// How far away the things are that a view is about
+static f32 Stereo_Distance(Player* player, s32 set) {
+    f32 fx = gPlayCamAt.x - gPlayCamEye.x;
+    f32 fy = gPlayCamAt.y - gPlayCamEye.y;
+    f32 fz = gPlayCamAt.z - gPlayCamEye.z;
+    f32 dist = sqrtf(SQ(fx) + SQ(fy) + SQ(fz)); // in cutscenes: what the camera looks at
+
+    if (set == 1) {
+        dist = STEREO_COCKPIT_DISTANCE; // the cockpit's frame is the screen; what's outside is behind it
+    } else if ((player->state == PLAYERSTATE_ACTIVE) && (dist > 1.0f)) {
+        // The view's own ship (the submarine's camera is much closer than the Arwing's)
+        dist = ((player->pos.x - gPlayCamEye.x) * fx + (player->pos.y - gPlayCamEye.y) * fy +
+                (player->trueZpos + player->zPath - gPlayCamEye.z) * fz) / dist;
+    }
+    return dist;
+}
+
+// @ar: AR, the game behind a window in the player's room: the same rule as for 3D TVs says what sits right at the window
+void Stereo_FocusWindow(void) {
+    static Vec3f sEye;
+    static f32 sFocus = 0.0f;
+    Player* player = &gPlayer[gPlayerNum];
+    f32 dist;
+
+    if (VR_Showing() != VR_SHOWS_WINDOW) {
+        sFocus = 0.0f;
+        return;
+    }
+    dist = CLAMP(Stereo_Distance(player, Stereo_PlayerSet(player)), 60.0f, 500.0f);
+    if ((sFocus <= 0.0f) ||
+        ((SQ(gPlayCamEye.x - sEye.x) + SQ(gPlayCamEye.y - sEye.y) + SQ(gPlayCamEye.z - sEye.z)) > SQ(250.0f))) {
+        sFocus = dist;
+    } else {
+        sFocus += (dist - sFocus) * ((dist < sFocus) ? 0.2f : 0.08f);
+    }
+    sEye = gPlayCamEye;
+    VR_FocusAt(sFocus);
+}
+
 static bool Stereo_On(void) {
     if (CVarGetInteger("gStereo3D", 0)) {
         return true;
@@ -796,19 +835,8 @@ void Stereo_Mark(s32 mode) {
     if (mode == STEREO_BEGIN) {
         Player* player = &gPlayer[gPlayerNum];
         s32 set = Stereo_PlayerSet(player);
-        f32 fx = gPlayCamAt.x - gPlayCamEye.x;
-        f32 fy = gPlayCamAt.y - gPlayCamEye.y;
-        f32 fz = gPlayCamAt.z - gPlayCamEye.z;
-        f32 dist = sqrtf(SQ(fx) + SQ(fy) + SQ(fz)); // in cutscenes: what the camera looks at
 
-        if (set == 1) {
-            dist = STEREO_COCKPIT_DISTANCE; // the cockpit's frame is the screen; what's outside is behind it
-        } else if ((player->state == PLAYERSTATE_ACTIVE) && (dist > 1.0f)) {
-            // The view's own ship (the submarine's camera is much closer than the Arwing's)
-            dist = ((player->pos.x - gPlayCamEye.x) * fx + (player->pos.y - gPlayCamEye.y) * fy +
-                    (player->trueZpos + player->zPath - gPlayCamEye.z) * fz) / dist;
-        }
-        Stereo_Begin(sPfxSlot & 3, set, &gPlayCamEye, dist);
+        Stereo_Begin(sPfxSlot & 3, set, &gPlayCamEye, Stereo_Distance(player, set));
         mode = STEREO_SKY;
     }
     Stereo_Emit(mode, 1.0f);
@@ -1989,6 +2017,11 @@ void Game_Update(void) {
         if (coopVr) {
             Coop_VrSharedBegin();
         }
+        if (VR_Showing() != VR_SHOWS_AROUND) {
+            // @ar: the HUD's parts with depth would stand somewhere in the scene: all of it is flat, in the window or on
+            // the miniature's panel
+            gSPVRScreen(gMasterDisp++, 1);
+        }
         if (coopSplit) {
             // @coop: the radio and boss health are shared, drawn once across the middle of the screen.
             // Each player's own HUD was drawn inside their view.
@@ -2043,6 +2076,14 @@ void Game_Update(void) {
         if (coopVr) {
             Coop_VrSharedEnd();
         }
+        if (VR_Showing() != VR_SHOWS_AROUND) {
+            gSPVRScreen(gMasterDisp++, 0);
+        }
+        // @ar: around a miniature is no picture that could be filled. When the game fades to or from black or white, the
+        // miniature itself comes or goes; a flash of light and the red of a hit don't show
+        VR_SetMiniatureShare(((gScreenFlashTimer == 0) && (gFillScreenRed < gFillScreenGreen + 128))
+                                 ? 1.0f - CLAMP(gFillScreenAlpha, 0, 255) / 255.0f
+                                 : 1.0f);
 
         Wipe_Draw(WIPE_CIRCULAR, gCircleWipeFrame);
 

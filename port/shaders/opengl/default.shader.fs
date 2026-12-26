@@ -23,6 +23,8 @@ out vec4 vOutColor;
 
 @if(o_fog) @{attr} vec4 vFog;
 @if(o_grayscale) @{attr} vec4 vGrayscaleColor;
+@if(o_cut) @{attr} vec4 vCutA;
+@if(o_cut) @{attr} vec4 vCutB;
 
 @for(i in 0..o_inputs)
     @if(o_alpha)
@@ -244,5 +246,13 @@ void main() {
 
     @if(srgb_mode)
         @{vOutColor} = fromLinear(@{vOutColor});
+    @end
+
+    @if(o_cut)
+        // @ar: the miniature fades out into the room at its edges
+        vec4 cuts = min(vCutA, vCutB);
+        float cut = smoothstep(0.0, 1.0, min(min(cuts.x, cuts.y), min(cuts.z, cuts.w)));
+        if (cut < 0.02) discard;
+        @{vOutColor}.a *= cut;
     @end
 }

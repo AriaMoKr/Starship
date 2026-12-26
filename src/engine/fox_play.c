@@ -4177,7 +4177,12 @@ bool Coop_SeparatePace(void) {
 // Objects behind the rearmost player's camera are cleared (asked for every object every frame: worked out once per
 // frame in Coop_FrameStart)
 f32 Coop_CullEyeZ(void) {
-    return sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+    f32 z = sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
+
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        z = MAX(z, 500.0f); // @ar: beyond the miniature's near end, wherever the camera is
+    }
+    return z;
 }
 
 // How far an object is off to the side of the nearest player's camera, for the on-rails culling (Scenery_Move,
@@ -4188,6 +4193,9 @@ f32 Coop_CullSideDist(f32 x) {
     f32 dist = fabsf(x - gPlayer[0].cam.eye.x);
     s32 k;
 
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        return 0.0f; // @ar: the player sees all of it
+    }
     for (k = 0; k < sCoopCullSideCount; k++) {
         f32 d = fabsf(x - gPlayer[sCoopCullSidePlayer[k]].cam.eye.x);
 

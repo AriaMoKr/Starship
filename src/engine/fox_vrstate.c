@@ -29,6 +29,43 @@ s32 VR_InCutscene(void) {
     }
 }
 
+// @ar: AR: how the game would like to be in the player's own room now: 1 as a miniature, 0 behind the window. (It's asked
+// once in each step)
+s32 VR_ARMode(void) {
+    static s32 sMode = 0;
+
+    // One level is made for it so far, while it's flown on rails: Corneria
+    if ((gGameState != GSTATE_PLAY) || (gPlayer == NULL) || gVersusMode || (gCurrentLevel != LEVEL_CORNERIA)) {
+        sMode = 0;
+    } else if ((gPlayState == PLAY_UPDATE) || (gPlayState == PLAY_PAUSE)) { // (before that gPlayer can hold garbage)
+        switch (gPlayer[0].state) {
+            case PLAYERSTATE_ACTIVE:
+            case PLAYERSTATE_DOWN:
+                // (Inside the cockpit there would be nothing to see of it)
+                sMode = (gLevelMode == LEVELMODE_ON_RAILS) && !gPlayer[0].alternateView;
+                break;
+            case PLAYERSTATE_INIT:
+            case PLAYERSTATE_NEXT: // as it was: the ship was shot down, or the level is over
+                break;
+            default:
+                sMode = 0;
+                break;
+        }
+    }
+    return sMode;
+}
+
+s32 VR_Paused(void) {
+    return (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_PAUSE);
+}
+
+// @ar: AR, behind the window: what's drawn next is about things this far away from the camera. They sit right at the window
+void VR_FocusAt(f32 distance) {
+    if (VR_Showing() == VR_SHOWS_WINDOW) {
+        gSPVRWindowDepth(gMasterDisp++, CLAMP(distance, 20.0f, 4000.0f));
+    }
+}
+
 // @quest: whether a press of START pauses now (in a level's opening flight it would skip that)
 s32 VR_CanPause(void) {
     return (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_UPDATE) && gPauseEnabled && (gPlayer != NULL) &&

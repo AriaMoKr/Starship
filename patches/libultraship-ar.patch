@@ -1,0 +1,889 @@
+diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
+index 52643eb4..3956e00b 100644
+--- a/include/libultraship/libultra/gbi.h
++++ b/include/libultraship/libultra/gbi.h
+@@ -196,6 +196,7 @@
+ #define G_SCREENDOOR 0x47
+ #define G_VRSCREEN 0x48
+ #define G_VRDEPTH 0x49
++#define G_VRANCHOR 0x4a
+ 
+ // @vrcoop: VR: how much the eyes' offset applies to what follows. 255 = normal, 0 = infinitely far (sky, sun,
+ // backdrops), in between = that much farther than drawn
+@@ -216,6 +217,46 @@
+         _g->words.w1 = 0;                                                \
+     }
+ 
++// @ar: AR, the game as a miniature in the player's room: the matrix sent last tells where the miniature's origin is in the
++// game's view space. The 3D scene from here on is seen from the room, so the game's camera doesn't move it any more. (What
++// is drawn before this, in 3D, isn't shown)
++#define gSPVRAnchor(pkt)                                                       \
++    {                                                                          \
++        Gfx* _g = (Gfx*)(pkt);                                                 \
++                                                                               \
++        _g->words.w0 = _SHIFTL(G_VRANCHOR, 24, 8);                             \
++        _g->words.w1 = 0;                                                      \
++    }
++
++// @ar: AR, the game behind a window in the player's room: what is this far away from the game's camera (in game units, a
++// whole number) sits right at the window, nearer things come out of it
++#define gSPVRWindowDepth(pkt, distance)                                        \
++    {                                                                          \
++        Gfx* _g = (Gfx*)(pkt);                                                 \
++                                                                               \
++        _g->words.w0 = _SHIFTL(G_VRANCHOR, 24, 8) | _SHIFTL(1, 0, 8);          \
++        _g->words.w1 = (unsigned int)(distance);                               \
++    }
++
++// @ar: AR, the miniature: its solid things are all there (what's half transparent comes now). What fades out at its edges was
++// kept back since gSPVRAnchor, and is drawn here
++#define gSPVRSolidDone(pkt)                                                    \
++    {                                                                          \
++        Gfx* _g = (Gfx*)(pkt);                                                 \
++                                                                               \
++        _g->words.w0 = _SHIFTL(G_VRANCHOR, 24, 8) | _SHIFTL(3, 0, 8);          \
++        _g->words.w1 = 0;                                                      \
++    }
++
++// @ar: AR, the miniature: whether what follows ends at its edges (on until the game says otherwise)
++#define gSPVREdges(pkt, on)                                                    \
++    {                                                                          \
++        Gfx* _g = (Gfx*)(pkt);                                                 \
++                                                                               \
++        _g->words.w0 = _SHIFTL(G_VRANCHOR, 24, 8) | _SHIFTL(2, 0, 8);          \
++        _g->words.w1 = (unsigned int)(on);                                     \
++    }
++
+ /*
+  * The following commands are the "generated" RDP commands; the user
+  * never sees them, the RSP microcode generates them.
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.cpp b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+index 802fc952..1b0ad79c 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.cpp
++++ b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+@@ -5,6 +5,7 @@
+ #include <stdbool.h>
+ #include <stdio.h>
+ 
++#include <algorithm>
+ #include <map>
+ #include <unordered_map>
+ 
+@@ -94,6 +95,10 @@ void GfxRenderingAPIOGL::SetPerDrawUniforms() {
+     if (mCurrentShaderProgram->screen_door_location >= 0) {
+         glUniform1f(mCurrentShaderProgram->screen_door_location, mScreenDoor);
+     }
++    if ((mCurrentShaderProgram->cut_location >= 0) && (mCurrentShaderProgram->cutTold != mCutNumber)) {
++        mCurrentShaderProgram->cutTold = mCutNumber;
++        glUniformMatrix4fv(mCurrentShaderProgram->cut_location, 2, GL_FALSE, &mCut[0][0][0]);
++    }
+ }
+ 
+ // @quest: reaches the shader with the next draw (SetPerDrawUniforms)
+@@ -101,6 +106,89 @@ void GfxRenderingAPIOGL::SetScreenDoor(float hide) {
+     mScreenDoor = hide;
+ }
+ 
++// @ar
++void GfxRenderingAPIOGL::SetSeeThrough(bool on) {
++    if (on == mSeeThrough) {
++        return;
++    }
++    mSeeThrough = on;
++    if (on) {
++        // What is half transparent covers its share of what is still empty
++        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    } else {
++        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++    }
++}
++
++// @ar: reaches the shaders with their next draw (SetPerDrawUniforms)
++void GfxRenderingAPIOGL::SetCut(const float edges[2][4][4]) {
++    memcpy(mCut, edges, sizeof(mCut));
++    mCutNumber++;
++}
++
++// @ar
++GfxRenderingAPIOGL::Piece GfxRenderingAPIOGL::CurrentPiece() const {
++    Piece piece = {};
++    piece.program = mCurrentShaderProgram;
++    for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
++        piece.textures[i] = mCurrentTextureIds[i];
++        piece.isFb[i] = mCurrentTextureIsFb[i];
++        piece.samplers[i] = textures[mCurrentTextureIds[i]].sampler;
++    }
++    piece.screenDoor = mScreenDoor;
++    piece.depthTest = mCurrentDepthTest;
++    piece.depthMask = mCurrentDepthMask;
++    piece.decal = mCurrentZmodeDecal;
++    return piece;
++}
++
++void GfxRenderingAPIOGL::SetPiece(const Piece& piece) {
++    if (piece.program != mCurrentShaderProgram) {
++        UnloadShader(mCurrentShaderProgram);
++        LoadShader(piece.program);
++    }
++    for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
++        if (piece.textures[i] != mCurrentTextureIds[i]) {
++            SelectTexture(i, piece.textures[i]);
++        }
++        mCurrentTextureIsFb[i] = piece.isFb[i];
++        if (!(piece.samplers[i] == textures[piece.textures[i]].sampler)) {
++            SetSamplerParameters(i, piece.samplers[i].linear, piece.samplers[i].cms, piece.samplers[i].cmt);
++        }
++    }
++    mScreenDoor = piece.screenDoor;
++    mCurrentDepthTest = piece.depthTest;
++    mCurrentDepthMask = piece.depthMask;
++    mCurrentZmodeDecal = piece.decal;
++}
++
++// @ar
++void GfxRenderingAPIOGL::HoldFading(bool on) {
++    mHoldsFading = on;
++    if (!on && !mFading.empty()) {
++        std::stable_sort(mFading.begin(), mFading.end(),
++                         [](const Piece& a, const Piece& b) { return a.farthest > b.farthest; });
++        const Piece now = CurrentPiece();
++        const GLboolean blends = glIsEnabled(GL_BLEND);
++        glEnable(GL_BLEND);
++        for (const Piece& piece : mFading) {
++            Piece after = piece; // (the interpreter counts on what it said last about a texture)
++            for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
++                after.samplers[i] = textures[piece.textures[i]].sampler;
++            }
++            SetPiece(piece);
++            DrawTriangles(&mFadingPoints[piece.first], piece.length, piece.triangles);
++            SetPiece(after);
++        }
++        SetPiece(now);
++        if (!blends) {
++            glDisable(GL_BLEND);
++        }
++    }
++    mFading.clear();
++    mFadingPoints.clear();
++}
++
+ void GfxRenderingAPIOGL::UnloadShader(ShaderProgram* old_prg) {
+     if (old_prg != nullptr) {
+         for (unsigned int i = 0; i < old_prg->numAttribs; i++) {
+@@ -270,6 +358,7 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
+         { "o_invisible", cc_features.opt_invisible },
+         { "o_grayscale", cc_features.opt_grayscale },
+         { "o_screen_door", cc_features.opt_screen_door },
++        { "o_cut", cc_features.opt_cut },
+         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
+         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
+         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
+@@ -361,6 +450,7 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
+                                      { "o_fog", cc_features.opt_fog },
+                                      { "o_grayscale", cc_features.opt_grayscale },
+                                      { "o_alpha", cc_features.opt_alpha },
++                                     { "o_cut", cc_features.opt_cut },
+                                      { "o_inputs", cc_features.numInputs },
+                                      { "update_floats", (InvokeFunc)UpdateFloats },
+ #ifdef __APPLE__
+@@ -510,6 +600,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
+     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
+     prg->texture_is_srgb_location = glGetUniformLocation(shader_program, "texture_is_srgb");
+     prg->screen_door_location = glGetUniformLocation(shader_program, "screen_door");
++    prg->cut_location = glGetUniformLocation(shader_program, "uCut");
+ 
+     LoadShader(prg);
+ 
+@@ -600,6 +691,7 @@ void GfxRenderingAPIOGL::SetSamplerParameters(int tile, bool linear_filter, uint
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+     textures[mCurrentTextureIds[tile]].filtering = !linear_filter ? FILTER_LINEAR : FILTER_THREE_POINT;
++    textures[mCurrentTextureIds[tile]].sampler = { linear_filter, cms, cmt }; // @ar
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gfx_cm_to_opengl(cmt));
+ }
+@@ -630,6 +722,18 @@ void GfxRenderingAPIOGL::SetUseAlpha(bool use_alpha) {
+ }
+ 
+ void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
++    if (mHoldsFading && mCurrentDepthMask && (mCurrentShaderProgram->cut_location >= 0)) { // @ar
++        Piece piece = CurrentPiece();
++        piece.first = mFadingPoints.size();
++        piece.length = buf_vbo_len;
++        piece.triangles = buf_vbo_num_tris;
++        for (size_t w = 3; w < buf_vbo_len; w += mCurrentShaderProgram->numFloats) {
++            piece.farthest = std::max(piece.farthest, buf_vbo[w]);
++        }
++        mFadingPoints.insert(mFadingPoints.end(), buf_vbo, buf_vbo + buf_vbo_len);
++        mFading.push_back(piece);
++        return;
++    }
+     if (mCurrentDepthTest != mLastDepthTest || mCurrentDepthMask != mLastDepthMask) {
+         mLastDepthTest = mCurrentDepthTest;
+         mLastDepthMask = mCurrentDepthMask;
+@@ -863,15 +967,17 @@ void GfxRenderingAPIOGL::UpdateFramebufferParameters(int fb_id, uint32_t width,
+     glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
+ 
+     if (fb_id != 0) {
+-        if (fb.width != width || fb.height != height || fb.msaa_level != msaa_level) {
++        if (fb.width != width || fb.height != height || fb.msaa_level != msaa_level || fb.has_alpha != mSeeThrough) {
+             if (msaa_level <= 1) {
+                 glBindTexture(GL_TEXTURE_2D, fb.clrbuf);
+-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
++                glTexImage2D(GL_TEXTURE_2D, 0, mSeeThrough ? GL_RGBA8 : GL_RGB8, width, height, 0,
++                             mSeeThrough ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, NULL);
+                 glBindTexture(GL_TEXTURE_2D, 0);
+                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb.clrbuf, 0);
+             } else {
+                 glBindRenderbuffer(GL_RENDERBUFFER, fb.clrbufMsaa);
+-                glRenderbufferStorageMultisample(GL_RENDERBUFFER, msaa_level, GL_RGB8, width, height);
++                glRenderbufferStorageMultisample(GL_RENDERBUFFER, msaa_level, mSeeThrough ? GL_RGBA8 : GL_RGB8, width,
++                                                 height);
+                 glBindRenderbuffer(GL_RENDERBUFFER, 0);
+                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, fb.clrbufMsaa);
+             }
+@@ -900,6 +1006,7 @@ void GfxRenderingAPIOGL::UpdateFramebufferParameters(int fb_id, uint32_t width,
+     fb.has_depth_buffer = has_depth_buffer;
+     fb.msaa_level = msaa_level;
+     fb.invertY = opengl_invertY;
++    fb.has_alpha = mSeeThrough;
+ }
+ 
+ void GfxRenderingAPIOGL::StartDrawToFramebuffer(int fb_id, float noise_scale) {
+@@ -915,7 +1022,7 @@ void GfxRenderingAPIOGL::StartDrawToFramebuffer(int fb_id, float noise_scale) {
+ void GfxRenderingAPIOGL::ClearFramebuffer(bool color, bool depth) {
+     glDisable(GL_SCISSOR_TEST);
+     glDepthMask(GL_TRUE);
+-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++    glClearColor(0.0f, 0.0f, 0.0f, mSeeThrough ? 0.0f : 1.0f);
+ #ifdef USE_OPENGLES
+     // @quest: depth and stencil share a buffer. If only one is cleared, the chip has to load the other's old values
+     glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0));
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.h b/src/graphic/Fast3D/backends/gfx_opengl.h
+index e386c757..fcb734cf 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.h
++++ b/src/graphic/Fast3D/backends/gfx_opengl.h
+@@ -40,6 +40,8 @@ struct ShaderProgram {
+     GLint texture_filtering_location;
+     GLint texture_is_srgb_location; // @coop
+     GLint screen_door_location;     // @quest
++    GLint cut_location;             // @ar
++    uint32_t cutTold = 0;           // which edges it has been told
+     // @quest: what the shader has been told about its two textures: filter, width, height, whether it's a frame
+     GLint textureSettings[4][SHADER_MAX_TEXTURES] = { { -1, -1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
+ };
+@@ -49,6 +51,7 @@ struct FramebufferOGL {
+     bool has_depth_buffer;
+     uint32_t msaa_level;
+     bool invertY;
++    bool has_alpha; // @ar
+ 
+     GLuint fbo, clrbuf, clrbufMsaa, rbo;
+ };
+@@ -78,6 +81,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     void OnResize() override;
+     void StartFrame() override;
+     void SetScreenDoor(float hide) override; // @quest
++    void SetSeeThrough(bool on) override;    // @ar
++    void SetCut(const float edges[2][4][4]) override;
++    void HoldFading(bool on) override;
+ #ifdef USE_OPENGLES
+     // @quest: the lights of the post effects (gfx_opengl_lights.cpp)
+     void PostProcess(int fbId, int stage) override;
+@@ -113,13 +119,39 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     std::string BuildFsShader(const CCFeatures& cc_features);
+     void SetPerDrawUniforms();
+ 
++    struct Sampler { // @ar: what SetSamplerParameters says
++        bool linear;
++        uint32_t cms, cmt;
++        bool operator==(const Sampler& other) const {
++            return linear == other.linear && cms == other.cms && cmt == other.cmt;
++        }
++    };
+     struct TextureInfo {
+         uint16_t width;
+         uint16_t height;
+         uint16_t filtering;
++        Sampler sampler; // @ar
+     } textures[1024];
+ 
+-    GLuint mCurrentTextureIds[SHADER_MAX_TEXTURES];
++    // @ar: how a piece is drawn, and for one that is kept back (HoldFading) which corner points it has and how far away the
++    // farthest is
++    struct Piece {
++        ShaderProgram* program;
++        GLuint textures[SHADER_MAX_TEXTURES];
++        bool isFb[SHADER_MAX_TEXTURES];
++        Sampler samplers[SHADER_MAX_TEXTURES];
++        float screenDoor;
++        bool depthTest, depthMask, decal;
++        size_t first, length, triangles;
++        float farthest;
++    };
++    Piece CurrentPiece() const;
++    void SetPiece(const Piece& piece);
++    std::vector<Piece> mFading;
++    std::vector<float> mFadingPoints;
++    bool mHoldsFading = false;
++
++    GLuint mCurrentTextureIds[SHADER_MAX_TEXTURES] = {};
+     bool mCurrentTextureIsFb[SHADER_MAX_TEXTURES] = {}; // @coop
+     uint8_t mCurrentTile;
+ 
+@@ -144,6 +176,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     size_t mPixelDepthRbSize = 0;
+ 
+     float mScreenDoor = 0.0f; // @quest: share of pixels the SCREEN_DOOR shaders leave out
++    bool mSeeThrough = false; // @ar
++    float mCut[2][4][4] = {};
++    uint32_t mCutNumber = 0;
+ #ifdef USE_OPENGLES
+     // @quest: one buffer for the corner points of all draws, which stays open for writing. The graphics chip may still
+     // read the last pictures' while the next one's are written, so it has a few parts
+diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+index 8d54dec9..f017fec2 100644
+--- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
++++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+@@ -90,6 +90,19 @@ class GfxRenderingAPI {
+     // vectors, 4x4, z backward). nullptr: the game's own camera.
+     virtual void SetPostFxEye(const float* tans, const float* view) {
+     }
++    // @ar: The pictures drawn from here on are seen in front of something else: where nothing is drawn they stay empty, and
++    // their alpha channel tells how much of a pixel is covered (the colours are multiplied with it). Only OpenGL has it
++    virtual void SetSeeThrough(bool on) {
++    }
++    // @ar: The edges for the CUT shaders: functions of a corner point's x, y, w and 1, one in each column of two matrices
++    // (row vectors). Where one is below 1 the pixels fade out, and at 0 they are gone. Only OpenGL has it
++    virtual void SetCut(const float edges[2][4][4]) {
++    }
++    // @ar: From here on solid pieces that fade out at those edges are kept back (true), or: now they are drawn (false), the
++    // farthest first. Where a piece is only half there one sees what stands behind it, so that has to come before it. Only
++    // OpenGL has it
++    virtual void HoldFading(bool on) {
++    }
+     // @vrcoop: the native device, immediate context and window render target (Direct3D 11 only), for OpenXR
+     virtual void* GetNativeDevice() {
+         return nullptr;
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index 83d80891..7b98c9be 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -1245,6 +1245,7 @@ void Interpreter::AdjustWidthHeightForScale(uint32_t& width, uint32_t& height, u
+ }
+ 
+ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx* vertices) {
++    const bool miniature = mVrMiniature && !mFbActive; // @ar
+     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
+         const F3DVtx_t* v = &vertices[i].v;
+         const F3DVtx_tn* vn = &vertices[i].n;
+@@ -1394,6 +1395,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
+ 
+         // trivial clip rejection
+         d->clip_rej = 0;
++        d->cut = false;
+         if (x < -w) {
+             d->clip_rej |= 1; // CLIP_LEFT
+         }
+@@ -1410,6 +1412,18 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
+         if (z > w) {
+             d->clip_rej |= 32; // CLIP_FAR
+         }
++        if (miniature && mVrEdges) {
++            // @ar: the miniature's edges. (MSVC 14.44 lost the second edge's share of a "d->cut |= inside < 1.0f")
++            float least = 1.0f;
++            for (int e = 0; e < 6; e++) {
++                const float inside = x * mVrCut[0][e] + y * mVrCut[1][e] + w * mVrCut[2][e] + mVrCut[3][e];
++                if (inside <= 0.0f) {
++                    d->clip_rej |= 64 << e;
++                }
++                least = std::min(least, inside);
++            }
++            d->cut = (least < 1.0f);
++        }
+ 
+         d->x = x;
+         d->y = y;
+@@ -1417,6 +1431,13 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
+         d->w = w;
+ 
+         if (mRsp->geometry_mode & G_FOG) {
++            if (miniature) {
++                // @ar: a miniature has the fog of the game's own view, however close the player's head is to it
++                const float(*mv)[4] = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
++                const float viewZ = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
++                z = viewZ * mVrGameProj[2][2] + mVrGameProj[3][2];
++                w = viewZ * mVrGameProj[2][3];
++            }
+             if (fabsf(w) < 0.001f) {
+                 // To avoid division by zero
+                 w = 0.001f;
+@@ -1464,7 +1485,11 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     const uint32_t cull_front = get_attr(CULL_FRONT);
+     const uint32_t cull_back = get_attr(CULL_BACK);
+ 
+-    if ((mRsp->geometry_mode & cull_both) != 0) {
++    // @ar: A miniature is also seen from where the game's camera never is, and many of the levels' models have no backs:
++    // what is solid shows from both sides there
++    const bool bothSides = mVrMiniature && !mFbActive && !is_rect && ((mRdp->other_mode_l & Z_UPD) == Z_UPD);
++
++    if (((mRsp->geometry_mode & cull_both) != 0) && !bothSides) {
+         float dx1 = v1->x / (v1->w) - v2->x / (v2->w);
+         float dy1 = v1->y / (v1->w) - v2->y / (v2->w);
+         float dx2 = v3->x / (v3->w) - v2->x / (v2->w);
+@@ -1533,8 +1558,8 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     if (mRdp->viewport_or_scissor_changed) {
+         XYWidthHeight viewport = mRdp->viewport;
+         XYWidthHeight scissor = mRdp->scissor;
+-        if (IsVRActive()) {
+-            // @vrcoop: the eye projection already covers the whole field of view
++        if (IsVRActive() && (mVr.show != VRShow::Window)) {
++            // @vrcoop: the eye projection already covers the whole field of view (@ar: a window is like a monitor)
+             viewport = scissor = { 0, 0, mCurDimensions.width, mCurDimensions.height };
+         }
+         if (memcmp(&viewport, &mRenderingState.viewport, sizeof(viewport)) != 0) {
+@@ -1601,6 +1626,9 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     if (mRdp->screen_door > 0.0f) {
+         cc_options |= SHADER_OPT(SCREEN_DOOR);
+     }
++    if ((v1->cut || v2->cut || v3->cut) && !shader.enabled) {
++        cc_options |= SHADER_OPT(CUT); // @ar
++    }
+     if (mRdp->loaded_texture[0].masked) {
+         cc_options |= SHADER_OPT(TEXEL0_MASK);
+     }
+@@ -1728,10 +1756,12 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+         mRapi->LoadShader(prg);
+         mRenderingState.mShaderProgram = prg;
+     }
+-    if (use_alpha != mRenderingState.alpha_blend) {
++    // @ar: what fades out at an edge lets show what's behind it
++    const bool blend = use_alpha || ((cc_options & SHADER_OPT(CUT)) != 0);
++    if (blend != mRenderingState.alpha_blend) {
+         Flush();
+-        mRapi->SetUseAlpha(use_alpha);
+-        mRenderingState.alpha_blend = use_alpha;
++        mRapi->SetUseAlpha(blend);
++        mRenderingState.alpha_blend = blend;
+     }
+     uint8_t numInputs;
+     bool usedTextures[2];
+@@ -2400,8 +2430,13 @@ void Interpreter::GfxDrawRectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_
+ 
+     // @vrcoop: in VR, rectangles covering the whole N64 screen (clears, fades) fill the whole eye; everything else is
+     // drawn onto the virtual screen
+-    bool vrScreenRect = IsVRActive() && !(ulx <= 0 && uly <= 0 && lrx >= (int32_t)(mNativeDimensions.width - 1) * 4 &&
+-                                          lry >= (int32_t)(mNativeDimensions.height - 1) * 4);
++    const bool whole = ulx <= 0 && uly <= 0 && lrx >= (int32_t)(mNativeDimensions.width - 1) * 4 &&
++                       lry >= (int32_t)(mNativeDimensions.height - 1) * 4;
++    bool vrScreenRect = IsVRActive() && !whole;
++    if (whole && VRIn(VRShow::Miniature)) {
++        mRdp->other_mode_h = saved_other_mode_h;
++        return; // @ar: around a miniature is the player's room
++    }
+ 
+     for (int i = 0; i < 4; i++) {
+         float x = corners[i][0], y = corners[i][1], z = -1.0f, w = 1.0f;
+@@ -2412,6 +2447,7 @@ void Interpreter::GfxDrawRectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_
+         rectVerts[i]->y = y;
+         rectVerts[i]->z = z;
+         rectVerts[i]->w = w;
++        rectVerts[i]->cut = false;
+     }
+ 
+     // The coordinates for texture rectangle shall bypass the viewport setting
+@@ -3675,12 +3711,7 @@ bool gfx_vrscreen_handler_custom(F3DGfx** cmd0) {
+         // Like the HUD, it goes over the 3D scene drawn so far
+         gfx->mRapi->ClearFramebuffer(false, true);
+     }
+-    auto* rsp = gfx->mRsp;
+-    gfx->VRProjectionFromGame(rsp->P_matrix, gfx->mVrGameProj);
+-    if (rsp->modelview_matrix_stack_size > 0) {
+-        Interpreter::MatrixMul(rsp->MP_matrix, rsp->modelview_matrix_stack[rsp->modelview_matrix_stack_size - 1],
+-                               rsp->P_matrix);
+-    }
++    gfx->VRProjectionChanged();
+     return false;
+ }
+ 
+@@ -3694,12 +3725,36 @@ bool gfx_vrdepth_handler_custom(F3DGfx** cmd0) {
+     }
+     gfx->Flush();
+     gfx->mVrDepthScale = scale;
+-    auto* rsp = gfx->mRsp;
+-    gfx->VRProjectionFromGame(rsp->P_matrix, gfx->mVrGameProj);
+-    if (rsp->modelview_matrix_stack_size > 0) {
+-        Interpreter::MatrixMul(rsp->MP_matrix, rsp->modelview_matrix_stack[rsp->modelview_matrix_stack_size - 1],
+-                               rsp->P_matrix);
++    gfx->VRProjectionChanged();
++    return false;
++}
++
++// @ar: AR: how the scene that follows fits into the player's room (G_VRANCHOR): the matrix sent last is the place of the
++// miniature's origin in the game's view space (0), this is how far away the things are that sit right at the window (1),
++// whether what follows ends at the miniature's edges (2), or its solid things are all there (3)
++bool gfx_vranchor_handler_custom(F3DGfx** cmd0) {
++    Interpreter* gfx = mInstance.lock().get();
++    F3DGfx* cmd = *cmd0;
++    const int what = C0(0, 8);
++    if (!gfx->VRIn((what == 1) ? VRShow::Window : VRShow::Miniature)) {
++        return false;
++    }
++    if (what == 2) {
++        gfx->mVrEdges = (cmd->words.w1 != 0);
++        return false;
++    }
++    gfx->Flush();
++    if (what == 3) {
++        gfx->mRapi->HoldFading(false);
++        return false;
++    }
++    if (what == 1) {
++        gfx->mVr.windowDepth = (float)(uint32_t)cmd->words.w1;
++    } else {
++        gfx->VRSetAnchor();
++        gfx->mRapi->HoldFading(true);
+     }
++    gfx->VRProjectionChanged();
+     return false;
+ }
+ 
+@@ -3770,13 +3825,12 @@ bool gfx_postfx_handler_custom(F3DGfx** cmd0) {
+                  : (gfx->mRendersToFb ? gfx->mGameFb : 0);
+ 
+     gfx->Flush();
+-    if (fb != 0) {
++    if ((fb != 0) && !gfx->VRIn(VRShow::Miniature)) { // (@ar: they work on whole pictures)
+         gfx->mRapi->SetStereoView(gfx->mStereoEye * gfx->mStereoStrength, gfx->mStereoScreen,
+                                   gfx->mStereoConsoleFar, gfx->mStereoConsoleNearness);
+         // @vrcoop: in an eye, the effects that find places in 3D (ambient occlusion, lights) use the eye's own view
+         if (gfx->IsVRActive()) {
+-            const float tans[4] = { gfx->mVr.tanLeft, gfx->mVr.tanRight, gfx->mVr.tanUp, gfx->mVr.tanDown };
+-            gfx->mRapi->SetPostFxEye(tans, &gfx->mVr.view[0][0]);
++            gfx->mRapi->SetPostFxEye(gfx->mVrSceneTan, &gfx->mVrSceneView[0][0]);
+         } else {
+             gfx->mRapi->SetPostFxEye(nullptr, nullptr);
+         }
+@@ -4263,6 +4317,7 @@ static constexpr UcodeHandler otrHandlers = {
+     { OTR_G_SCREENDOOR, { "G_SCREENDOOR", gfx_screen_door_handler_custom } },
+     { OTR_G_VRSCREEN, { "G_VRSCREEN", gfx_vrscreen_handler_custom } },
+     { OTR_G_VRDEPTH, { "G_VRDEPTH", gfx_vrdepth_handler_custom } },
++    { OTR_G_VRANCHOR, { "G_VRANCHOR", gfx_vranchor_handler_custom } },
+ };
+ 
+ static constexpr UcodeHandler f3dex2Handlers = {
+@@ -4606,6 +4661,7 @@ void Interpreter::StartFrame() {
+ 
+     mPrvDimensions = mCurDimensions;
+     mPrevNativeDimensions = mNativeDimensions;
++    mRapi->SetSeeThrough(mVrEnabled && (mVr.show == VRShow::Miniature)); // @ar
+     if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
+         mRendersToFb = true;
+         if (!ViewportMatchesRendererResolution()) {
+@@ -4681,6 +4737,8 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     }
+ 
+     Flush();
++    mRapi->HoldFading(false); // @ar
++    mRapi->SetSeeThrough(false);
+     mGfxFrameBuffer = 0;
+     currentDir = std::stack<std::string>();
+ 
+@@ -4925,12 +4983,13 @@ void Interpreter::SetMsaaLevel(uint32_t level) {
+ }
+ 
+ // @vrcoop: row-vector projection matrix for an asymmetric OpenXR field of view, matching guPerspective's depth mapping
+-static void VRBuildProjection(float res[4][4], const VREyeParams& vr, float nearZ, float farZ) {
++// (tan: left, right, up, down)
++static void VRBuildProjection(float res[4][4], const float tan[4], float nearZ, float farZ) {
+     memset(res, 0, sizeof(float) * 16);
+-    res[0][0] = 2.0f / (vr.tanRight - vr.tanLeft);
+-    res[1][1] = 2.0f / (vr.tanUp - vr.tanDown);
+-    res[2][0] = (vr.tanRight + vr.tanLeft) / (vr.tanRight - vr.tanLeft);
+-    res[2][1] = (vr.tanUp + vr.tanDown) / (vr.tanUp - vr.tanDown);
++    res[0][0] = 2.0f / (tan[1] - tan[0]);
++    res[1][1] = 2.0f / (tan[2] - tan[3]);
++    res[2][0] = (tan[1] + tan[0]) / (tan[1] - tan[0]);
++    res[2][1] = (tan[2] + tan[3]) / (tan[2] - tan[3]);
+     res[2][2] = -(farZ + nearZ) / (farZ - nearZ);
+     res[2][3] = -1.0f;
+     res[3][2] = -2.0f * farZ * nearZ / (farZ - nearZ);
+@@ -4950,12 +5009,29 @@ void Interpreter::SetVREye(const VREyeParams* params) {
+         std::swap(mGameFbMsaaResolved, mVrGameFbMsaaResolved);
+         std::swap(mPrvDimensions, mVrPrvDimensions);
+     }
++    mVrMiniature = false;
+     if (!mVrEnabled) {
+         return;
+     }
+     mVr = *params;
+     mVrForceScreen = false;
+     mVrDepthScale = 1.0f;
++    if (mVr.show == VRShow::Miniature) {
++        // @ar: Nothing is inside of these edges: until the miniature has its place, its 3D scene isn't drawn
++        mVrMiniature = true;
++        mVrEdges = true;
++        memset(mVrCut, 0, sizeof(mVrCut));
++    }
++
++    if (mVr.show == VRShow::Window) {
++        // @ar: 2D content lies in the window, as on a monitor. What is infinitely far away moves along with the eye
++        const float* eye = mVr.windowEye;
++        const float flat[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
++        const float distant[4][4] = { { eye[2], 0, 0, 0 }, { 0, eye[2], 0, 0 }, { 0, 0, 1, 0 }, { eye[0], eye[1], 0, 1 } };
++        memcpy(mVrScreenMatrix, flat, sizeof(flat));
++        memcpy(mVrScreenInfMatrix, distant, sizeof(distant));
++        return;
++    }
+ 
+     // 2D content: game NDC -> point on the virtual screen (meters) -> eye space -> eye clip space
+     float toScreen[4][4] = {
+@@ -4964,9 +5040,10 @@ void Interpreter::SetVREye(const VREyeParams* params) {
+         { 0, 0, -mVr.screenDepth, 0 },
+         { 0, 0, -mVr.screenDistance, 1 },
+     };
++    const float tan[4] = { mVr.tanLeft, mVr.tanRight, mVr.tanUp, mVr.tanDown };
+     float proj[4][4];
+     float tmp[4][4];
+-    VRBuildProjection(proj, mVr, 0.05f, 100.0f);
++    VRBuildProjection(proj, tan, 0.05f, 100.0f);
+     MatrixMul(tmp, toScreen, mVr.screenView);
+     MatrixMul(mVrScreenMatrix, tmp, proj);
+ 
+@@ -4981,7 +5058,7 @@ void Interpreter::SetVREye(const VREyeParams* params) {
+     float turnOnly[4][4];
+     memcpy(turnOnly, mVr.screenView, sizeof(turnOnly));
+     turnOnly[3][0] = turnOnly[3][1] = turnOnly[3][2] = 0.0f;
+-    VRBuildProjection(proj, mVr, 1.0f, 1.0e6f);
++    VRBuildProjection(proj, tan, 1.0f, 1.0e6f);
+     MatrixMul(tmp, toFarScreen, turnOnly);
+     MatrixMul(mVrScreenInfMatrix, tmp, proj);
+ }
+@@ -4990,8 +5067,70 @@ bool Interpreter::IsVRActive() const {
+     return mVrEnabled && !mFbActive;
+ }
+ 
+-void Interpreter::VRProjectionFromGame(float res[4][4], const float game[4][4]) const {
+-    if (fabsf(game[2][3]) < 1e-6f || mVrForceScreen) {
++// @ar: The matrix on top of the stack leads from the miniature's origin to the game's view space. Backwards, and from there
++// into the room, it's the way of everything the game puts into its view: where its camera is makes no difference then
++void Interpreter::VRSetAnchor() {
++    if (mRsp->modelview_matrix_stack_size == 0) {
++        return;
++    }
++    const float(*m)[4] = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
++    float back[4][4] = {};
++    const float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
++                      m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
++                      m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
++    if (fabsf(det) < 1e-6f) {
++        return;
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            const int a = (j + 1) % 3, b = (j + 2) % 3, c = (i + 1) % 3, d = (i + 2) % 3;
++            back[i][j] = (m[a][c] * m[b][d] - m[a][d] * m[b][c]) / det;
++        }
++    }
++    for (int j = 0; j < 3; j++) {
++        back[3][j] = -(m[3][0] * back[0][j] + m[3][1] * back[1][j] + m[3][2] * back[2][j]);
++    }
++    back[3][3] = 1.0f;
++    MatrixMul(mVr.view, back, mVr.anchorView);
++
++    // The edges as functions of a point's x, y and w in the picture: those give its place in the eye's view space (the
++    // reverse of VRBuildProjection), and that its place in the miniature. (anchorView only turns, moves and scales)
++    const float(*v)[4] = mVr.anchorView;
++    const float scale = v[0][0] * v[0][0] + v[0][1] * v[0][1] + v[0][2] * v[0][2];
++    const float toEye[4][3] = { { (mVr.tanRight - mVr.tanLeft) * 0.5f, 0.0f, 0.0f },
++                                { 0.0f, (mVr.tanUp - mVr.tanDown) * 0.5f, 0.0f },
++                                { (mVr.tanRight + mVr.tanLeft) * 0.5f, (mVr.tanUp + mVr.tanDown) * 0.5f, -1.0f },
++                                { -v[3][0], -v[3][1], -v[3][2] } };
++    float gpu[2][4][4] = {};
++    gpu[1][3][2] = gpu[1][3][3] = 1.0f; // (two are left over)
++    const float up = mRapi->GetClipParameters().invertY ? -1.0f : 1.0f;
++    for (int e = 0; e < 6; e++) {
++        for (int i = 0; i < 4; i++) {
++            float sum = (i == 3) ? mVr.edges[e][3] : 0.0f;
++            for (int axis = 0; axis < 3; axis++) {
++                const float place = toEye[i][0] * v[axis][0] + toEye[i][1] * v[axis][1] + toEye[i][2] * v[axis][2];
++                sum += place / scale * mVr.edges[e][axis];
++            }
++            mVrCut[i][e] = sum;
++            gpu[e / 4][i][e % 4] = (i == 1) ? sum * up : sum;
++        }
++    }
++    mRapi->SetCut(gpu);
++}
++
++// The projection has to be made anew from the game's last one
++void Interpreter::VRProjectionChanged() {
++    VRProjectionFromGame(mRsp->P_matrix, mVrGameProj);
++    if (mRsp->modelview_matrix_stack_size > 0) {
++        MatrixMul(mRsp->MP_matrix, mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1],
++                  mRsp->P_matrix);
++    }
++}
++
++void Interpreter::VRProjectionFromGame(float res[4][4], const float game[4][4]) {
++    const bool flat = fabsf(game[2][3]) < 1e-6f || mVrForceScreen;
++    mVrMiniature = !flat && (mVr.show == VRShow::Miniature);
++    if (flat) {
+         // Orthographic projection: 2D content, place it on the virtual screen. A perspective one maps there too
+         // (the screen mapping is affine, so it works on the game's clip coordinates)
+         MatrixMul(res, game, (mVrDepthScale <= 0.0f) ? mVrScreenInfMatrix : mVrScreenMatrix);
+@@ -5004,19 +5143,38 @@ void Interpreter::VRProjectionFromGame(float res[4][4], const float game[4][4])
+     float b = game[3][2] / scale;
+     float nearZ = b / (a - 1.0f);
+     float farZ = b / (a + 1.0f);
++    if (mVr.show == VRShow::Window) {
++        // @ar: One looks through the window into the game's world. Its camera sees the world as an eye does that is right
++        // in front of the window; everything the other eyes see is worked out from there
++        const float right = 1.0f / game[0][0] / mVr.windowEye[2]; // (tangents of the angles to the window's edges)
++        const float up = 1.0f / game[1][1] / mVr.windowEye[2];
++        const float ex = mVr.windowEye[0], ey = mVr.windowEye[1];
++        const float tan[4] = { (-1.0f - ex) * right, (1.0f - ex) * right, (1.0f - ey) * up, (-1.0f - ey) * up };
++        const float view[4][4] = { { 1, 0, 0, 0 },
++                                   { 0, 1, 0, 0 },
++                                   { 0, 0, 1, 0 },
++                                   { -ex * mVr.windowDepth / game[0][0], -ey * mVr.windowDepth / game[1][1],
++                                     (1.0f - mVr.windowEye[2]) * mVr.windowDepth, 1 } };
++        memcpy(mVrSceneTan, tan, sizeof(tan));
++        memcpy(mVrSceneView, view, sizeof(view));
++    } else {
++        const float tan[4] = { mVr.tanLeft, mVr.tanRight, mVr.tanUp, mVr.tanDown };
++        memcpy(mVrSceneTan, tan, sizeof(tan));
++        memcpy(mVrSceneView, mVr.view, sizeof(mVrSceneView));
++    }
+     float proj[4][4];
+-    VRBuildProjection(proj, mVr, nearZ, farZ);
++    VRBuildProjection(proj, mVrSceneTan, nearZ, farZ);
+     if (mVrDepthScale < 1.0f) {
+         // Farther than drawn: less of the eye's offset (none = infinitely far, only turning the head moves it)
+         float view[4][4];
+-        memcpy(view, mVr.view, sizeof(view));
++        memcpy(view, mVrSceneView, sizeof(view));
+         for (int j = 0; j < 3; j++) {
+             view[3][j] *= mVrDepthScale;
+         }
+         MatrixMul(res, view, proj);
+         return;
+     }
+-    MatrixMul(res, mVr.view, proj);
++    MatrixMul(res, mVrSceneView, proj);
+ }
+ 
+ void Interpreter::VRTransformScreenVertex(float& x, float& y, float& z, float& w) const {
+@@ -5057,6 +5215,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint32_t shader_id1, struct CCFeat
+     cc_features->opt_invisible = (shader_id1 & SHADER_OPT(INVISIBLE)) != 0;
+     cc_features->opt_grayscale = (shader_id1 & SHADER_OPT(GRAYSCALE)) != 0;
+     cc_features->opt_screen_door = (shader_id1 & SHADER_OPT(SCREEN_DOOR)) != 0;
++    cc_features->opt_cut = (shader_id1 & SHADER_OPT(CUT)) != 0;
+ 
+     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
+     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index 9bfef387..9f7ef568 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -78,6 +78,7 @@ enum class ShaderOpts {
+     TEXEL1_BLEND,
+     USE_SHADER,
+     SCREEN_DOOR, // @coop: G_SCREENDOOR
++    CUT,         // @ar: G_VRANCHOR
+     MAX
+ };
+ 
+@@ -109,6 +110,7 @@ struct CCFeatures {
+     bool opt_invisible;
+     bool opt_grayscale;
+     bool opt_screen_door; // @coop
++    bool opt_cut;         // @ar
+     bool usedTextures[2];
+     bool used_masks[2];
+     bool used_blend[2];
+@@ -210,7 +212,8 @@ struct LoadedVertex {
+     float x, y, z, w;
+     float u, v;
+     struct RGBA color;
+-    uint8_t clip_rej;
++    uint16_t clip_rej;
++    bool cut; // @ar: not well inside the miniature's edges
+ };
+ 
+ struct RawTexMetadata {
+@@ -355,9 +358,14 @@ struct FBInfo {
+     int msaa_fb = -1;
+ };
+ 
++// @ar: where the game's picture is: all around the player (VR), or in their room (AR), either behind a window that hangs
++// there, or as a miniature that stands there
++enum class VRShow { Around, Window, Miniature };
++
+ // @vrcoop: per-eye parameters for VR (Starship-VR's way, SgtBilko76 / RionRage edition). All matrices use the row-vector
+ // convention of the interpreter (v' = v * M).
+ struct VREyeParams {
++    VRShow show;
+     // Transform from the game's view space into this eye's view space, in game units
+     float view[4][4];
+     // Transform from the virtual 2D screen's space into this eye's view space, in meters
+@@ -366,6 +374,17 @@ struct VREyeParams {
+     float tanLeft, tanRight, tanUp, tanDown;
+     // Size and placement of the virtual screen that 2D content (HUD, menus) is drawn on, in meters
+     float screenHalfWidth, screenHalfHeight, screenDistance, screenDepth;
++    // @ar: Window: only the four values below count. Where the eye is, from the window's middle: to the right in halves of
++    // the window's width, up in halves of its height, and how far in front of it, compared with the place from where it
++    // shows exactly what a monitor would. And how far away from the game's camera (in game units) the things are that sit
++    // right at the window: nearer ones come out of it
++    float windowEye[3];
++    float windowDepth;
++    // @ar: Miniature: from its origin (the place the game marks with G_VRANCHOR, in game units) into this eye's view space,
++    // instead of view. And where it ends: six functions of a place there, x * [0] + y * [1] + z * [2] + [3]. Where one of
++    // them is below 1 it fades into the room, and at 0 it's gone
++    float anchorView[4][4];
++    float edges[6][4];
+ };
+ 
+ struct MaskedTextureEntry {
+@@ -412,8 +431,13 @@ class Interpreter {
+     // @vrcoop: enables stereoscopic rendering of the following Run() calls for one eye, or disables it with nullptr
+     void SetVREye(const VREyeParams* params);
+     bool IsVRActive() const;
+-    void VRProjectionFromGame(float res[4][4], const float game[4][4]) const;
++    void VRProjectionFromGame(float res[4][4], const float game[4][4]);
++    void VRProjectionChanged();
+     void VRTransformScreenVertex(float& x, float& y, float& z, float& w) const;
++    void VRSetAnchor(); // @ar
++    bool VRIn(VRShow show) const { // @ar
++        return IsVRActive() && (mVr.show == show);
++    }
+ 
+     // private: TODO make these private
+     void Flush();
+@@ -583,6 +607,12 @@ class Interpreter {
+     float mVrGameProj[4][4]{};        // the game's last projection matrix
+     bool mVrForceScreen = false;      // draw 3D content flat on the virtual screen (G_VRSCREEN)
+     float mVrDepthScale = 1.0f;       // how much of the eye's offset applies (G_VRDEPTH); 0 = infinitely far
++    // @ar: the view and the tangents of the 3D scene's last projection (behind a window they depend on the game's)
++    float mVrSceneView[4][4]{};
++    float mVrSceneTan[4]{};
++    bool mVrMiniature = false; // what's drawn now is part of the miniature's scene
++    bool mVrEdges = true;      // it ends at the miniature's edges (G_VRANCHOR)
++    float mVrCut[4][6]{};      // those edges, as functions of a point's x, y and w in the picture (and 1)
+ };
+ 
+ void gfx_set_target_ucode(UcodeHandlers ucode);
+diff --git a/src/graphic/Fast3D/lus_gbi.h b/src/graphic/Fast3D/lus_gbi.h
+index 553fc275..79baf9d2 100644
+--- a/src/graphic/Fast3D/lus_gbi.h
++++ b/src/graphic/Fast3D/lus_gbi.h
+@@ -77,6 +77,9 @@ constexpr int8_t OTR_G_SCREENDOOR = OPCODE(0x47);
+ // @vrcoop: VR: 2D on the virtual screen (w0 low byte: 1 on, 0 off); how far the eyes' offset applies (0-255)
+ constexpr int8_t OTR_G_VRSCREEN = OPCODE(0x48);
+ constexpr int8_t OTR_G_VRDEPTH = OPCODE(0x49);
++// @ar: AR (w0 low byte): 0 the matrix sent last is the place of the miniature's origin, 1 how far away the things are that
++// sit at the window, 2 whether what follows ends at the miniature's edges
++constexpr int8_t OTR_G_VRANCHOR = OPCODE(0x4a);
+ 
+ /*
+  * The following commands are the "generated" RDP commands; the user

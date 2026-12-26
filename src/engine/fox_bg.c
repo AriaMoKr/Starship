@@ -205,7 +205,9 @@ static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
     s32 starCount = (gGameState != GSTATE_PLAY) ? 1000 : gStarCount;
     f32 zCos = __cosf(gStarfieldRoll);
     f32 zSin = __sinf(gStarfieldRoll);
-    const f32 screenTan = VR_ScreenHalfHeightTan();
+    const f32 halfFov = gFovY * M_DTOR * 0.5f;
+    const f32 screenTan = (VR_Showing() == VR_SHOWS_WINDOW) ? __sinf(halfFov) / __cosf(halfFov) // @ar: (as on a monitor)
+                                                            : VR_ScreenHalfHeightTan();
     s32 i;
 
     if (gStarCount == 0) {
@@ -1575,7 +1577,12 @@ void Background_DrawGround(void) {
                         break;
                     case SURFACE_WATER:
                         RCP_SetupDL_45(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
-                        gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 128);
+                        if (VR_Showing() == VR_SHOWS_MINIATURE) {
+                            // @ar: The sky's color, which it lies on elsewhere, is in it; the room doesn't shine through
+                            gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 150, 160, 184, 255);
+                        } else {
+                            gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 128);
+                        }
                         gDPLoadTileTexture(gMasterDisp++, D_CO_6028A60, G_IM_FMT_RGBA, G_IM_SIZ_16b, 32, 32);
                         gBgColor = 0x190F; // 24, 32, 56
                         break;
