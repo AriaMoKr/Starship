@@ -9,11 +9,10 @@
 
 <p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour lighting up the water" width="900"></p>
 
-[**Starship: Co-op Unleashed**](https://github.com/RionRage/starfox64-starship-coop) by **RionRage** lets you play **Star
-Fox 64 co-op on PC**: local split screen for two, three or four players through the whole campaign, and VR for one of
-them. Your friends fly the entire game with you, alongside Falco, Slippy and Peppy: every planet, every boss and every
-branching route. It's built on [Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by
-HarbourMasters.
+[**Starship: Co-op Unleashed**](#credits) by **RionRage** lets you play **Star Fox 64 co-op on PC**: local split
+screen for two, three or four players through the whole campaign, and VR for one of them. Your friends fly the entire
+game with you, alongside Falco, Slippy and Peppy: every planet, every boss and every branching route. It's built on
+[Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by HarbourMasters.
 
 This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-changes).
 
@@ -61,8 +60,7 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 - **Real VR, not a flat screen in a headset.** The whole game is 3D with the headset's own field of view, hand-tuned
   depth for flying, the cockpit and cutscenes, the HUD on a virtual screen, and the stars and sun infinitely far away.
-  Ported from the [Starship-VR](https://github.com/RionRage/Starship-VR-RionRage) Frame edition by SgtBilko76 and
-  RionRage.
+  Ported from the Starship-VR Frame edition by SgtBilko76 and RionRage.
 - **The same gorgeous picture in both.** Lights, fog, clouds, ambient occlusion and every post effect are worked out for
   each eye, so the headset looks exactly like the monitor.
 - **Everyone has their own controller.** The VR controllers are Player 1 (Steam Frame, Meta Touch or Pico: right grip
@@ -77,18 +75,26 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 ## Getting it
 
-This fork has no downloads yet: build it from source, see [Building from source](#building-from-source). VR works on
-Windows, and on the headset itself with the [Quest app](android/README.md). The installers on [Co-op Unleashed's releases page](https://github.com/RionRage/starfox64-starship-coop/releases)
-are RionRage's version, without this fork's changes.
+**[Download the latest release](https://github.com/AriaMoKr/Starship/releases/latest)**
 
-1. **Build it**, then start `Starship.exe` in the build's output folder.
+| For | Download | What you get |
+|---|---|---|
+| **Windows 10/11** | `Starship-Co-op-…-Windows.zip` | 1 to 4 players, one of them in VR if you like |
+| **Linux** | `Starship-Co-op-…-Linux.tar.gz` | 1 to 4 players, without VR. Hardly tried yet |
+| **Quest 3**, without a PC | `Starship-Co-op-…-Quest3.apk` | 1 player, in VR or in your own room (AR). [How to install it](android/README.md#installing) |
+
+You can also [build it from source](#building-from-source).
+
+1. **Unpack it** into a folder of its own and start `Starship.exe` (on Linux `start.sh`). Windows may warn that it doesn't
+   know the program, because it isn't signed: click "More info", then "Run anyway".
 2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
 3. **Plug in a controller for each player**, press **F1**, and in the **Co-op** menu pick the number of players (2, 3
    or 4). Controller 1 is Fox, controller 2 is Player 2, and so on. In VR, the headset's controllers are Player 1's and
    the first gamepad is Player 2's. Steam Input pads work automatically.
 
-**Update check:** when the game starts, it asks GitHub for this repository's releases (there are none yet), so it never
-offers to install Co-op Unleashed over this build. It can be switched off in the **Co-op** menu (F1).
+**Updates:** when the game starts, it asks GitHub whether this repository has a newer release, and offers to open the
+download page. That can be switched off in the **Co-op** menu (F1). Unpack the new version over the old one: settings,
+saves and game data stay.
 
 ## What makes it co-op
 
@@ -215,8 +221,9 @@ Yes, this is one. It runs natively on Windows 10/11 (not in an emulator), with s
 over and under, a 2x2 grid, or separate windows for more monitors.
 
 **Does it work on Steam Deck?**
-[Co-op Unleashed](https://github.com/RionRage/starfox64-starship-coop) does: its Linux download installs it and adds it
-to Steam with Proton. This fork has no downloads yet, and its VR is for Windows and the Quest.
+Co-op Unleashed did, with its Windows version running in Proton. This fork's Windows download should work the same way:
+add `Starship.exe` to Steam as a non-Steam game and force a Proton version for it. Nobody has tried that yet, nor this
+fork's Linux download on a Steam Deck. VR is for Windows and the Quest.
 
 **Is it free? Do I need the game?**
 It's free and open source. You need your own Star Fox 64 ROM (US version); none is included.
@@ -243,18 +250,22 @@ Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.m
 cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
 co-op nor VR.
 
-The changes to libultraship are kept as six patches. CMake applies them to the `libultraship` submodule when you
-configure, in this order: `patches/libultraship-coop-unleashed.patch` (Co-op Unleashed), `libultraship-frame-vr.patch`
-(its VR), `libultraship-coop-views.patch`, `libultraship-texture-cache.patch`, `libultraship-vr-menu.patch` (this fork's
-fixes) and `libultraship-quest.patch` (what the Quest app needs, and quicker drawing code for the PC too). On Windows it
-also installs the OpenXR loader through vcpkg. The Quest app is built from the same sources: [android/README.md](android/README.md).
+The changes to libultraship are kept as nine patches in `patches/`, and CMake applies them to the `libultraship` submodule
+when you configure. `CMakeLists.txt` says what each is for: the first two are Co-op Unleashed and its VR, the others this
+fork's fixes and what the Quest app needs. On Windows it also installs the OpenXR loader through vcpkg. The Quest app is
+built from the same sources: [android/README.md](android/README.md).
 
 [tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
 second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.
 
 The version is in `include/coop_version.h`. The in-game update check reads this repository's releases
-(`COOP_GITHUB_REPO` in that file) and offers only a release tagged newer than `v` + `COOP_VERSION` (now `v1.0`).
-`packaging\make-release.ps1` makes Co-op Unleashed's installers and hasn't been adapted to this fork.
+(`COOP_GITHUB_REPO` in that file) and offers only a release tagged newer than `v` + `COOP_VERSION`.
+
+**Making a release:** raise `COOP_VERSION`, write [CHANGELOG.md](CHANGELOG.md) and `packaging/RELEASE-NOTES.md`, and push a
+branch named `release/<version>`. GitHub then builds the downloads for Windows and Linux and puts them into a draft on the
+Releases page, which only the owner sees until they publish it. The Quest app is built on the PC that has its key and is
+added to the draft by hand. `packaging/make_downloads.py` packs the downloads; `packaging/make-release.ps1` and the
+installer in that folder are Co-op Unleashed's and aren't used here.
 
 ## Credits
 
@@ -263,9 +274,11 @@ This fork is built on the projects below.
 **Starship: Co-op Unleashed** is modded by **RionRage**.
 
 Its VR mode is ported from **Starship-VR** by **SgtBilko76** (the Quest/Frame VR port of Starship), in RionRage's
-edition ([Starship-VR-RionRage](https://github.com/RionRage/Starship-VR-RionRage)). Up to v0.9.6.1, this fork's VR was
-**Star Fox 64 VR** by [RaYRoD](https://github.com/RaYRoD-TV), from the last public source of RaYRoD-TV/StarFox64-VR.
-Thanks to both.
+edition. Up to v0.9.6.1, this fork's VR was **Star Fox 64 VR** by [RaYRoD](https://github.com/RaYRoD-TV), from the last
+public source of RaYRoD-TV/StarFox64-VR. Thanks to all of them.
+
+RionRage's pages on GitHub (`RionRage/starfox64-starship-coop` and `RionRage/Starship-VR-RionRage`) can't be found since
+26 December 2026. The co-op game's history up to v1.0 is kept in this repository.
 
 It stands entirely on the work of the Starship team and the Star Fox 64 decompilation. Huge thanks to everyone listed
 below. The original Starship README is kept at [docs/STARSHIP_README.md](docs/STARSHIP_README.md), and this

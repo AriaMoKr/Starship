@@ -5,12 +5,18 @@ plugins {
 
 def repoRoot = file('../..')
 def assetsDir = layout.buildDirectory.dir('generated/o2r-assets')
+// The same version as the PC game: 1.1 gives the code 10100, 1.1.2 gives 10102 (the headset only takes higher ones)
+def coopVersion = (new File(repoRoot, 'include/coop_version.h').text =~ /(?m)^#define COOP_VERSION "([\d.]+)"/)[0][1]
+def coopVersionCode = (coopVersion.tokenize('.')*.toInteger() + [0, 0, 0]).take(3).inject(0) { code, part -> code * 100 + part }
 
 // The app holds starship.o2r, the port's own files. It never holds sf64.o2r, which is made from a Star Fox 64 ROM: the
 // player copies that to the headset (the app says so if it's missing)
 def copyAssets = tasks.register('copyAssets', Copy) {
     from(repoRoot) {
         include 'starship.o2r'
+    }
+    from(new File(repoRoot, 'packaging')) {
+        include 'THIRD-PARTY-LICENSES.txt'
     }
     into assetsDir
     doFirst {
@@ -32,8 +38,8 @@ android {
         applicationId 'io.github.ariamokr.starship'
         minSdk 29
         targetSdk 32
-        versionCode 1
-        versionName '1.0'
+        versionCode coopVersionCode
+        versionName coopVersion
         ndk {
             abiFilters 'arm64-v8a' // (for the OpenXR loader, which comes for other processors too)
         }

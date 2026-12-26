@@ -4,6 +4,7 @@ name: GenerateBuilds
 # fork's patches aren't made for, and GitHub no longer offers the machine type the macOS build asked for (macos-14).
 # It builds only by hand ("Run workflow" on the Actions page) or when a release branch is pushed (release/1.0, for
 # example). Before, it built every push of every branch, and GitHub paused the fork's builds because of their number.
+# From a release branch it also makes a draft of the release with the downloads (the last job).
 
 on:
   workflow_dispatch:
@@ -168,3 +169,36 @@ jobs:
             config.yml
             assets
             gamecontrollerdb.txt
+
+  # On a release branch only: packs the downloads and puts them into a draft on the Releases page. Only the owner sees that,
+  # until they press "Publish release" there; then GitHub also makes the tag. The app for the Quest is added to the draft by
+  # hand: headsets take an update only when it's signed with the same key, and that key isn't on GitHub.
+  draft-release:
+    if: startsWith(github.ref, 'refs/heads/release')
+    needs: [ build-windows, build-linux ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get what was built
+        uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Pack the downloads
+        run: |
+          python3 packaging/make_downloads.py windows built/starship-windows dist
+          python3 packaging/make_downloads.py linux built/Starship-linux dist
+      - name: Make or update the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v$(sed -n 's/^#define COOP_VERSION "\(.*\)"$/\1/p' include/coop_version.h)"
+          case "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)" in
+            none) gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Starship Co-op $TAG" \
+                    --notes-file packaging/RELEASE-NOTES.md dist/* ;;
+            true) gh release upload "$TAG" --clobber dist/*
+                  gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file packaging/RELEASE-NOTES.md ;;
+            *)    echo "$TAG is published already. Raise COOP_VERSION in include/coop_version.h first."; exit 1 ;;
+          esac

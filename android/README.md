@@ -28,14 +28,18 @@ headset accepts an update only from the same key, and removing the app first del
 
 ## Installing
 
-The headset needs developer mode. Connect it with a USB cable and allow the connection in the headset. `adb` is in the
-Android SDK's `platform-tools`. In this folder:
+Take the app from the [releases page](https://github.com/AriaMoKr/Starship/releases/latest) (`Starship-Co-op-…-Quest3.apk`),
+or the one you've built. The headset needs developer mode. Connect it with a USB cable and allow the connection in the
+headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r Starship-Co-op-v1.1-Quest3.apk
 ```
 
-It appears in the headset's Library, under Unknown Sources. The game data isn't in the app. If it's missing, the app says
+The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
+different keys. Copy your saves first (see below), then remove the old one.
+
+The app appears in the headset's Library, under Unknown Sources. The game data isn't in it. If it's missing, the app says
 so in the headset, with these steps:
 
 1. Make `sf64.o2r` from your own ROM: start the PC version once and choose the ROM. The file is then next to the game.
@@ -104,5 +108,5 @@ pictures a second, apart from some late ones in the miniature's first seconds.
 - `make_icon.py` made the app's icon from the project's `logo.png`.
 - `app/src/main/java/org/libsdl/app` is SDL 2.32.8's own, unchanged.
 
-After RionRage's edition of [Starship-VR](https://github.com/RionRage/Starship-VR-RionRage), which goes back to
+After RionRage's edition of Starship-VR, which goes back to
 [SgtBilko76's](https://github.com/SgtBilko76/Starship-VR).

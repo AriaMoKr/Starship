@@ -1,5 +1,42 @@
 # Changelog
 
+## v1.1 - AriaMoKr's fork (December 2026)
+
+The first release of this fork: RionRage's v1.0 with everything listed below. The versions before it, down to v0.9.0, are
+RionRage's.
+
+### New
+- **An app for the Quest 3 itself**, without a PC, for one player. In test flights on the headset it kept 72 pictures a
+  second in every level. See [android/README.md](android/README.md).
+- **Star Fox in your own room (AR)**, in that app: you fly through Corneria as a miniature on your table, and everything
+  else plays in a 3D window in the room. It's off until you switch it on in the headset's menu.
+- **VR starts by itself without SteamVR too**, for example with a Quest over Link.
+- **The headset's menu** opens when you hold the left stick down for half a second. Before, a click was enough, and that
+  happens easily while steering. Whoever flies alone pauses meanwhile.
+- **Quicker drawing**, and less work for the frame smoothing.
+- **Small things:** START skips a level's intro even on a fresh save, the level select also works with the stick, and
+  laptops with two graphics chips use the fast one.
+
+### Fixed
+- **Crashes:** Macbeth's boss could end the game, mostly when it wasn't beaten by the end of the track, and split screen
+  crashed on rare occasions.
+- **Co-op:** Much of the enemy fire, and the hazards on Meteo, Solar and in the Andross fight, only hit Player 1. Now
+  they hit everyone, and most enemies aim at the closest player.
+- In all-range levels, shots and effects no longer vanish when only some of the players can see them.
+- On Sector Y every player's final hit on the boss counts, and so do the extra lives that Players 2 to 4 earn.
+- Ships that wait to come back no longer stop the others' shots.
+- Anti-aliasing works in the players' views, and OpenGL no longer draws them blurred and too bright.
+- With co-op off, Player 2's gamepad works in Versus.
+- **VR:** The menus in the headset stay open, and Reset and Quit ask first.
+- At 72 and 90 pictures a second, Auto resolution no longer lowers the headset's picture although all is well.
+- Stars no longer flash by right in front of you.
+- **Folders with letters like ü or Ł:** On Windows the game didn't start from them and didn't find a ROM in them.
+- **Settings** aren't lost any more if the game or the power ends while they're being saved.
+- On Windows a terminal window no longer opens at every start, only while a ROM is being read.
+- It builds on Linux and macOS again.
+- Mistakes of the original game and the port: Peppy no longer flies inside Fox's ship at the end of Katina, for example,
+  and shots that were just ending on Aquas and Zoness no longer hit from any distance.
+
 ## v1.0 - 2D/3D/VR Combo (23 December 2026)
 
 **VR and split screen at the same time, on one PC.** One pilot flies Star Fox 64 in a VR headset while up to three
