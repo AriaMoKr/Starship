@@ -2400,7 +2400,10 @@ void ActorCutscene_Update(ActorCutscene* this) {
                                 }
 
                                 this->iwork[0] -= 2;
-                                if (this->iwork[0] < 0) {
+                                // @quest: (s32), because the port made iwork unsigned: the light never went out. Its
+                                // brightness became a huge number instead, which a PC happens to turn into black, but
+                                // an ARM processor into white
+                                if ((s32) this->iwork[0] < 0) {
                                     this->iwork[0] = 0;
                                     this->scale = 0.0f;
                                 }

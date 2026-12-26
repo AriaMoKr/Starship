@@ -821,11 +821,14 @@ s16 D_i1_8019AD80[16][4] = {
     { 0, 0, 0, 1 }, { 1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 0, 0, 8, 1 },
 };
 
-UnkStruct_i1_8019AE00 D_i1_8019AE00[4] = {
+UnkStruct_i1_8019AE00 D_i1_8019AE00[6] = {
     { 270.0f, 3, 2 },
     { 90.0f, 2, 3 },
     { 180.0f, 0, 1 },
     { 0.0f, 1, 0 },
+    // @quest: the boss turns up to five times, but the table ended here. These are the values that followed on the N64
+    { 258.0f, 0, 0 },
+    { 0.0f, 0, 0 },
 };
 
 f32 D_i1_8019AE20[6] = {

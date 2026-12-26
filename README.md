@@ -38,6 +38,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 - **Macbeth no longer crashes.** The cable of its boss could get longer than the game has room for, mostly when it wasn't
   beaten by the end of the track, and sometimes in the fight before.
+- **Mistakes of the original are corrected**, for example Peppy's place at the end of Katina, the light of the angler fish
+  on Aquas, and "RANK IN!!" in the ending.
 
 **VR**
 

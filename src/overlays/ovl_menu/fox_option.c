@@ -35,7 +35,7 @@ s32 D_menu_801B9098;
 s32 D_menu_801B90A0[3];
 s32 D_menu_801B90B0[3];
 f32 D_menu_801B90C0[3];
-f32 D_menu_801B90D0[3];
+f32 D_menu_801B90D0[4]; // @quest: was 3. The last press of A, on "END", writes a fourth. The N64 had room there
 f32 D_menu_801B90E0[3];
 f32 D_menu_801B90F0[3];
 f32 D_menu_801B9100[3];

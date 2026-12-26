@@ -36,7 +36,7 @@ u8 gMapZonessTex[96 * 96];
 s32 D_menu_801CD810;
 f32 D_menu_801CD818[9];
 s32 D_menu_801CD83C;
-s32 sUnusedPathIdx[24]; // Path index, set but not used
+s32 sUnusedPathIdx[25]; // Path index, set but not used
 s32 D_menu_801CD8A0[15];
 s32 D_menu_801CD8E0[7];
 s32 D_menu_801CD900[15]; // planet alpha used for something?
@@ -454,7 +454,7 @@ ObjPosition sMapArea6Ships[4] = {
     { 35.0f, 1280.0f, 20.0f, 0.05f },
 };
 
-PlanetPath sPaths[24] = {
+PlanetPath sPaths[25] = {
     { PL_PATH_BLU, PLANET_CORNERIA, PLANET_METEO, 5, 0, 0, 0 },
     { PL_PATH_BLU, PLANET_METEO, PLANET_FORTUNA, 5, 0, 0, 0 },
     { PL_PATH_BLU, PLANET_FORTUNA, PLANET_SECTOR_X, 5, 0, 0, 0 },
@@ -479,6 +479,7 @@ PlanetPath sPaths[24] = {
     { PL_PATH_RED, PLANET_AREA_6, PLANET_VENOM, 5, 0, 0, 0 },
     { PL_WARP_YLW, PLANET_METEO, PLANET_KATINA, 5, 0, 0, 0 },
     { PL_WARP_RED, PLANET_SECTOR_X, PLANET_SECTOR_Z, 10, 0, 0, 0 },
+    { PL_NONE, PLANET_NONE, PLANET_NONE, 5, 0, 0, 0 }, // @quest: see Map_GetPathId
 };
 
 f32 D_menu_801AFFB8[] = {
@@ -1504,6 +1505,14 @@ void Map_Setup_Play(void) {
             sNextPlanetId = sPlanets[sCurrentPlanetId].warp;
             break;
     }
+    // @quest: a planet with a single way on, such as Meteo, has only dest1, and Venom has none. "L to Level Complete" ends
+    // every level as accomplished, and the flight went on to no planet at all
+    if (sNextPlanetId == PLANET_NONE) {
+        sNextPlanetId = sPlanets[sCurrentPlanetId].dest1;
+    }
+    if (sNextPlanetId == PLANET_NONE) {
+        sNextPlanetId = sCurrentPlanetId;
+    }
 
     gMissionNumber++;
 
@@ -2149,6 +2158,7 @@ void Map_Prologue_Update(void) {
     PlanetId planetId;
     static f32 D_menu_801B6934[] = {
         99.0f, 24, -90.0f, -150.0f, -208.0f, -276.0f,
+        71.0f, // @quest: for the last of the seven pictures. The N64 read on into the next table here
     };
 
     switch (sMapSubState) {
@@ -4014,6 +4024,14 @@ void Map_LevelStart_Update(void) {
             D_menu_801CD9A0 = true;
             Map_CurrentLevel_Setup();
             sLevelPlayed = Map_LevelPlayedStatus_Check(sCurrentPlanetId);
+            // @quest: Venom has no briefing, because it follows Bolse and Area 6 without the map in between. "L to Level
+            // Complete" does lead from there to the map, and the missing text ended the game
+            if (sBriefingMsg[sCurrentPlanetId][0] == NULL) {
+                D_menu_801CF018 = 0;
+                sMapTimer1 = 0;
+                sLevelStartState = 2;
+                break;
+            }
             Map_BriefingRadio_Setup();
             sLevelStartState++;
             break;
@@ -4284,6 +4302,7 @@ PlanetId Map_GetPlanetId(LevelId level) {
             break;
 
         case LEVEL_AREA_6:
+        case LEVEL_UNK_4: // @quest: the level selector offers it in Area 6's place. It got whatever was in memory as its planet
             planet = PLANET_AREA_6;
             break;
 
@@ -4324,6 +4343,8 @@ PlanetId Map_GetPlanetId(LevelId level) {
     return planet;
 }
 
+// @quest: 24 if no way leads from one to the other, which the level selector can ask for. That place in sPaths and
+// gPlanetPathStatus is a spare one that nothing draws; the game wrote into whatever came after the two lists
 s32 Map_GetPathId(PlanetId start, PlanetId end) {
     s32 i;
 
@@ -5495,6 +5516,10 @@ void Map_TitleCards_Draw(void) {
     s32 i;
     s32 planetCardIdx = sMapCurPlanetCards[sCurrentPlanetId];
 
+    if (sCurrentPlanetId == PLANET_VENOM) { // @quest: it has no card. The list says Solar's
+        return;
+    }
+
     RCP_SetupDL(&gMasterDisp, SETUPDL_83_OPTIONAL);
 
     gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, (s32) sMapPlanetCardAlpha);
@@ -5585,6 +5610,9 @@ void Map_801A9A8C(void) {
             missionNoTex = aLargeText_6;
             planetIdx = 13;
             break;
+
+        default: // @quest: Venom and the training have no card
+            return;
     }
 
     RCP_SetupDL(&gMasterDisp, SETUPDL_83_OPTIONAL);

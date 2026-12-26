@@ -69,6 +69,9 @@ f32 gItemRingCheckHitbox[] = {
 };
 f32 gNoHitbox[] = {
     0.0f,
+    // @quest: the Blue Marine's aiming (fox_aq.c) reads a first box without asking whether there is one, and got what
+    // happened to follow in memory. This is what followed on the N64: the next hitbox
+    1.0f, -40.0f, 40.0f, 0.0f, 180.0f, 0.0f, 180.0f,
 };
 f32 gItemCheckpointHitbox[] = {
     1.0f, -40.0f, 40.0f, 0.0f, 180.0f, 0.0f, 180.0f,

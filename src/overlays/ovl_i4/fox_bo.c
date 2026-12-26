@@ -1143,12 +1143,15 @@ void Bolse_8018EE4C(f32 x, f32 y) {
     }
 }
 
+// @quest: the team's places and flight targets in the opening scene. The first ones used to stand in front of the tables, which
+// only works where the variables lie in memory as on the N64: on Windows, the first wingman started in the wrong place
 Vec3f D_i4_8019F030[] = {
+    { 700.0f, 300.0f, 1000.0f },
     { -500.0f, 500.0f, 500.0f },
     { 100.0f, 200.0f, 1500.0f },
-    { 8000.0f, 200.0f, 0.0f },
 };
 Vec3f D_i4_8019F054[] = {
+    { 8000.0f, 200.0f, 0.0f },
     { -8000.0f, 200.0f, 0.0f },
     { 300.0f, 5000.0f, 0.0f },
 };
@@ -1280,9 +1283,9 @@ void Bolse_LevelStart(Player* player) {
                     player->rot.x = -8.0f;
 
                     for (i = 0, actor = &gActors[1]; i < 3; i++, actor++) {
-                        actor->obj.pos.x = D_i4_8019F030[i - 1].x + player->pos.x;
-                        actor->obj.pos.y = D_i4_8019F030[i - 1].y + player->pos.y;
-                        actor->obj.pos.z = D_i4_8019F030[i - 1].z + player->pos.z;
+                        actor->obj.pos.x = D_i4_8019F030[i].x + player->pos.x;
+                        actor->obj.pos.y = D_i4_8019F030[i].y + player->pos.y;
+                        actor->obj.pos.z = D_i4_8019F030[i].z + player->pos.z;
                         actor->rot_0F4.x = 352.0f;
                         actor->state = 1;
                         actor->timer_0BC = 1000;
@@ -1327,9 +1330,9 @@ void Bolse_LevelStart(Player* player) {
                 player->unk_014 = 0.0001f;
 
                 for (i = 0, actor = &gActors[1]; i < 3; i++, actor++) {
-                    actor->fwork[4] = D_i4_8019F054[i - 1].x;
-                    actor->fwork[5] = D_i4_8019F054[i - 1].y;
-                    actor->fwork[6] = D_i4_8019F054[i - 1].z;
+                    actor->fwork[4] = D_i4_8019F054[i].x;
+                    actor->fwork[5] = D_i4_8019F054[i].y;
+                    actor->fwork[6] = D_i4_8019F054[i].z;
                     actor->state = 3;
                     actor->timer_0BC = 80;
                 }

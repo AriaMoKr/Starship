@@ -3649,7 +3649,9 @@ f32 D_800D18E8 = 0.0f;
 f32 D_800D18EC = 0.0f;
 
 void Effect_Effect395_Update(Effect395* this) {
-    f32 sp84;
+    // @quest: set from the start. In an effect's last step, states 0 and 2 don't get to it, and it hit players from whatever
+    // distance stood in memory
+    f32 sp84 = 50.0f;
     f32 posXDiff;
     f32 posYDiff;
     f32 posZDiff;

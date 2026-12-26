@@ -232,7 +232,7 @@ bool Ending_8018DCB4(void) {
     s32 teamAlive = 0;
     s32 temp3 = 0;
     s32 temp4[10];
-    s32 stats[10][7];
+    s32 stats[10][7] = { 0 }; // @quest: these are only ever added to
     s32 unk40[10];
 
     for (i = 0; i < gMissionNumber + 1; i++) {

@@ -11,6 +11,16 @@
 #include "vorbis/vorbisfile.h"
 
 namespace SF64 {
+// @quest: the sound mixer loads its data in pieces of 16 bytes, and so reads up to 32 bytes behind the end of a sample. What
+// stands there is up to the system. The Quest's (jemalloc) leaves room, but Android's newer one (Scudo) puts blocks over 64 KB
+// right in front of a page that can't be read, where that would end the app
+static uint8_t* NewSampleData(size_t size) {
+    constexpr size_t spare = 64;
+    uint8_t* data = new uint8_t[size + spare];
+    memset(data + size, 0, spare);
+    return data;
+}
+
 std::shared_ptr<Ship::IResource> ResourceFactoryBinarySampleV1::ReadResource(std::shared_ptr<Ship::File> file,
                                                                              std::shared_ptr<Ship::ResourceInitData> initData) {
     if (!FileHasValidFormatAndReader(file, initData)) {
@@ -26,7 +36,7 @@ std::shared_ptr<Ship::IResource> ResourceFactoryBinarySampleV1::ReadResource(std
     sample->mSample.size = reader->ReadUInt32();
     sample->mSample.loop = LoadChild<AdpcmLoopData*>(reader->ReadUInt64());
     sample->mSample.book = LoadChild<AdpcmBookData*>(reader->ReadUInt64());
-    sample->mSample.sampleAddr = new uint8_t[sample->mSample.size];
+    sample->mSample.sampleAddr = NewSampleData(sample->mSample.size);
     reader->Read((char*) sample->mSample.sampleAddr, sample->mSample.size);
 
     if(sample->mSample.codec == 2){
@@ -109,7 +119,7 @@ static void Mp3DecoderWorker(std::shared_ptr<Sample> sample, std::shared_ptr<Shi
 
     sample->mSample.tuning = (float)(sampleRate * channels) / 32000.0f;
     sample->mSample.size = numFrames * channels * 2;
-    sample->mSample.sampleAddr = new uint8_t[sample->mSample.size];
+    sample->mSample.sampleAddr = NewSampleData(sample->mSample.size);
     drmp3_read_pcm_frames_s16(&mp3, numFrames, (int16_t*)sample->mSample.sampleAddr);
 }
 
@@ -133,7 +143,7 @@ static void OggDecoderWorker(std::shared_ptr<Sample> sample, std::shared_ptr<Shi
     uint64_t numChannels = vi->channels;
     int bitStream = 0;
     size_t toRead = numFrames * numChannels * 2;
-    sample->mSample.sampleAddr = new uint8_t[toRead];
+    sample->mSample.sampleAddr = NewSampleData(toRead);
     sample->mSample.tuning = (float)(sampleRate * numChannels) / 32000.0f;
     do {
         read = ov_read(&vf, dataBuff, 4096, 0, 2, 1, &bitStream);
@@ -206,7 +216,7 @@ std::shared_ptr<Ship::IResource> ResourceFactoryXMLSampleV0::ReadResource(std::s
 
             sample->mSample.tuning = (float)(wav.sampleRate * wav.channels) / 32000.0f;
             sample->mSample.size = numFrames * wav.channels * 2;
-            sample->mSample.sampleAddr = new uint8_t[sample->mSample.size];
+            sample->mSample.sampleAddr = NewSampleData(sample->mSample.size);
 
             drwav_read_pcm_frames_s16(&wav, numFrames, (int16_t*)sample->mSample.sampleAddr);
             return sample;
@@ -221,7 +231,7 @@ std::shared_ptr<Ship::IResource> ResourceFactoryXMLSampleV0::ReadResource(std::s
         }
     }
     // Not a normal streamed sample. Fallback to the original ADPCM sample to be decoded by the audio engine.
-    sample->mSample.sampleAddr = new uint8_t[size];
+    sample->mSample.sampleAddr = NewSampleData(size);
     // Can't use memcpy due to endianness issues.
     for (uint32_t i = 0; i < size; i++) {
         sample->mSample.sampleAddr[i] = (*sampleFile->Buffer)[i];

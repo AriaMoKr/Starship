@@ -1120,7 +1120,8 @@ void DrawBorders(void) {
     int margin = ABS(newX) + 9;
     float t;
 
-    if ((gGameState == GSTATE_ENDING) && (D_ending_80192E70 >= 1500)) {
+    // @quest: not in VR. There's no edge of a screen there, and they stood in the sky like two black poles
+    if ((gGameState == GSTATE_ENDING) && (D_ending_80192E70 >= 1500) && !VR_IsActive()) {
         if (frame > max_frame) {
             frame = max_frame;
         }

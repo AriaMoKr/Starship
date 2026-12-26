@@ -61,7 +61,7 @@ s32 gMissionHitCount[7];
 PlanetId gMissionPlanet[7];
 s32 gMissionMedal[7];
 #ifdef AVOID_UB
-s32 gPlanetPathStatus[24];
+s32 gPlanetPathStatus[25]; // @quest: one more than there are ways, see Map_GetPathId
 #else
 s32 gPlanetPathStatus[22]; // overruns gPrevPlanetTeamShields?
 #endif

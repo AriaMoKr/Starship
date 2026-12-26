@@ -36,24 +36,34 @@ void Map_LevelSelect(void) {
     // f32 zInc;
     s32 nextPlanetId;
     OSContPad* contPress = &gControllerPress[gMainController];
+    static bool stickHeld = false;
+    s32 stickX = contPress->stick_x;
+    s32 stickY = contPress->stick_y;
 
     if ((sMapState != MAP_IDLE) && (sMapState != MAP_ZOOM_PLANET)) {
         return;
     }
 
-    // Stick flicks work like the d-pad, for controllers without one, such as a headset's. gControllerPress has the
-    // stick's flicks, as in the title menus.
-    if ((contPress->button & L_JPAD) || (contPress->stick_x < -40)) {
+    // The stick works like the d-pad, for controllers without one, such as a headset's. @quest: each push counts once,
+    // until the stick is back near the middle. It counted at every step, so a push ran through half the planets.
+    if (stickHeld) {
+        stickHeld = (ABS(stickX) > 10) || (ABS(stickY) > 10);
+        stickX = stickY = 0;
+    } else {
+        stickHeld = (ABS(stickX) > 40) || (ABS(stickY) > 40);
+    }
+
+    if ((contPress->button & L_JPAD) || (stickX < -40)) {
         mission--;
         if (mission < 0) {
             mission = 6;
         }
-    } else if ((contPress->button & R_JPAD) || (contPress->stick_x > 40)) {
+    } else if ((contPress->button & R_JPAD) || (stickX > 40)) {
         mission++;
         if (mission > 6) {
             mission = 0;
         }
-    } else if (((contPress->button & U_JPAD) || (contPress->stick_y > 40)) && (mission != 0)) {
+    } else if (((contPress->button & U_JPAD) || (stickY > 40)) && (mission != 0)) {
         difficulty++;
         if (difficulty > 2) {
             difficulty = 0;
@@ -61,7 +71,7 @@ void Map_LevelSelect(void) {
         if ((difficulty == 1) && ((mission == 1) || (mission == 5) || (mission == 6))) {
             difficulty = 2;
         }
-    } else if (((contPress->button & D_JPAD) || (contPress->stick_y < -40)) && (mission != 0)) {
+    } else if (((contPress->button & D_JPAD) || (stickY < -40)) && (mission != 0)) {
         difficulty--;
         if ((difficulty != 2) && ((mission == 1) || (mission == 5) || (mission == 6))) {
             difficulty--;

@@ -12,6 +12,7 @@ typedef struct {
 } ObjPosition;
 
 typedef enum {
+    /* -1 */ PL_NONE = -1, // @quest: see Map_GetPathId
     /* 0 */ PL_PATH_BLU,
     /* 1 */ PL_PATH_YLW,
     /* 2 */ PL_PATH_RED,

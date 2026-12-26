@@ -1826,7 +1826,8 @@ void Aquas_Actor255_Update(Actor255* this) {
             }
             if (this->timer_0BC == 0) {
                 var_v0 = this->iwork[0] * 50 + this->counter_04E - D_i3_801BFB64[this->iwork[1]];
-                if (var_v0 < this->iwork[0] * 50) {
+                // @quest: (s32), because the port made iwork unsigned: the first snake took places from in front of the table
+                if (var_v0 < (s32) this->iwork[0] * 50) {
                     if (var_v0 > 0) {
                         var_v0 -= this->iwork[0] * 50;
                     }
@@ -1909,7 +1910,7 @@ void Aquas_Actor255_Draw(Actor255* this) {
 
         index = ((this->iwork[0] * 50) + this->counter_04E) - D_i3_801BFB64[i];
 
-        if (index < (this->iwork[0] * 50)) {
+        if (index < ((s32) this->iwork[0] * 50)) { // @quest: (s32), as in the update above
             if (index > 0) {
                 index -= this->iwork[0] * 50;
             }
@@ -4282,7 +4283,7 @@ void Aquas_AqAnglerFish_Update(AqAnglerFish* this) {
     this->fwork[7] = (this->obj.pos.y * 0.001f) + 0.8f;
 
     this->iwork[12] = (this->obj.pos.y * -0.24f) + 150.0f;
-    if (this->iwork[12] < 30.0f) {
+    if ((s32) this->iwork[12] < 30.0f) { // @quest: iwork is unsigned here, below 0 it would be a huge number
         this->iwork[12] = 30;
     }
 
@@ -5666,8 +5667,9 @@ f32 D_i3_801C0374[51] = {
     1.3f,  1.0f,  1.0f, 1.0f,  1.3f, 1.0f,  1.3f,  1.0f,  1.0f,  1.0f,  0.85f, 0.95f, 0.85f, 0.85f, 0.95f, 0.85f, 0.85f,
     0.95f, 0.85f, 1.0f, 1.05f, 1.0f, 0.85f, 0.95f, 0.85f, 0.85f, 0.95f, 0.85f, 0.85f, 0.95f, 0.85f, 0.85f, 0.95f, 0.85f,
 };
-s32 D_i3_801C0440[24] = {
+s32 D_i3_801C0440[25] = {
     0, 30, 60, 90, 0, 0, 0, 0, 0, 15, 30, 45, 0, 0, 0, 0, 0, 15, 30, 45, 60, 75, 90, 105,
+    15, // @quest: looked at after the last one, and never reached. It used to be the next table's first value
 };
 s32 D_i3_801C04A0[6] = {
     15, -15, 10, -10, 7, -7,
