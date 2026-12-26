@@ -3,6 +3,7 @@
 #include <vector>
 #include <map>
 #include <unordered_map>
+#include <utility>
 #include <math.h>
 #include "port/Engine.h"
 
@@ -129,6 +130,7 @@ union Data {
     struct {
         MtxF src;
         Mtx* dest;
+        f32 skyX, skyY; // see FrameInterpolation_RecordPlaceInSky
     } matrix_mtxf_to_mtx;
 
     struct {
@@ -164,6 +166,10 @@ struct Recording {
 };
 
 bool is_recording;
+// @quest: the steps that lead to a matrix (push, translate, rotate ...) aren't recorded any more. The matrices in between
+// come from the finished ones alone (FrameInterpolation_RecordMatrixMtxFToMtx), and nothing reads what replaying the steps
+// gives. With up to 3000 stars it was most of the work for a picture
+constexpr bool kRecordSteps = false;
 vector<Path*> current_path;
 uint32_t camera_epoch;
 uint32_t previous_camera_epoch;
@@ -372,6 +378,12 @@ struct InterpolateCtx {
                         }
 
                         case Op::MatrixMtxFToMtx:
+                            // A star that has left the sky at one side and come in at the other: on its way across, it
+                            // would flash by right in front of the player
+                            if ((fabsf(new_op.matrix_mtxf_to_mtx.skyX - old_op.matrix_mtxf_to_mtx.skyX) > 0.5f) ||
+                                (fabsf(new_op.matrix_mtxf_to_mtx.skyY - old_op.matrix_mtxf_to_mtx.skyY) > 0.5f)) {
+                                break;
+                            }
                             interpolate_mtxf(new_replacement(new_op.matrix_mtxf_to_mtx.dest),
                                              &old_op.matrix_mtxf_to_mtx.src, &new_op.matrix_mtxf_to_mtx.src);
                             break;
@@ -409,7 +421,7 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     ctx.step = step;
     ctx.w = 1.0f - step;
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
-    return ctx.mtx_replacements;
+    return std::move(ctx.mtx_replacements); // @quest: (a plain return copies them all, for every picture)
 }
 
 bool camera_interpolation = true;
@@ -518,7 +530,7 @@ void FrameInterpolation_RecordActorPosRotMatrix(void) {
 }
 
 void FrameInterpolation_RecordMatrixPush(Matrix** matrix) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
 
     append(Op::MatrixPush).matrix_ptr = { matrix };
@@ -532,7 +544,7 @@ void FrameInterpolation_RecordMarker(const char* file, int line) {
 }
 
 void FrameInterpolation_RecordMatrixPop(Matrix** matrix) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixPop).matrix_ptr = { matrix };
 }
@@ -544,37 +556,37 @@ void FrameInterpolation_RecordMatrixPut(MtxF* src) {
 }
 
 void FrameInterpolation_RecordMatrixMult(Matrix* matrix, MtxF* mf, u8 mode) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixMult).matrix_mult = { matrix, *mf, mode };
 }
 
 void FrameInterpolation_RecordMatrixTranslate(Matrix* matrix, f32 x, f32 y, f32 z, u8 mode) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixTranslate).matrix_translate = { matrix, x, y, z, mode };
 }
 
 void FrameInterpolation_RecordMatrixScale(Matrix* matrix, f32 x, f32 y, f32 z, u8 mode) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixScale).matrix_scale = { matrix, x, y, z, mode };
 }
 
 void FrameInterpolation_RecordMatrixMultVec3fNoTranslate(Matrix* matrix, Vec3f src, Vec3f dest){
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixMultVec3fNoTranslate).matrix_vec_no_translate = { matrix, src, dest };
 }
 
 void FrameInterpolation_RecordMatrixMultVec3f(Matrix* matrix, Vec3f src, Vec3f dest){
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixMultVec3f).matrix_vec_translate = { matrix, src, dest };
 }
 
 void FrameInterpolation_RecordMatrixRotate1Coord(Matrix* matrix, u32 coord, f32 value, u8 mode) {
-    if (!is_recording)
+    if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixRotate1Coord).matrix_rotate_1_coord = { matrix, coord, value, mode };
 }
@@ -582,7 +594,17 @@ void FrameInterpolation_RecordMatrixRotate1Coord(Matrix* matrix, u32 coord, f32 
 void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
     if (!is_recording)
         return;
-    append(Op::MatrixMtxFToMtx).matrix_mtxf_to_mtx = { *src, dest };
+    append(Op::MatrixMtxFToMtx).matrix_mtxf_to_mtx = { *src, dest, 0.0f, 0.0f };
+}
+
+void FrameInterpolation_RecordPlaceInSky(f32 x, f32 y) {
+    if (!is_recording)
+        return;
+    auto& matrices = current_path.back()->ops[Op::MatrixMtxFToMtx];
+    if (!matrices.empty()) {
+        matrices.back().matrix_mtxf_to_mtx.skyX = x;
+        matrices.back().matrix_mtxf_to_mtx.skyY = y;
+    }
 }
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line) {

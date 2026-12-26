@@ -49,6 +49,10 @@ void FrameInterpolation_RecordMatrixRotate1Coord(Matrix* matrix, u32 coord, f32 
 
 void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 
+// The matrix recorded last belongs to a star in a sky that goes round: what leaves it at one side comes in at the other.
+// Its place there, as a part of the sky's width and height
+void FrameInterpolation_RecordPlaceInSky(f32 x, f32 y);
+
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);
 
 void FrameInterpolation_RecordMatrixReplaceRotation(MtxF* mf);

@@ -220,6 +220,10 @@ static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
     gStarfieldX = FloatMod(gStarfieldX, starfieldWidth);
     gStarfieldY = FloatMod(gStarfieldY, starfieldHeight);
 
+    // (all stars are drawn in the same order every time, so for the frames in between one node is enough for them all)
+    if (!partial) {
+        FrameInterpolation_RecordOpenChild("StarfieldVR", 0);
+    }
     for (i = 0; i < starCount * 3; i++, yStar++, xStar++, color++) {
         f32 bx = FloatMod(*xStar + gStarfieldX, starfieldWidth) - starfieldWidth / 2.0f;
         f32 by = FloatMod(*yStar + gStarfieldY, starfieldHeight) - starfieldHeight / 2.0f;
@@ -244,7 +248,9 @@ static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
             }
         }
 
-        FrameInterpolation_RecordOpenChild(partial ? "PartialStarfieldVR" : "StarfieldVR", i);
+        if (partial) {
+            FrameInterpolation_RecordOpenChild("PartialStarfieldVR", i);
+        }
         Matrix_Push(&gGfxMatrix);
         Matrix_Translate(gGfxMatrix, __sinf(yaw) * __cosf(pitch) * distance, __sinf(pitch) * distance,
                          -__cosf(yaw) * __cosf(pitch) * distance, MTXF_NEW);
@@ -252,9 +258,15 @@ static void Background_DrawStarfieldVR(bool partial, f32 yMin, f32 yMax) {
         Matrix_RotateX(gGfxMatrix, pitch, MTXF_APPLY);
         Matrix_Scale(gGfxMatrix, starScale, starScale, starScale, MTXF_APPLY);
         Matrix_SetGfxMtx(&gMasterDisp);
+        FrameInterpolation_RecordPlaceInSky(bx / starfieldWidth, by / starfieldHeight);
         gDPSetPrimColor(gMasterDisp++, 0, 0, r | (r >> 5), g | (g >> 5), b | (b >> 5), 255);
         gSPDisplayList(gMasterDisp++, starDL);
         Matrix_Pop(&gGfxMatrix);
+        if (partial) {
+            FrameInterpolation_RecordCloseChild();
+        }
+    }
+    if (!partial) {
         FrameInterpolation_RecordCloseChild();
     }
 
