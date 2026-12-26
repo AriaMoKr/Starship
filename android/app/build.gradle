@@ -1,0 +1,95 @@
+// The game as an app for the Quest 3 itself (see README.md). After RionRage's Starship-VR.
+plugins {
+    id 'com.android.application'
+}
+
+def repoRoot = file('../..')
+def assetsDir = layout.buildDirectory.dir('generated/o2r-assets')
+
+// The app holds starship.o2r, the port's own files. It never holds sf64.o2r, which is made from a Star Fox 64 ROM: the
+// player copies that to the headset (the app says so if it's missing)
+def copyAssets = tasks.register('copyAssets', Copy) {
+    from(repoRoot) {
+        include 'starship.o2r'
+    }
+    into assetsDir
+    doFirst {
+        delete assetsDir
+        if (!new File(repoRoot, 'starship.o2r').exists()) {
+            throw new GradleException('starship.o2r is missing in the main folder. The PC build makes it: ' +
+                                      'cmake --build <build folder> --target GeneratePortO2R')
+        }
+    }
+}
+
+android {
+    namespace 'io.github.ariamokr.starship'
+    compileSdk 35
+    ndkVersion '27.3.13750724'
+
+    defaultConfig {
+        // The headset knows the app, its saves and its settings by this name: it must never change
+        applicationId 'io.github.ariamokr.starship'
+        minSdk 29
+        targetSdk 32
+        versionCode 1
+        versionName '1.0'
+        ndk {
+            abiFilters 'arm64-v8a' // (for the OpenXR loader, which comes for other processors too)
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DUSE_OPENGLES=ON'
+                abiFilters 'arm64-v8a'
+                // Keeps this computer's folder names out of the app
+                def prefixMap = "-ffile-prefix-map=${repoRoot.absolutePath.replace('\\', '/')}=.".toString()
+                cFlags prefixMap
+                cppFlags prefixMap
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += assetsDir
+        }
+    }
+
+    buildFeatures {
+        prefab true
+    }
+
+    androidResources {
+        noCompress 'o2r'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // For installing it over USB, not for a store: signed with the debug key of the computer that builds it.
+            // The headset takes an update only from the same key
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.khronos.openxr:openxr_loader_for_android:1.1.63'
+}
+
+tasks.named('preBuild') {
+    dependsOn copyAssets
+}

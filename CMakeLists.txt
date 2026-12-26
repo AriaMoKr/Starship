@@ -114,7 +114,7 @@ add_compile_definitions(
 )
 
 # Find necessary libraries
-if (UNIX AND NOT APPLE)
+if (UNIX AND NOT APPLE AND NOT ANDROID)
 find_package(OpenGL REQUIRED)
 endif()
 
@@ -191,6 +191,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
         MACOSX_BUNDLE_INFO_PLIST ${IOS_DIR}/plist.in
         RESOURCE "${IMAGE_FILES};${STORYBOARD_FILE};${ICON_FILES}"
     )
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # @quest: a shared library: the app's Java part (android/) loads it and calls its SDL_main
+    add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
 else()
     add_executable(${PROJECT_NAME} ${ALL_FILES})
 endif()
@@ -227,8 +230,29 @@ if (MSVC)
 endif()
 
 #=================== SSE2NEON ===================
+# @quest: only ARM processors need it (src/audio/mixer.c). The file sometimes arrives empty, and then the mixer fails to
+# compile. So it's checked, and tried again; a good one isn't downloaded a second time
 set(SSE2NEON_DIR ${CMAKE_BINARY_DIR}/_deps/sse2neon)
-file(DOWNLOAD "https://raw.githubusercontent.com/DLTcollab/sse2neon/refs/heads/master/sse2neon.h" "${SSE2NEON_DIR}/sse2neon.h")
+set(SSE2NEON_SHA256 932e41317cc325846256695d2aa83812ff6b6d065c8994b73a461efaf1f10bc3)
+foreach(SSE2NEON_TRY RANGE 1 4)
+    set(SSE2NEON_HAVE "none")
+    if(EXISTS "${SSE2NEON_DIR}/sse2neon.h")
+        file(SHA256 "${SSE2NEON_DIR}/sse2neon.h" SSE2NEON_HAVE)
+    endif()
+    if(SSE2NEON_HAVE STREQUAL SSE2NEON_SHA256)
+        break()
+    endif()
+    if(SSE2NEON_TRY EQUAL 4)
+        if(APPLE OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+            message(FATAL_ERROR "Couldn't download sse2neon.h. Check the internet connection and configure again.")
+        endif()
+        break()
+    endif()
+    if(SSE2NEON_TRY GREATER 1)
+        execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 3)
+    endif()
+    file(DOWNLOAD "https://raw.githubusercontent.com/DLTcollab/sse2neon/2272251cc3ad9cba8b8c47c4065811cfb396b802/sse2neon.h" "${SSE2NEON_DIR}/sse2neon.h")
+endforeach()
 
 include_directories(${SSE2NEON_DIR})
 
@@ -292,13 +316,17 @@ include_directories(
 #   libultraship-vr-menu.patch         Aria's fix for the headset's menu: it is drawn apart from the monitor's, so its
 #                                      menus open, its pointer goes where the controller points, and the monitor goes on
 #                                      showing the game. In VR, gamepads can't open the monitor's menu
+#   libultraship-quest.patch           for the Quest 3 app: the libraries Android needs, and for OpenGL (ES) the scenery
+#                                      that fades in and the lights (Starship-VR's, by RionRage). Also quicker drawing
+#                                      code, for the PC too
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-frame-vr.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-views.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-texture-cache.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-menu.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-menu.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-quest.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})
@@ -321,7 +349,8 @@ while(LUS_PATCH_INDEX LESS LUS_PATCH_COUNT)
                     RESULT_VARIABLE LUS_PATCH_RESULT)
     if(NOT LUS_PATCH_RESULT EQUAL 0)
         message(FATAL_ERROR "Couldn't apply ${LUS_PATCH} to libultraship. Run "
-                            "'git submodule update --init --force' for a clean libultraship and configure again.")
+                            "'git submodule update --init --force' and 'git -C libultraship clean -fd' "
+                            "for a clean libultraship (changes of your own in it are lost), and configure again.")
     endif()
     get_filename_component(LUS_PATCH_NAME ${LUS_PATCH} NAME)
     message(STATUS "Applied ${LUS_PATCH_NAME} to libultraship")
@@ -338,6 +367,18 @@ target_link_libraries(${PROJECT_NAME} PRIVATE libultraship)
 if (WIN32)
     find_package(OpenXR CONFIG REQUIRED)
     target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader d3d11 d3dcompiler)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
+    # @quest: the Quest's own way of drawing VR, tried on a PC. With -DUSE_OPENGLES=ON; not for playing
+    option(VR_OPENGL "VR on OpenGL instead of Direct3D 11" OFF)
+    if (VR_OPENGL)
+        find_package(GLEW REQUIRED)
+        target_link_libraries(${PROJECT_NAME} PRIVATE GLEW::GLEW opengl32)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE VR_OPENGL=1)
+    endif()
+elseif (ANDROID)
+    # @quest: OpenXR on OpenGL ES. The loader comes with the app's Java part (android/app/build.gradle)
+    find_package(OpenXR CONFIG REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
 endif()
 
@@ -415,6 +456,18 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         "Ogg::ogg"
         "Vorbis::vorbisfile"
     )
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
+    # SDL, Ogg and Vorbis are built by libultraship/cmake/dependencies/android.cmake
+    set(ADDITIONAL_LIBRARY_DEPENDENCIES
+        SDL2::SDL2
+        ogg
+        vorbis
+        vorbisenc
+        vorbisfile
+        android
+        log
+        EGL
+    )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
         "$<$<CONFIG:Debug>:-Wl,--wrap=abort>"
@@ -451,6 +504,10 @@ option(BUILD_SM64 "Build with Super Mario 64 support" OFF)
 option(BUILD_MK64 "Build with Mario Kart 64 support" OFF)
 option(BUILD_FZERO "Build with F-Zero X support" OFF)
 add_subdirectory(tools/Torch)
+if(ANDROID)
+    # Torch sets its own compile options: keep this computer's folder names out of the app here too
+    target_compile_options(torch PRIVATE "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.")
+endif()
 target_link_libraries(${PROJECT_NAME} PRIVATE torch "${ADDITIONAL_LIBRARY_DEPENDENCIES}")
 
 if(CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch")
@@ -631,7 +688,12 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
       )
   else()
       if(NOT DEFINED CPU_OPTION)
-        if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
+        if(ANDROID)
+          # @quest: the same rules as in the Windows version, which every test flies: a multiplication and an addition are
+          # rounded one after the other, numbers wrap around when they overflow, a value may be read as another type, and
+          # plain characters have a sign
+          set(CPU_OPTION -ffp-contract=off -fwrapv -fno-strict-aliasing -fsigned-char)
+        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
           set(CPU_OPTION -msse2 -mfpmath=sse)
         elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
           set(CPU_OPTION -mcpu=native)
@@ -655,6 +717,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
           >
           $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>
           $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion>
+          $<$<BOOL:${ANDROID}>:-Wno-format-security>
           -pthread
     ${CPU_OPTION}
       )
@@ -673,7 +736,7 @@ add_custom_command(
 	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/" "$<TARGET_FILE_DIR:Starship>/assets/"
 )
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|Android")
 include(ExternalProject)
 ExternalProject_Add(TorchExternal
 	PREFIX TorchExternal

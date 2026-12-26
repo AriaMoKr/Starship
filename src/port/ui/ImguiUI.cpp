@@ -51,7 +51,7 @@ void SetupGuiElements() {
     if (gui->GetMenuBar() && !gui->GetMenuBar()->IsVisible()) {
 #if defined(__SWITCH__) || defined(__WIIU__)
         Notification::Emit({ .message = "Press - to access enhancements menu", .remainingTime = 10.0f });
-#else
+#elif !defined(VR_STANDALONE) // @quest: the headset shows notes like this only in the menu itself
         Notification::Emit({ .message = "Press F1 to access enhancements menu", .remainingTime = 10.0f });
 #endif
     }
@@ -83,6 +83,63 @@ void SetupGuiElements() {
     gui->AddGuiWindow(mNotificationWindow);
     mNotificationWindow->Show();
 }
+
+#ifdef VR_STANDALONE
+// @quest: takes the menu's place while there is no game data on the headset: what is missing and where it goes
+class GameDataNote : public Ship::GuiMenuBar {
+  public:
+    GameDataNote(bool unreadable) : Ship::GuiMenuBar("", true), mUnreadable(unreadable) {
+    }
+
+  protected:
+    void DrawElement() override {
+        const ImVec2 size = ImGui::GetWindowSize();
+        const float margin = size.x * 0.06f;
+        ImGui::SetCursorPos(ImVec2(margin, margin));
+        ImGui::BeginGroup();
+        ImGui::PushTextWrapPos(size.x - margin);
+        ImGui::TextUnformatted(mUnreadable ? "The game data on this headset can't be read"
+                                           : "The game data isn't on this headset yet");
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextUnformatted(mUnreadable
+                                   ? "The file sf64.o2r is here, but it is damaged, not complete, or not from this "
+                                     "game. Copy it to the headset again:"
+                                   : COOP_PRODUCT_NAME " needs one more file, sf64.o2r. The PC version makes it from "
+                                                       "your own Star Fox 64 ROM and keeps it in its folder.");
+        ImGui::Spacing();
+        ImGui::BulletText("Connect the headset to the PC with a USB cable, and allow the PC to see its files.");
+        ImGui::BulletText("Copy sf64.o2r into this folder of the headset:");
+        ImGui::Indent();
+        std::string folder = Ship::Context::GetPathRelativeToAppDirectory("");
+        if (const size_t shown = folder.find("Android/data/"); shown != std::string::npos) {
+            folder.erase(0, shown); // (a PC shows the headset's folders from there on)
+        }
+        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.4f, 1.0f), "%s", folder.c_str());
+        ImGui::Unindent();
+        ImGui::BulletText("Quit here, and start the game again.");
+        ImGui::Spacing();
+        ImGui::Spacing();
+        if (ImGui::Button("Quit", ImVec2(ImGui::GetFontSize() * 9.0f, ImGui::GetFontSize() * 2.5f))) {
+            Ship::Context::GetInstance()->GetWindow()->Close();
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::EndGroup();
+    }
+    void InitElement() override {
+    }
+    void UpdateElement() override {
+    }
+
+  private:
+    bool mUnreadable;
+};
+
+void SetupGameDataNote(bool unreadable) {
+    Ship::Context::GetInstance()->GetWindow()->GetGui()->SetMenuBar(std::make_shared<GameDataNote>(unreadable));
+}
+#endif
 
 void Destroy() {
     auto gui = Ship::Context::GetInstance()->GetWindow()->GetGui();
@@ -233,6 +290,8 @@ void DrawSpeakerPositionEditor() {
     ImGui::SetCursorScreenPos(ImVec2(canvasPos.x, canvasPos.y + canvasSize.y + 10));
 }
 
+static const char* groundFlickerModes[] = { "Off", "On (N64-like)", "On (no vanishing)" };
+
 void DrawSettingsMenu(){
     if(UIWidgets::BeginMenu("Settings")){
         if (UIWidgets::BeginMenu("Audio")) {
@@ -265,6 +324,7 @@ void DrawSettingsMenu(){
                 Audio_SetVolume(AUDIO_TYPE_SFX, (u8) val);
             }
 
+#ifndef VR_STANDALONE // @quest: the headset has one kind of sound output, in stereo
             static std::unordered_map<Ship::AudioBackend, const char*> audioBackendNames = {
                     { Ship::AudioBackend::WASAPI, "Windows Audio Session API" },
                     { Ship::AudioBackend::SDL, "SDL" },
@@ -307,11 +367,18 @@ void DrawSettingsMenu(){
                 // Configurable positioning of speakers
                 DrawSpeakerPositionEditor();
             }
+#endif
 
             ImGui::EndMenu();
         }
         
+#ifdef VR_STANDALONE
+        // @quest: only what the game data already has: more languages are added on a PC
+        if (!GameEngine::HasVersion(SF64_VER_JP) &&
+            (GameEngine::HasVersion(SF64_VER_EU) || GameEngine::HasVersion(SF64_VER_EU_SPA))) {
+#else
         if (!GameEngine::HasVersion(SF64_VER_JP) || GameEngine::HasVersion(SF64_VER_EU)) {
+#endif
             UIWidgets::Spacer(0);
             if (UIWidgets::BeginMenu("Language")) {
                 ImGui::Dummy(ImVec2(150, 0.0f));
@@ -354,9 +421,11 @@ void DrawSettingsMenu(){
 
             UIWidgets::Spacer(0);
 
+#ifndef VR_STANDALONE // @quest: the headset's menu has a pointer
             UIWidgets::CVarCheckbox("Menubar Controller Navigation", "gControlNav", {
                 .tooltip = "Allows controller navigation of the SOH menu bar (Settings, Enhancements,...)\nCAUTION: This will disable game inputs while the menubar is visible.\n\nD-pad to move between items, A to select, and X to grab focus on the menu bar\n\nIt does nothing in VR, where the headset has a menu of its own"
             });
+#endif
 
             UIWidgets::CVarCheckbox("Invert Y Axis", "gInvertYAxis",{
                 .tooltip = "Inverts the Y axis for controlling vehicles"
@@ -370,14 +439,17 @@ void DrawSettingsMenu(){
 
     ImGui::SetCursorPosY(0.0f);
     if (UIWidgets::BeginMenu("Graphics")) {
+#ifndef VR_STANDALONE // @quest: about the game's window; the headset's picture is in the VR menu
         UIWidgets::WindowButton("Resolution Editor", "gAdvancedResolutionEditorEnabled", GameUI::mAdvancedResolutionSettingsWindow);
 
         UIWidgets::Spacer(0);
+#endif
 
         // Previously was running every frame, and nothing was setting it? Maybe a bad copy/paste?
         // Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(CVarGetFloat("gInternalResolution", 1));
         // UIWidgets::Tooltip("Multiplies your output resolution by the value inputted, as a more intensive but effective form of anti-aliasing");
 #ifndef __WIIU__
+#ifndef VR_STANDALONE // @quest: (as above)
         UIWidgets::CVarCheckbox("Auto resolution (keep 60 FPS)", "gAutoResolution", {
             .tooltip = "When the game window drops below 60 frames a second, its resolution goes down a little at a "
                        "time until it's back at 60 (no lower than 720p). Your Internal Resolution setting isn't "
@@ -385,9 +457,16 @@ void DrawSettingsMenu(){
                        "the window is already at 720p",
             .defaultValue = true,
         });
+#endif
+#ifdef VR_STANDALONE // @quest: the headset's graphics chip has no more than 4
+        if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 4, 1, {
+            .tooltip = "Smoother edges, with 2 or 4 samples for every pixel. Costs speed"
+        })) {
+#else
         if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 8, 1, {
             .tooltip = "Activates multi-sample anti-aliasing when above 1x up to 8x for 8 samples for every pixel"
         })) {
+#endif
             Ship::Context::GetInstance()->GetWindow()->SetMsaaLevel(CVarGetInteger("gMSAAValue", 1));
         }
 #endif
@@ -401,10 +480,16 @@ void DrawSettingsMenu(){
         UIWidgets::CVarCheckbox("Fade in scenery", "gSceneryFadeIn", {
             .tooltip = "Buildings, trees, rocks, asteroids and other scenery fade in over a moment when they appear in the "
                        "distance, instead of popping in. It's a fine dither pattern, not see-through blending, so "
-                       "nothing ever shows through anything else. Enemies and other objects are not faded. "
-                       "Direct3D 11 only."
+                       "nothing ever shows through anything else. Enemies and other objects are not faded."
         });
+#ifdef VR_STANDALONE
+        UIWidgets::CVarCombobox("Ground flicker fix", "gZFightingMode", groundFlickerModes, {
+            .tooltip = "Keeps flat details on the ground (roads, markings) from flickering against it",
+            .defaultIndex = 1,
+        });
+#endif
 
+#ifndef VR_STANDALONE // @quest: about the game's window (the headset has its own refresh rate, in the VR menu)
         { // FPS Slider
             const int minFps = 30;
             static int maxFps = 360;
@@ -544,6 +629,7 @@ void DrawSettingsMenu(){
             UIWidgets::PaddedEnhancementCheckbox("Allow multi-windows", "gEnableMultiViewports", true, false, false, "", UIWidgets::CheckboxGraphics::Cross, true);
             UIWidgets::Tooltip("Allows windows to be able to be dragged off of the main game window. Requires a reload to take effect.");
         }
+#endif
 
         UIWidgets::PaddedEnhancementCheckbox("Enable Alternative Assets", "gEnhancements.Mods.AlternateAssets");
         // If more filters are added to LUS, make sure to add them to the filters list here
@@ -650,10 +736,15 @@ static void DrawQuestion() {
 
 void DrawGameMenu() {
     if (UIWidgets::BeginMenu("Starship")) {
+#ifdef VR_STANDALONE
+        ImGui::TextDisabled(COOP_PRODUCT_NAME " " COOP_VERSION_LABEL ", on the headset itself");
+        if (UIWidgets::MenuItem("Reset")) {
+#else
         if (UIWidgets::MenuItem("Reset", "F4")) {
+#endif
             AskOrDo(true);
         }
-#if !defined(__SWITCH__) && !defined(__WIIU__)
+#if !defined(__SWITCH__) && !defined(__WIIU__) && !defined(VR_STANDALONE)
 
         if (UIWidgets::MenuItem("Toggle Fullscreen", "F11")) {
             Ship::Context::GetInstance()->GetWindow()->ToggleFullscreen();
@@ -669,10 +760,13 @@ void DrawGameMenu() {
 
 // @vrcoop: the headset's settings (Starship-VR, RionRage's Steam Frame edition). The rest (post effects, lights, draw
 // distance, fade-in, ground flicker fix) are the co-op game's own menus, the same for the headset and the monitor
+#ifndef VR_STANDALONE
 static const char* vrModes[] = { "Auto (when a headset is ready)", "Always", "Never" };
+#endif
 
 void DrawVRMenu() {
     if (UIWidgets::BeginMenu("VR")) {
+#ifndef VR_STANDALONE
         UIWidgets::CVarCombobox("Start in VR", "gVR.Mode", vrModes, {
             .tooltip = "Auto: the game starts in the headset when one is ready, such as a Quest over Link, and on the "
                        "monitor otherwise. With SteamVR, only when that's already running. Always: starts SteamVR if "
@@ -684,19 +778,31 @@ void DrawVRMenu() {
             ImGui::EndMenu();
             return;
         }
+#endif
         UIWidgets::CVarSliderFloat("HUD size (m)", "gVR.ScreenHeight", 0.5f, 4.0f, 2.0f, {
             .format = "%.1f",
             .step = 0.1f,
         });
+#ifdef VR_STANDALONE
+        UIWidgets::CVarSliderInt("Refresh rate: %d Hz", "gVR.RefreshRate", 72, 120, 72, {
+            .tooltip = "The closest rate the headset supports is used (72, 80, 90 or 120 Hz). Higher ones look "
+                       "smoother if the headset keeps up with them, and use more of its battery",
+        });
+#else
         UIWidgets::CVarSliderInt("Refresh rate: %d Hz", "gVR.RefreshRate", 72, 144, 90, {
             .tooltip = "The closest rate the headset supports is used, on headsets that let games choose",
         });
+#endif
         UIWidgets::CVarCheckbox("Keep horizon level", "gVR.LevelHorizon", {
             .tooltip = "Removes the camera roll while flying, which is more comfortable in VR",
             .defaultValue = true,
         });
         UIWidgets::CVarSliderInt("Cockpit glass opacity: %d", "gVR.CockpitOpacity", 0, 255, 38, {
+#ifdef VR_STANDALONE
+            .tooltip = "The cockpit view's glass",
+#else
             .tooltip = "The cockpit view's glass in the headset (the monitor uses the one in Enhancements)",
+#endif
         });
         UIWidgets::CVarSliderFloat("Resolution scale", "gVR.ResolutionScale", 0.5f, 1.5f, 1.0f, {
             .tooltip = "Takes effect after restarting the game",
@@ -706,8 +812,14 @@ void DrawVRMenu() {
         ImGui::TextDisabled("Left stick click opens and closes this menu in the headset");
         ImGui::TextDisabled("A: laser   B: bomb   Triggers: roll left / right");
         ImGui::TextDisabled("Right grip: boost   Left grip: brake   Right stick click: cockpit view");
+#ifdef VR_STANDALONE
+        ImGui::TextDisabled("X or Y: call ROB");
+#else
         ImGui::TextDisabled("D-pad right (X or Y on controllers without a D-pad): call ROB");
+#endif
+#ifndef VR_STANDALONE
         ImGui::TextDisabled("The headset is Player 1; gamepads are Players 2 to 4");
+#endif
         ImGui::EndMenu();
     }
 }
@@ -738,7 +850,9 @@ void DrawEnhancementsMenu() {
                            "skip it, even on a fresh save. Off: as in the original, only after clearing that planet",
                 .defaultValue = true
             });
+#ifndef VR_STANDALONE // @quest: the monitor's; the headset's is in the VR menu
             UIWidgets::CVarSliderInt("Cockpit Glass Opacity: %d", "gCockpitOpacity", 0, 255, 120);
+#endif
             
 
             ImGui::EndMenu();
@@ -1015,6 +1129,84 @@ static void PfxSlider(const char* label, const char* cvar, float min, float max,
     });
 }
 
+static void DrawPfxLights() {
+    PfxHeading("Lights from shots and blasts");
+    UIWidgets::CVarCheckbox("Dynamic lights", "gPfxLights",
+                            { .tooltip = "Lasers, bombs and explosions light up the ground, walls and ships "
+                                         "around them. Pause the game to tune them" });
+    const bool on = CVarGetInteger("gPfxLights", 0) != 0;
+    PfxSlider("Fade time", "gPfxLightFade", 0.0f, 1.5f, 0.3f, on,
+              "Seconds a light takes to fade out after its shot or blast is gone", "%.2f s");
+    PfxSlider("Light brightness (all)", "gPfxLightMaster", 0.0f, 3.0f, 1.0f, on,
+              "Scales the brightness of every light below at once: 1 keeps them as set, 0.5 halves them all, 2 "
+              "doubles them", "%.2fx");
+    PfxSlider("Light contrast", "gPfxLightContrast", 0.0f, 3.0f, 1.0f, on,
+              "How much the lights favour the bright parts of a texture. 1: light brightens each texel's own "
+              "colour, so dark parts stay darker. Lower: the light is laid on evenly, dark parts as much as "
+              "bright ones (flatter; 0 can wash textures out). Higher: dark parts get even less light, so it "
+              "picks out the texture's bright detail", "%.2f");
+    for (auto& l : sPfxLightDefs) {
+        char n[48];
+        float col[3];
+        const char* rgb[] = { "R", "G", "B" };
+        const float def[] = { l.r, l.g, l.b };
+        ImGui::PushID(l.key);
+        if (l.group != nullptr) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.4f, on ? 1.0f : 0.5f), "-- %s --", l.group);
+        }
+        ImGui::BeginDisabled(!on);
+        ImGui::Text("%s", l.title);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", l.tooltip);
+        }
+        for (int i = 0; i < 3; i++) {
+            PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+            col[i] = CVarGetFloat(n, def[i]);
+        }
+        if (l.ownColour != nullptr) {
+            ImGui::TextDisabled("Colour: %s", l.ownColour);
+        } else if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
+            for (int i = 0; i < 3; i++) {
+                PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
+                CVarSetFloat(n, col[i]);
+            }
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        ImGui::EndDisabled();
+        PfxLightCVar(n, sizeof(n), l.key, "Bright");
+        PfxSlider("Brightness", n, 0.0f, l.maxBright, l.bright, on, "How strong the light is");
+        PfxLightCVar(n, sizeof(n), l.key, "Spread");
+        PfxSlider("Spread", n, 20.0f, l.maxSpread, l.spread, on,
+                  "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
+        if (strcmp(l.key, "Boss") == 0) {
+            PfxSlider("Boss explosion fade", "gPfxLBossFade", 0.0f, 15.0f, 4.0f, on,
+                      "Seconds the boss explosion's light takes to fade out after the fireball is gone", "%.1f s");
+        }
+        ImGui::PopID();
+    }
+}
+
+#ifdef VR_STANDALONE
+// @quest: of the post effects, OpenGL ES has the lights only
+void DrawPostFxMenu() {
+    if (UIWidgets::BeginMenu("Lights")) {
+        ImGui::Dummy(ImVec2(300, 0.0f));
+        if (UIWidgets::Button("Recommended lights", { .tooltip = "Lights from shots, bombs, explosions and engines, "
+                                                                 "with RionRage's settings" })) {
+            PfxRecommendedLook();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (UIWidgets::Button("Reset all to defaults", { .tooltip = "No lights, and every slider back to its "
+                                                                    "default" })) {
+            PfxResetAll();
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        DrawPfxLights();
+        ImGui::EndMenu();
+    }
+}
+#else
 void DrawPostFxMenu() {
     if (UIWidgets::BeginMenu("Post Effects")) {
         ImGui::Dummy(ImVec2(300, 0.0f));
@@ -1112,61 +1304,7 @@ void DrawPostFxMenu() {
                                   .disabled = !on,
                                   .disabledTooltip = "Turn ambient occlusion on first" });
 
-        PfxHeading("Lights from shots and blasts");
-        UIWidgets::CVarCheckbox("Dynamic lights", "gPfxLights",
-                                { .tooltip = "Lasers, bombs and explosions light up the ground, walls and ships "
-                                             "around them. Pause the game to tune them" });
-        on = CVarGetInteger("gPfxLights", 0) != 0;
-        PfxSlider("Fade time", "gPfxLightFade", 0.0f, 1.5f, 0.3f, on,
-                  "Seconds a light takes to fade out after its shot or blast is gone", "%.2f s");
-        PfxSlider("Light brightness (all)", "gPfxLightMaster", 0.0f, 3.0f, 1.0f, on,
-                  "Scales the brightness of every light below at once: 1 keeps them as set, 0.5 halves them all, 2 "
-                  "doubles them", "%.2fx");
-        PfxSlider("Light contrast", "gPfxLightContrast", 0.0f, 3.0f, 1.0f, on,
-                  "How much the lights favour the bright parts of a texture. 1: light brightens each texel's own "
-                  "colour, so dark parts stay darker. Lower: the light is laid on evenly, dark parts as much as "
-                  "bright ones (flatter; 0 can wash textures out). Higher: dark parts get even less light, so it "
-                  "picks out the texture's bright detail", "%.2f");
-        for (auto& l : sPfxLightDefs) {
-            char n[48];
-            float col[3];
-            const char* rgb[] = { "R", "G", "B" };
-            const float def[] = { l.r, l.g, l.b };
-            ImGui::PushID(l.key);
-            if (l.group != nullptr) {
-                ImGui::Spacing();
-                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.4f, on ? 1.0f : 0.5f), "-- %s --", l.group);
-            }
-            ImGui::BeginDisabled(!on);
-            ImGui::Text("%s", l.title);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", l.tooltip);
-            }
-            for (int i = 0; i < 3; i++) {
-                PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
-                col[i] = CVarGetFloat(n, def[i]);
-            }
-            if (l.ownColour != nullptr) {
-                ImGui::TextDisabled("Colour: %s", l.ownColour);
-            } else if (ImGui::ColorEdit3("Colour", col, ImGuiColorEditFlags_NoInputs)) {
-                for (int i = 0; i < 3; i++) {
-                    PfxLightCVar(n, sizeof(n), l.key, rgb[i]);
-                    CVarSetFloat(n, col[i]);
-                }
-                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            }
-            ImGui::EndDisabled();
-            PfxLightCVar(n, sizeof(n), l.key, "Bright");
-            PfxSlider("Brightness", n, 0.0f, l.maxBright, l.bright, on, "How strong the light is");
-            PfxLightCVar(n, sizeof(n), l.key, "Spread");
-            PfxSlider("Spread", n, 20.0f, l.maxSpread, l.spread, on,
-                      "How far the light reaches, in game units (an Arwing is about 100)", "%.0f");
-            if (strcmp(l.key, "Boss") == 0) {
-                PfxSlider("Boss explosion fade", "gPfxLBossFade", 0.0f, 15.0f, 4.0f, on,
-                          "Seconds the boss explosion's light takes to fade out after the fireball is gone", "%.1f s");
-            }
-            ImGui::PopID();
-        }
+        DrawPfxLights();
 
         PfxHeading("Smoothing and sharpening");
         UIWidgets::CVarCheckbox("Smoothing (FXAA)", "gPfxSmooth",
@@ -1228,9 +1366,10 @@ void DrawPostFxMenu() {
         ImGui::EndMenu();
     }
 }
+#endif
 
+#ifndef VR_STANDALONE // @quest: 3D TVs, players on a monitor, the updater and save states are the PC's
 static const char* stereoFormats[] = { "Side by side", "Top and bottom" };
-static const char* groundFlickerModes[] = { "Off", "On (N64-like)", "On (no vanishing)" };
 
 // Two players' screen layout: in the Co-op menu, and in the 3D menu
 static void CoopLayoutCombo(const char* label) {
@@ -1418,6 +1557,7 @@ void DrawCoopMenu() {
         ImGui::EndMenu();
     }
 }
+#endif
 
 void DrawCheatsMenu() {
     if (UIWidgets::BeginMenu("Cheats")) {
@@ -1432,6 +1572,7 @@ void DrawCheatsMenu() {
         UIWidgets::CVarCheckbox("Rapid-fire mode", "gRapidFire", {
                 .tooltip = "Hold A to keep firing. Release A to start charging a shot."
             });
+#ifndef VR_STANDALONE // @quest: the headset's controllers don't press L (so are some entries of the Developer menu)
             if (CVarGetInteger("gRapidFire", 0) == 1) {
                 ImGui::Dummy(ImVec2(22.0f, 0.0f));
                 ImGui::SameLine();
@@ -1439,13 +1580,18 @@ void DrawCheatsMenu() {
                     .tooltip = "If you prefer to not have auto-charge."
                 });
             }
+#endif
+#ifndef VR_STANDALONE // @quest: needs a D-pad
         UIWidgets::CVarCheckbox("Self destruct button", "gHit64SelfDestruct", {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
             });
+#endif
+#ifndef VR_STANDALONE
         UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
                 .tooltip = "Up to 4 players fly the campaign together (see the Co-op menu). "
                            "Takes effect when the next level starts."
             });
+#endif
         UIWidgets::CVarCheckbox("Start with Falco dead", "gHit64FalcoDead", {
                 .tooltip = "Start the level with with Falco dead."
             });
@@ -1500,9 +1646,11 @@ void DrawDebugMenu() {
         }
 #endif
 
+#ifndef VR_STANDALONE // @quest: it stops the picture, which nobody could bear in a headset
         UIWidgets::WindowButton("Gfx Debugger", "gGfxDebuggerEnabled", GameUI::mGfxDebuggerWindow, {
             .tooltip = "Enables the Gfx Debugger window, allowing you to input commands, type help for some examples"
         });
+#endif
 
         // UIWidgets::CVarCheckbox("Debug mode", "gEnableDebugMode", {
         //     .tooltip = "TBD"
@@ -1520,9 +1668,11 @@ void DrawDebugMenu() {
             .tooltip = "Allows you to force expert mode"
         });
 
+#ifndef VR_STANDALONE // @quest: needs L
         UIWidgets::CVarCheckbox("SFX Jukebox", "gSfxJukebox", {
             .tooltip = "Press L in the Expert Sound options to play sound effects from the game"
         });
+#endif
 
         UIWidgets::CVarCheckbox("Disable Starfield interpolation", "gDisableStarsInterpolation", {
             .tooltip = "Disable starfield interpolation to increase performance on slower CPUs"
@@ -1532,6 +1682,7 @@ void DrawDebugMenu() {
             .defaultValue = false
         });
 
+#ifndef VR_STANDALONE // @quest: needs L and a D-pad
         UIWidgets::CVarCheckbox("Spawner Mod", "gSpawnerMod", {
             .tooltip = "Spawn Scenery, Actors, Bosses, Sprites, Items, Effects and even Event Actors.\n"
                        "\n"
@@ -1544,11 +1695,17 @@ void DrawDebugMenu() {
                        "D-Pad DOWN to freeze/unfreeze the ship speed.\n"
                        "WARNING: Spawning an object that's not loaded in memory will likely result in a crash."
         });
+#endif
 
         UIWidgets::CVarCheckbox("Jump To Map", "gDebugJumpToMap", {
+#ifdef VR_STANDALONE
+            .tooltip = "Hold both triggers and press the right stick to get back to the map"
+#else
             .tooltip = "Press Z + R + C-UP to get back to the map"
+#endif
         });
 
+#ifndef VR_STANDALONE // @quest: need L
         UIWidgets::CVarCheckbox("L To Warp Zone", "gDebugWarpZone", {
             .tooltip = "Press L to get into the Warp Zone"
         });
@@ -1560,19 +1717,23 @@ void DrawDebugMenu() {
         UIWidgets::CVarCheckbox("L to All-Range mode", "gDebugJumpToAllRange", {
             .tooltip = "Press L to switch to All-Range mode"
         });
+#endif
 
         UIWidgets::CVarCheckbox("Disable Collision", "gDebugNoCollision", {
             .tooltip = "Disable vehicle collision"
         });
         
+#ifndef VR_STANDALONE // @quest: needs a D-pad
         UIWidgets::CVarCheckbox("Speed Control", "gDebugSpeedControl", {
             .tooltip = "Arwing speed control. Use D-PAD Left and Right to Increase/Decrease the Arwing Speed, D-PAD Down to stop movement."
         });
+#endif
 
         UIWidgets::CVarCheckbox("Debug Ending", "gDebugEnding", {
             .tooltip = "Jump to credits at the main menu"
         });
 
+#ifndef VR_STANDALONE // @quest: needs L
         UIWidgets::CVarCheckbox("Debug Pause", "gLToDebugPause", {
             .tooltip = "Press L to toggle Debug Pause"
         });
@@ -1583,6 +1744,7 @@ void DrawDebugMenu() {
             .tooltip = "Pressing L again advances one frame instead"
         });
         }
+#endif
 
         if (CVarGetInteger(StringHelper::Sprintf("gCheckpoint.%d.Set", gCurrentLevel).c_str(), 0)) {
             if (UIWidgets::Button("Clear Checkpoint")) {
@@ -1604,9 +1766,11 @@ void DrawDebugMenu() {
         UIWidgets::WindowButton("Stats", "gStatsEnabled", GameUI::mStatsWindow, {
             .tooltip = "Shows the stats window, with your FPS and frametimes, and the OS you're playing on"
         });
+#ifndef VR_STANDALONE // @quest: needs a keyboard
         UIWidgets::WindowButton("Console", "gConsoleEnabled", GameUI::mConsoleWindow, {
             .tooltip = "Enables the console window, allowing you to input commands, type help for some examples"
         });
+#endif
 
         ImGui::EndMenu();
     }
@@ -1640,11 +1804,13 @@ void GameMenuBar::DrawElement() {
 
         ImGui::SetCursorPosY(0.0f);
 
+#ifndef VR_STANDALONE
         DrawStereoMenu();
 
         ImGui::SetCursorPosY(0.0f);
 
         DrawCoopMenu();
+#endif
 
         ImGui::SetCursorPosY(0.0f);
 

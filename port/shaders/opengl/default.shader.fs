@@ -41,8 +41,13 @@ out vec4 vOutColor;
 @if(o_blend[0]) uniform sampler2D uTexBlend0;
 @if(o_blend[1]) uniform sampler2D uTexBlend1;
 
+@if(opengles)
+uniform highp int frame_count;
+@else
 uniform int frame_count;
+@end
 uniform float noise_scale;
+@if(o_screen_door) uniform float screen_door;
 
 uniform int texture_width[2];
 uniform int texture_height[2];
@@ -52,10 +57,18 @@ uniform int texture_is_srgb[2];
 #define TEX_OFFSET(off) @{texture}(tex, texCoord - off / texSize)
 #define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low)
 
+@if(opengles)
+// @quest: a phone's or headset's graphics chip has 16 bits for mediump, too few for these numbers
+float random(in highp vec3 value) {
+    highp float random = dot(sin(value), vec3(12.9898, 78.233, 37.719));
+    return fract(sin(random) * 143758.5453);
+}
+@else
 float random(in vec3 value) {
     float random = dot(sin(value), vec3(12.9898, 78.233, 37.719));
     return fract(sin(random) * 143758.5453);
 }
+@end
 
 vec4 fromLinear(vec4 linearRGB){
     bvec3 cutoff = lessThan(linearRGB.rgb, vec3(0.0031308));
@@ -205,6 +218,16 @@ void main() {
         float intensity = (texel.r + texel.g + texel.b) / 3.0;
         vec3 new_texel = vGrayscaleColor.rgb * intensity;
         texel.rgb = mix(texel.rgb, new_texel, vGrayscaleColor.a);
+    @end
+
+    @if(o_screen_door)
+        // @coop: screen-door fade: whole pixels are left out in an ordered 4x4 pattern, so nothing blends or shows
+        // through (as in the Direct3D shader)
+        {
+            const float kBayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+            ivec2 sd = ivec2(gl_FragCoord.xy) & 3;
+            if ((kBayer[sd.y * 4 + sd.x] + 0.5) / 16.0 < screen_door) discard;
+        }
     @end
 
     @if(o_alpha)

@@ -2,6 +2,7 @@
 
 #include <Fast3D/interpreter.h>
 #include "Engine.h"
+#include "vr/VRManager.h"
 
 extern "C" {
 #include <sf64mesg.h>
@@ -74,6 +75,11 @@ extern "C"
 int main(int argc, char *argv[]) {
 #endif
     GameEngine::Create();
+#ifdef VR_STANDALONE
+    if (!GameEngine::HasGameData()) {
+        return 0; // @quest: the player has left the note that says so
+    }
+#endif
     Main_SetVIMode();
     Lib_FillScreen(1);
     Main_Initialize();

@@ -35,6 +35,7 @@ class GameEngine {
     static bool GenAssetFileFromPath(const std::string& romPath);
     static void Create();
     static void VR_StartIfAsked(); // @vrcoop
+    static bool HasGameData();     // @quest: (only on the headset itself)
     static void HandleAudioThread();
     static void StartAudioFrame();
     static void EndAudioFrame();

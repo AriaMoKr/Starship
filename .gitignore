@@ -61,3 +61,10 @@ properties.h
 mods*/
 # Co-op Unleashed release output (packaging\make-release.ps1)
 dist/
+
+# The Quest app: its project files are kept, what a build makes isn't
+!/android/build.gradle
+!/android/app/build.gradle
+/android/.gradle/
+/android/local.properties
+/android/app/.cxx/

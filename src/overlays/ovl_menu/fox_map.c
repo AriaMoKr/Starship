@@ -2066,6 +2066,10 @@ void Map_Draw(void) {
     }
 
     Lib_Texture_Mottle(aMapVenomCloudEffectTex, D_MAP_6048F80, 5);
+#if defined(__ANDROID__) || defined(VR_OPENGL)
+    // (drawn in two halves; Lib_Texture_Mottle only reports the first)
+    gSPInvalidateTexCache(gMasterDisp++, (u8*) SEGMENTED_TO_VIRTUAL(aMapVenomCloudEffectTex) + 64 * 32);
+#endif
 }
 
 s32 Map_801A05B4(void) {
@@ -2149,7 +2153,13 @@ void Map_Texture_Sphere(u8* textureDest, u8* textureSrc, f32* offset) {
         *offset = 0.0f;
     }
 
-#ifndef __SWITCH__
+#if defined(__ANDROID__) || defined(VR_OPENGL)
+    // @quest: only the texture that has changed (it's drawn in twelve strips). NULL makes the renderer forget all of them,
+    // and then the whole map's textures are prepared again for each eye of each picture
+    for (i = 0; i < 12; i++) {
+        gSPInvalidateTexCache(gMasterDisp++, &textureDest[i * 8 * 96]);
+    }
+#elif !defined(__SWITCH__)
     gSPInvalidateTexCache(gMasterDisp++, NULL);
 #endif
 }

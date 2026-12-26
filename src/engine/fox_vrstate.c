@@ -29,6 +29,12 @@ s32 VR_InCutscene(void) {
     }
 }
 
+// @quest: whether a press of START pauses now (in a level's opening flight it would skip that)
+s32 VR_CanPause(void) {
+    return (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_UPDATE) && gPauseEnabled && (gPlayer != NULL) &&
+           (gPlayer[0].state == PLAYERSTATE_ACTIVE);
+}
+
 // VR: which 3D settings apply: 0 flying, 1 inside the cockpit, 2 a cutscene, 3 the title intro's Great Fox shot
 s32 VR_3DMode(void) {
     if ((gGameState == GSTATE_TITLE) && (sCutsceneState == 1)) {

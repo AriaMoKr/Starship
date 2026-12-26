@@ -52,6 +52,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 - **The menus don't get in anybody's way.** A gamepad's View button no longer opens the monitor's menu in VR, which
   stopped everybody's controls, and two quick trigger pulls beside the headset's menu no longer change the number of
   players.
+- **It also runs on a Quest 3 itself**, without a PC: the same game as an app for the headset, for one player. See
+  [android/README.md](android/README.md).
 
 ## VR and split screen at the same time
 
@@ -76,7 +78,7 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 ## Getting it
 
 This fork has no downloads yet: build it from source, see [Building from source](#building-from-source). VR works on
-Windows only. The installers on [Co-op Unleashed's releases page](https://github.com/RionRage/starfox64-starship-coop/releases)
+Windows, and on the headset itself with the [Quest app](android/README.md). The installers on [Co-op Unleashed's releases page](https://github.com/RionRage/starfox64-starship-coop/releases)
 are RionRage's version, without this fork's changes.
 
 1. **Build it**, then start `Starship.exe` in the build's output folder.
@@ -214,7 +216,7 @@ over and under, a 2x2 grid, or separate windows for more monitors.
 
 **Does it work on Steam Deck?**
 [Co-op Unleashed](https://github.com/RionRage/starfox64-starship-coop) does: its Linux download installs it and adds it
-to Steam with Proton. This fork has no downloads yet, and its VR is for Windows.
+to Steam with Proton. This fork has no downloads yet, and its VR is for Windows and the Quest.
 
 **Is it free? Do I need the game?**
 It's free and open source. You need your own Star Fox 64 ROM (US version); none is included.
@@ -241,10 +243,11 @@ Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.m
 cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
 co-op nor VR.
 
-The changes to libultraship are kept as five patches. CMake applies them to the `libultraship` submodule when you
+The changes to libultraship are kept as six patches. CMake applies them to the `libultraship` submodule when you
 configure, in this order: `patches/libultraship-coop-unleashed.patch` (Co-op Unleashed), `libultraship-frame-vr.patch`
-(its VR), `libultraship-coop-views.patch`, `libultraship-texture-cache.patch` and `libultraship-vr-menu.patch` (this
-fork's fixes). On Windows it also installs the OpenXR loader through vcpkg.
+(its VR), `libultraship-coop-views.patch`, `libultraship-texture-cache.patch`, `libultraship-vr-menu.patch` (this fork's
+fixes) and `libultraship-quest.patch` (what the Quest app needs, and quicker drawing code for the PC too). On Windows it
+also installs the OpenXR loader through vcpkg. The Quest app is built from the same sources: [android/README.md](android/README.md).
 
 [tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
 second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.

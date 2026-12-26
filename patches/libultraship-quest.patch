@@ -1,0 +1,1311 @@
+diff --git a/cmake/dependencies/android.cmake b/cmake/dependencies/android.cmake
+index 3f64ab1e..3312e35f 100644
+--- a/cmake/dependencies/android.cmake
++++ b/cmake/dependencies/android.cmake
+@@ -1,14 +1,105 @@
++include(FetchContent)
++
++#=================== SDL2 ===================
+ find_package(SDL2 QUIET)
+ if (NOT ${SDL2_FOUND})
+-    include(FetchContent)
++    set(SDL_SHARED ON CACHE BOOL "" FORCE)
++    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
++    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+     FetchContent_Declare(
+         SDL2
+-    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+-    GIT_TAG release-2.28.1 
++        GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
++        GIT_TAG release-2.32.8
++        OVERRIDE_FIND_PACKAGE
+     )
+-    message("SDL2 not found. Downloading now...")
+     FetchContent_MakeAvailable(SDL2)
+-    message("SDL2 downloaded to " ${FETCHCONTENT_BASE_DIR}/sdl2-src)
+ endif()
+ 
++#=================== nlohmann-json ===================
++find_package(nlohmann_json QUIET)
++if (NOT ${nlohmann_json_FOUND})
++    set(JSON_BuildTests OFF CACHE INTERNAL "")
++    FetchContent_Declare(
++        nlohmann_json
++        GIT_REPOSITORY https://github.com/nlohmann/json.git
++        GIT_TAG v3.11.3
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(nlohmann_json)
++endif()
++
++#=================== tinyxml2 ===================
++find_package(tinyxml2 QUIET)
++if (NOT ${tinyxml2_FOUND})
++    set(tinyxml2_BUILD_TESTING OFF)
++    FetchContent_Declare(
++        tinyxml2
++        GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
++        GIT_TAG 10.0.0
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(tinyxml2)
++endif()
++
++#=================== spdlog ===================
++find_package(spdlog QUIET)
++if (NOT ${spdlog_FOUND})
++    FetchContent_Declare(
++        spdlog
++        GIT_REPOSITORY https://github.com/gabime/spdlog.git
++        GIT_TAG v1.14.1
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(spdlog)
++endif()
++
++#=================== libzip ===================
++find_package(libzip QUIET)
++if (NOT ${libzip_FOUND})
++    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
++    set(BUILD_TOOLS OFF)
++    set(BUILD_REGRESS OFF)
++    set(BUILD_EXAMPLES OFF)
++    set(BUILD_DOC OFF)
++    set(BUILD_OSSFUZZ OFF)
++    set(BUILD_SHARED_LIBS OFF)
++    set(ENABLE_BZIP2 OFF)
++    set(ENABLE_LZMA OFF)
++    set(ENABLE_ZSTD OFF)
++    set(ENABLE_OPENSSL OFF)
++    set(ENABLE_GNUTLS OFF)
++    set(ENABLE_MBEDTLS OFF)
++    FetchContent_Declare(
++        libzip
++        GIT_REPOSITORY https://github.com/nih-at/libzip.git
++        GIT_TAG v1.10.1
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(libzip)
++    # On a case-insensitive file system (Windows) libzip's "config.h" would otherwise find libultraship's Config.h
++    target_include_directories(zip BEFORE PRIVATE ${libzip_BINARY_DIR})
++    list(APPEND ADDITIONAL_LIB_INCLUDES ${libzip_SOURCE_DIR}/lib ${libzip_BINARY_DIR})
++endif()
++
++#=================== Ogg / Vorbis ===================
++set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
++set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
++FetchContent_Declare(
++    ogg
++    GIT_REPOSITORY https://github.com/xiph/ogg.git
++    GIT_TAG v1.3.5
++)
++FetchContent_MakeAvailable(ogg)
++
++# vorbis looks up Ogg through find_package; point it at the target we just built
++set(OGG_INCLUDE_DIR ${ogg_SOURCE_DIR}/include ${ogg_BINARY_DIR}/include CACHE STRING "" FORCE)
++set(OGG_LIBRARY Ogg::ogg CACHE STRING "" FORCE)
++set(Ogg_FOUND TRUE)
++FetchContent_Declare(
++    vorbis
++    GIT_REPOSITORY https://github.com/xiph/vorbis.git
++    GIT_TAG v1.3.7
++)
++FetchContent_MakeAvailable(vorbis)
++
+ target_link_libraries(ImGui PUBLIC SDL2::SDL2)
+diff --git a/cmake/dependencies/common.cmake b/cmake/dependencies/common.cmake
+index 8f5813ac..ec1e8dd4 100644
+--- a/cmake/dependencies/common.cmake
++++ b/cmake/dependencies/common.cmake
+@@ -52,7 +52,25 @@ endif()
+ 
+ #=================== STB ===================
+ set(STB_DIR ${CMAKE_BINARY_DIR}/_deps/stb)
+-file(DOWNLOAD "https://github.com/nothings/stb/raw/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h" "${STB_DIR}/stb_image.h")
++# @quest: the file sometimes arrives empty, and then stb fails to compile. So it's checked, and tried again; a good one
++# isn't downloaded a second time
++set(STB_SHA256 c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c)
++foreach(STB_TRY RANGE 1 4)
++    set(STB_HAVE "none")
++    if(EXISTS "${STB_DIR}/stb_image.h")
++        file(SHA256 "${STB_DIR}/stb_image.h" STB_HAVE)
++    endif()
++    if(STB_HAVE STREQUAL STB_SHA256)
++        break()
++    endif()
++    if(STB_TRY EQUAL 4)
++        message(FATAL_ERROR "Couldn't download stb_image.h. Check the internet connection and configure again.")
++    endif()
++    if(STB_TRY GREATER 1)
++        execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 3)
++    endif()
++    file(DOWNLOAD "https://github.com/nothings/stb/raw/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h" "${STB_DIR}/stb_image.h")
++endforeach()
+ file(WRITE "${STB_DIR}/stb_impl.c" "#define STB_IMAGE_IMPLEMENTATION\n#include \"stb_image.h\"")
+ 
+ add_library(stb STATIC)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index db92a29a..313e82cf 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -221,7 +221,7 @@ if (USE_OPENGLES)
+     if (CMAKE_SYSTEM_NAME STREQUAL "Android")
+         find_library(OPENGLES_LIBRARY GLESv3)
+         target_link_libraries(libultraship PRIVATE GLESv3)
+-    else()
++    elseif (NOT WIN32) # (on Windows the driver's OpenGL can do OpenGL ES)
+         find_library(OPENGLES_LIBRARY GLESv2)
+         target_link_libraries(libultraship PRIVATE GLESv2)
+     endif()
+@@ -238,7 +238,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+         WIN32
+         _CONSOLE
+         _CRT_SECURE_NO_WARNINGS
+-        ENABLE_DX11
++        $<$<NOT:$<BOOL:${USE_OPENGLES}>>:ENABLE_DX11>
+         NOMINMAX
+     )
+ endif()
+diff --git a/src/Context.cpp b/src/Context.cpp
+index dcb19c86..0aabe4e3 100644
+--- a/src/Context.cpp
++++ b/src/Context.cpp
+@@ -457,6 +457,10 @@ std::string Context::GetAppBundlePath() {
+ 
+ std::string Context::GetAppDirectoryPath(std::string appName) {
+ #if defined(__ANDROID__)
++    // @quest: a test flight has a folder of its own (see the app's TestFlight.java)
++    if (const char* home = std::getenv("SHIP_HOME")) {
++        return home;
++    }
+     const char* externaldir = SDL_AndroidGetExternalStoragePath();
+     if (externaldir != NULL) {
+         return externaldir;
+diff --git a/src/graphic/Fast3D/Fast3dWindow.cpp b/src/graphic/Fast3D/Fast3dWindow.cpp
+index 54f2eb98..eb38c978 100644
+--- a/src/graphic/Fast3D/Fast3dWindow.cpp
++++ b/src/graphic/Fast3D/Fast3dWindow.cpp
+@@ -25,7 +25,7 @@ Fast3dWindow::Fast3dWindow(std::shared_ptr<Ship::Gui> gui) : Ship::Window(gui) {
+     mInterpreter = std::make_shared<Interpreter>();
+     GfxSetInstance(mInterpreter);
+ 
+-#ifdef _WIN32
++#ifdef ENABLE_DX11
+     AddAvailableWindowBackend(Ship::WindowBackend::FAST3D_DXGI_DX11);
+ #endif
+ #ifdef __APPLE__
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.cpp b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+index 9447747c..802fc952 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.cpp
++++ b/src/graphic/Fast3D/backends/gfx_opengl.cpp
+@@ -26,6 +26,11 @@
+ #include <resource/factory/ShaderFactory.h>
+ #include "../interpreter.h"
+ #include <public/bridge/consolevariablebridge.h>
++#ifdef USE_OPENGLES
++#include <cstdlib>
++#include <cstring>
++#include <spdlog/spdlog.h>
++#endif
+ 
+ namespace Fast {
+ int GfxRenderingAPIOGL::GetMaxTextureSize() {
+@@ -47,9 +52,11 @@ static void VertexArraySetAttribs(ShaderProgram* prg) {
+     size_t pos = 0;
+ 
+     for (int i = 0; i < prg->numAttribs; i++) {
+-        glEnableVertexAttribArray(prg->attribLocations[i]);
+-        glVertexAttribPointer(prg->attribLocations[i], prg->attribSizes[i], GL_FLOAT, GL_FALSE,
+-                              numFloats * sizeof(float), (void*)(pos * sizeof(float)));
++        if (prg->attribLocations[i] >= 0) { // (-1: the shader doesn't use it, and the compiler dropped it)
++            glEnableVertexAttribArray(prg->attribLocations[i]);
++            glVertexAttribPointer(prg->attribLocations[i], prg->attribSizes[i], GL_FLOAT, GL_FALSE,
++                                  numFloats * sizeof(float), (void*)(pos * sizeof(float)));
++        }
+         pos += prg->attribSizes[i];
+     }
+ }
+@@ -61,26 +68,45 @@ void GfxRenderingAPIOGL::SetUniforms(ShaderProgram* prg) const {
+ 
+ void GfxRenderingAPIOGL::SetPerDrawUniforms() {
+     if (mCurrentShaderProgram->usedTextures[0] || mCurrentShaderProgram->usedTextures[1]) {
++        // @quest: a shader keeps its settings, so it only gets the ones that have changed
++        GLint(&told)[4][SHADER_MAX_TEXTURES] = mCurrentShaderProgram->textureSettings;
++        const auto tell = [](GLint location, GLint(&told)[SHADER_MAX_TEXTURES], const GLint(&now)[2]) {
++            if (told[0] != now[0] || told[1] != now[1]) {
++                told[0] = now[0];
++                told[1] = now[1];
++                glUniform1iv(location, 2, now);
++            }
++        };
+         GLint filtering[2] = { textures[mCurrentTextureIds[0]].filtering, textures[mCurrentTextureIds[1]].filtering };
+-        glUniform1iv(mCurrentShaderProgram->texture_filtering_location, 2, filtering);
++        tell(mCurrentShaderProgram->texture_filtering_location, told[0], filtering);
+ 
+         GLint width[2] = { textures[mCurrentTextureIds[0]].width, textures[mCurrentTextureIds[1]].width };
+-        glUniform1iv(mCurrentShaderProgram->texture_width_location, 2, width);
++        tell(mCurrentShaderProgram->texture_width_location, told[1], width);
+ 
+         GLint height[2] = { textures[mCurrentTextureIds[0]].height, textures[mCurrentTextureIds[1]].height };
+-        glUniform1iv(mCurrentShaderProgram->texture_height_location, 2, height);
++        tell(mCurrentShaderProgram->texture_height_location, told[2], height);
+ 
+         // @coop: off-screen frames already hold sRGB colours. The shader encodes everything it draws, so it has to
+         // decode them first or they are encoded twice (washed out).
+         GLint isSrgb[2] = { mCurrentTextureIsFb[0], mCurrentTextureIsFb[1] };
+-        glUniform1iv(mCurrentShaderProgram->texture_is_srgb_location, 2, isSrgb);
++        tell(mCurrentShaderProgram->texture_is_srgb_location, told[3], isSrgb);
++    }
++    if (mCurrentShaderProgram->screen_door_location >= 0) {
++        glUniform1f(mCurrentShaderProgram->screen_door_location, mScreenDoor);
+     }
+ }
+ 
++// @quest: reaches the shader with the next draw (SetPerDrawUniforms)
++void GfxRenderingAPIOGL::SetScreenDoor(float hide) {
++    mScreenDoor = hide;
++}
++
+ void GfxRenderingAPIOGL::UnloadShader(ShaderProgram* old_prg) {
+     if (old_prg != nullptr) {
+         for (unsigned int i = 0; i < old_prg->numAttribs; i++) {
+-            glDisableVertexAttribArray(old_prg->attribLocations[i]);
++            if (old_prg->attribLocations[i] >= 0) {
++                glDisableVertexAttribArray(old_prg->attribLocations[i]);
++            }
+         }
+     }
+ }
+@@ -243,6 +269,7 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
+         { "o_alpha_threshold", cc_features.opt_alpha_threshold },
+         { "o_invisible", cc_features.opt_invisible },
+         { "o_grayscale", cc_features.opt_grayscale },
++        { "o_screen_door", cc_features.opt_screen_door },
+         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
+         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
+         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
+@@ -482,6 +509,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
+     prg->texture_height_location = glGetUniformLocation(shader_program, "texture_height");
+     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
+     prg->texture_is_srgb_location = glGetUniformLocation(shader_program, "texture_is_srgb");
++    prg->screen_door_location = glGetUniformLocation(shader_program, "screen_door");
+ 
+     LoadShader(prg);
+ 
+@@ -623,7 +651,12 @@ void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size
+             const int n64modeFactor = 120;
+             const int noVanishFactor = 100;
+             GLfloat SSDB = -2;
+-            switch (CVarGetInteger(CVAR_Z_FIGHTING_MODE, 0)) {
++#ifdef USE_OPENGLES
++            constexpr int kStandardMode = 1; // @quest: as Starship-VR has it for the headset
++#else
++            constexpr int kStandardMode = 0;
++#endif
++            switch (CVarGetInteger(CVAR_Z_FIGHTING_MODE, kStandardMode)) {
+                 // scaled z-fighting (N64 mode like)
+                 case 1:
+                     if (mFrameBuffers.size() >
+@@ -653,11 +686,69 @@ void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size
+ 
+     SetPerDrawUniforms();
+ 
++#ifdef USE_OPENGLES
++    if (mVertexMap != nullptr) {
++        const size_t pointSize = sizeof(float) * mCurrentShaderProgram->numFloats;
++        const size_t size = sizeof(float) * buf_vbo_len;
++        if (mVertexAt + pointSize + size > (mVertexPart + 1) * kVertexPartSize) {
++            NextVertexPart();
++        }
++        const size_t first = (mVertexAt + pointSize - 1) / pointSize; // (a draw's start is counted in corner points)
++        memcpy(mVertexMap + first * pointSize, buf_vbo, size);
++        mVertexAt = first * pointSize + size;
++        glDrawArrays(GL_TRIANGLES, (GLint)first, 3 * buf_vbo_num_tris);
++        return;
++    }
++#endif
+     // printf("flushing %d tris\n", buf_vbo_num_tris);
+     glBufferData(GL_ARRAY_BUFFER, sizeof(float) * buf_vbo_len, buf_vbo, GL_STREAM_DRAW);
+     glDrawArrays(GL_TRIANGLES, 0, 3 * buf_vbo_num_tris);
+ }
+ 
++#ifdef USE_OPENGLES
++// @quest: STARSHIP_COOP_TEST_OLD_DRAWS=1 (see CoopTest.c)
++static bool DrawsTheOldWay() {
++    static const bool sOld = getenv("STARSHIP_COOP_TEST_OLD_DRAWS") != nullptr;
++    return sOld;
++}
++
++// @quest: With a glBufferData per draw, the headset's driver has to find fresh memory for each. In scenes with several
++// hundred draws that took up to a third of the processor's time
++void GfxRenderingAPIOGL::OpenVertexBuffer() {
++    using BufferStorage = void (*)(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
++    BufferStorage bufferStorage = nullptr;
++    const char* extensions = (const char*)glGetString(GL_EXTENSIONS);
++    if (extensions != nullptr && strstr(extensions, "GL_EXT_buffer_storage") != nullptr && !DrawsTheOldWay()) {
++        bufferStorage = (BufferStorage)SDL_GL_GetProcAddress("glBufferStorageEXT");
++    }
++    if (bufferStorage != nullptr) {
++        constexpr GLbitfield kAccess = GL_MAP_WRITE_BIT | 0x0040 | 0x0080; // (persistent and coherent, from the extension)
++        bufferStorage(GL_ARRAY_BUFFER, kVertexParts * kVertexPartSize, nullptr, kAccess);
++        mVertexMap = (uint8_t*)glMapBufferRange(GL_ARRAY_BUFFER, 0, kVertexParts * kVertexPartSize, kAccess);
++        if (mVertexMap == nullptr) { // (its size is fixed now, so the draws need another one)
++            SPDLOG_WARN("The buffer for the corner points can't be opened: {:#x}", glGetError());
++            glDeleteBuffers(1, &mOpenglVbo);
++            glGenBuffers(1, &mOpenglVbo);
++            glBindBuffer(GL_ARRAY_BUFFER, mOpenglVbo);
++        }
++    }
++    SPDLOG_INFO("Corner points: {}", mVertexMap != nullptr ? "one open buffer for all draws" : "a buffer for each draw");
++}
++
++// The next part, as soon as the graphics chip has drawn everything that's in it
++void GfxRenderingAPIOGL::NextVertexPart() {
++    mVertexDone[mVertexPart] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++    mVertexPart = (mVertexPart + 1) % kVertexParts;
++    GLsync& done = mVertexDone[mVertexPart];
++    if (done != nullptr) {
++        while (glClientWaitSync(done, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000) == GL_TIMEOUT_EXPIRED) {}
++        glDeleteSync(done);
++        done = nullptr;
++    }
++    mVertexAt = mVertexPart * kVertexPartSize;
++}
++#endif
++
+ void GfxRenderingAPIOGL::Init() {
+ #ifndef __linux__
+     glewInit();
+@@ -670,6 +761,9 @@ void GfxRenderingAPIOGL::Init() {
+     glGenVertexArrays(1, &mOpenglVao);
+     glBindVertexArray(mOpenglVao);
+ #endif
++#ifdef USE_OPENGLES
++    OpenVertexBuffer();
++#endif
+ 
+ #ifndef USE_OPENGLES // not supported on gles
+     glEnable(GL_DEPTH_CLAMP);
+@@ -702,9 +796,26 @@ void GfxRenderingAPIOGL::StartFrame() {
+ }
+ 
+ void GfxRenderingAPIOGL::EndFrame() {
++#ifdef USE_OPENGLES
++    if (mVertexMap != nullptr) {
++        NextVertexPart();
++    }
++#endif
+     glFlush();
+ }
+ 
++#ifdef USE_OPENGLES
++void GfxRenderingAPIOGL::DropDepth() {
++    // (looked up by hand: GLEW, which finds the functions on a PC, doesn't know that OpenGL ES has this one)
++    using InvalidateFramebuffer = void (*)(GLenum target, GLsizei count, const GLenum* attachments);
++    static const auto invalidateFramebuffer = (InvalidateFramebuffer)SDL_GL_GetProcAddress("glInvalidateFramebuffer");
++    if (mCurrentFrameBuffer != 0 && invalidateFramebuffer != nullptr && !DrawsTheOldWay()) {
++        const GLenum depth = GL_DEPTH_STENCIL_ATTACHMENT;
++        invalidateFramebuffer(GL_FRAMEBUFFER, 1, &depth);
++    }
++}
++#endif
++
+ void GfxRenderingAPIOGL::FinishRender() {
+ }
+ 
+@@ -805,7 +916,12 @@ void GfxRenderingAPIOGL::ClearFramebuffer(bool color, bool depth) {
+     glDisable(GL_SCISSOR_TEST);
+     glDepthMask(GL_TRUE);
+     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++#ifdef USE_OPENGLES
++    // @quest: depth and stencil share a buffer. If only one is cleared, the chip has to load the other's old values
++    glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0));
++#else
+     glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0));
++#endif
+     glDepthMask(mCurrentDepthMask ? GL_TRUE : GL_FALSE);
+     glEnable(GL_SCISSOR_TEST);
+ }
+@@ -929,7 +1045,7 @@ GfxRenderingAPIOGL::GetPixelDepth(int fb_id, const std::set<std::pair<float, flo
+     // When looking up one value and the framebuffer is single-sampled, we can read pixels directly
+     // Otherwise we need to blit first to a new buffer then read it
+     if (coordinates.size() == 1 && fb.msaa_level <= 1) {
+-        uint32_t depth_stencil_value;
++        uint32_t depth_stencil_value = 0;
+         glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
+         int x = coordinates.begin()->first;
+         int y = coordinates.begin()->second;
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl.h b/src/graphic/Fast3D/backends/gfx_opengl.h
+index b938020b..e386c757 100644
+--- a/src/graphic/Fast3D/backends/gfx_opengl.h
++++ b/src/graphic/Fast3D/backends/gfx_opengl.h
+@@ -39,6 +39,9 @@ struct ShaderProgram {
+     GLint texture_height_location;
+     GLint texture_filtering_location;
+     GLint texture_is_srgb_location; // @coop
++    GLint screen_door_location;     // @quest
++    // @quest: what the shader has been told about its two textures: filter, width, height, whether it's a frame
++    GLint textureSettings[4][SHADER_MAX_TEXTURES] = { { -1, -1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
+ };
+ 
+ struct FramebufferOGL {
+@@ -74,7 +77,16 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     void Init() override;
+     void OnResize() override;
+     void StartFrame() override;
++    void SetScreenDoor(float hide) override; // @quest
++#ifdef USE_OPENGLES
++    // @quest: the lights of the post effects (gfx_opengl_lights.cpp)
++    void PostProcess(int fbId, int stage) override;
++    void SetPostFxEye(const float* tans, const float* view) override;
++#endif
+     void EndFrame() override;
++#ifdef USE_OPENGLES
++    void DropDepth() override;
++#endif
+     void FinishRender() override;
+     int CreateFramebuffer() override;
+     void UpdateFramebufferParameters(int fb_id, uint32_t width, uint32_t height, uint32_t msaa_level,
+@@ -130,6 +142,24 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     GLuint mPixelDepthRb = 0;
+     GLuint mPixelDepthFb = 0;
+     size_t mPixelDepthRbSize = 0;
++
++    float mScreenDoor = 0.0f; // @quest: share of pixels the SCREEN_DOOR shaders leave out
++#ifdef USE_OPENGLES
++    // @quest: one buffer for the corner points of all draws, which stays open for writing. The graphics chip may still
++    // read the last pictures' while the next one's are written, so it has a few parts
++    static constexpr int kVertexParts = 4;
++    static constexpr size_t kVertexPartSize = 4 * 1024 * 1024; // (the heaviest picture needs 1.4 MB)
++    void OpenVertexBuffer();
++    void NextVertexPart();
++    uint8_t* mVertexMap = nullptr; // (null: the driver has no such buffers, every draw hands over its own)
++    size_t mVertexAt = 0;
++    int mVertexPart = 0;
++    GLsync mVertexDone[kVertexParts] = {};
++
++    bool mPfxEyeOn = false;
++    float mPfxEyeTan[4] = {};
++    float mPfxEyeView[4][4] = {};
++#endif
+ };
+ 
+ } // namespace Fast
+diff --git a/src/graphic/Fast3D/backends/gfx_opengl_lights.cpp b/src/graphic/Fast3D/backends/gfx_opengl_lights.cpp
+new file mode 100644
+index 00000000..10231384
+--- /dev/null
++++ b/src/graphic/Fast3D/backends/gfx_opengl_lights.cpp
+@@ -0,0 +1,450 @@
++// @quest: the lights of the post effects (lasers, bombs, explosions, engines) for OpenGL ES, the Quest's renderer. They
++// are the ones of Direct3D 11 (gfx_direct3d11.cpp) with the same settings; the OpenGL ES shader is RionRage's
++// (Starship-VR, CC0). The other post effects have no OpenGL ES version.
++#if defined(ENABLE_OPENGL) && defined(USE_OPENGLES)
++
++#include "gfx_opengl.h"
++#include <public/bridge/consolevariablebridge.h>
++#include <spdlog/spdlog.h>
++
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++
++namespace Fast {
++namespace {
++
++// What the game told us about each player's view (see gfx_postfx_set_view): the frame is built before it's drawn
++constexpr int kMaxLights = 32;
++struct LightsView {
++    float nearZ = 10.0f;
++    float farZ = 12800.0f;
++    float fovY = 45.0f;
++    int count = 0;
++    float ground[4] = {};            // the ground's plane in view space (up direction, height), or zero
++    float lights[kMaxLights][9] = {}; // view-space position, kind, size (reach), fade (brightness), colour (r < 0: the
++                                     // kind's colour from the menu)
++};
++LightsView sViews[4];
++
++// The kinds of light and their default colour, brightness and reach (as in gfx_direct3d11.cpp)
++struct LightKind {
++    const char* name;
++    float r, g, b, bright, spread;
++};
++const LightKind kKinds[] = {
++    { "Laser", 0.35f, 1.0f, 0.45f, 1.5f, 300.0f },  { "Bomb", 1.0f, 0.45f, 0.35f, 3.0f, 500.0f },
++    { "Blast", 1.0f, 0.75f, 0.45f, 10.0f, 3000.0f }, { "Enemy", 1.0f, 0.35f, 0.25f, 1.5f, 300.0f },
++    { "Explosion", 1.0f, 0.6f, 0.3f, 3.0f, 700.0f }, { "Booster", 0.35f, 0.55f, 1.0f, 1.0f, 250.0f },
++    { "Ring", 1.0f, 0.82f, 0.3f, 1.0f, 300.0f },     { "Boss", 1.0f, 0.8f, 0.55f, 20.0f, 8000.0f },
++    { "Charge", 0.35f, 1.0f, 0.45f, 2.4f, 300.0f },  { "ChargeBurst", 0.35f, 1.0f, 0.45f, 3.0f, 700.0f },
++};
++
++// The picture and its depth are copied, then a full-screen pass works out each pixel's position from the depth and adds
++// the light that reaches it
++static const char* kLightsVs = R"(#version 300 es
++void main() {
++    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
++    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
++}
++)";
++
++static const char* kLightsFs = R"(#version 300 es
++precision highp float;
++precision highp int;
++uniform sampler2D uColor;
++uniform highp sampler2D uDepth;
++uniform vec4 uTan;    // left, right, up, down
++uniform vec4 uParams; // near, far, flip y, light count
++uniform vec4 uSize;   // width, height, contrast, show only the light
++uniform vec4 uGround; // the ground's plane (up direction, n.p)
++uniform vec4 uLight[64];
++out vec4 fragColor;
++
++float linZ(float d) {
++    float n = uParams.x;
++    float f = uParams.y;
++    float z = d * 2.0 - 1.0;
++    return 2.0 * n * f / (f + n - z * (f - n));
++}
++// Direction through a pixel, scaled so that z = -1 (multiply by the distance along the view)
++vec3 rayAt(vec2 frag) {
++    vec2 ndc = frag / uSize.xy * 2.0 - 1.0;
++    ndc.y *= uParams.z;
++    return vec3((ndc.x * (uTan.y - uTan.x) + (uTan.y + uTan.x)) * 0.5,
++                (ndc.y * (uTan.z - uTan.w) + (uTan.z + uTan.w)) * 0.5, -1.0);
++}
++// OpenGL ES can't clamp the depth of what is nearer or farther than the view's range, so default.shader.vs squeezes all
++// depth to 30 % of its range. This undoes it: 0 to 1 is the view's range again, with everything beyond it clamped
++float loadDepth(ivec2 p) {
++    p = clamp(p, ivec2(0), ivec2(uSize.xy) - 1);
++    return clamp((texelFetch(uDepth, p, 0).r - 0.5) / 0.3 + 0.5, 0.0, 1.0);
++}
++vec3 viewPos(ivec2 p) {
++    return rayAt(vec2(p) + 0.5) * linZ(loadDepth(p));
++}
++// Surface direction from the neighbours on the flatter side, facing the camera
++vec3 viewNormal(ivec2 p, vec3 P) {
++    vec3 px1 = viewPos(p + ivec2(1, 0)) - P;
++    vec3 px0 = P - viewPos(p - ivec2(1, 0));
++    vec3 py1 = viewPos(p + ivec2(0, 1)) - P;
++    vec3 py0 = P - viewPos(p - ivec2(0, 1));
++    vec3 dx = (abs(px1.z) < abs(px0.z)) ? px1 : px0;
++    vec3 dy = (abs(py1.z) < abs(py0.z)) ? py1 : py0;
++    vec3 N = normalize(cross(dy, dx));
++    return (dot(N, P) > 0.0) ? -N : N;
++}
++vec3 shadeLights(vec3 P, vec3 N) {
++    vec3 sum = vec3(0.0);
++    int n = int(uParams.w);
++    for (int k = 0; k < 32; k++) {
++        if (k >= n) {
++            break;
++        }
++        vec4 a = uLight[k * 2];
++        vec3 v = a.xyz - P;
++        float dist = length(v) + 0.0001;
++        float att = clamp(1.0 - dist / a.w, 0.0, 1.0);
++        att *= att;
++        float ndl = clamp(dot(N, v / dist), 0.0, 1.0) * 0.8 + 0.2;
++        sum += uLight[k * 2 + 1].rgb * att * ndl;
++    }
++    return sum;
++}
++void main() {
++    ivec2 p = ivec2(gl_FragCoord.xy);
++    vec3 base = texelFetch(uColor, p, 0).rgb;
++    float d = loadDepth(p);
++    bool hasGround = dot(uGround.xyz, uGround.xyz) > 0.25;
++    vec3 l;
++    if (d >= 0.99999) {
++        // Nothing with depth: the sky, or the ground (drawn without depth). Light the spot where the ray meets it
++        vec3 ray = rayAt(gl_FragCoord.xy);
++        float dn = dot(uGround.xyz, ray);
++        float t = (dn < -0.00001) ? uGround.w / dn : -1.0;
++        if (!hasGround || t <= 0.0 || t > uParams.y) {
++            fragColor = vec4(uSize.w > 0.5 ? vec3(0.0) : base, 1.0);
++            return;
++        }
++        l = shadeLights(ray * t, uGround.xyz);
++    } else {
++        vec3 P = viewPos(p);
++        vec3 N = viewNormal(p, P);
++        // Well below the ground's plane: a reflection in the water. Light it like the real thing above, plus the
++        // water's surface in front
++        float below = hasGround ? (uGround.w - dot(uGround.xyz, P)) : 0.0;
++        if (below > 30.0) {
++            vec3 real = P + uGround.xyz * (2.0 * below);
++            vec3 realN = N - uGround.xyz * (2.0 * dot(N, uGround.xyz));
++            vec3 surf = P * (uGround.w / dot(uGround.xyz, P));
++            l = shadeLights(real, realN) * 0.8 + shadeLights(surf, uGround.xyz) * 0.5;
++        } else {
++            l = shadeLights(P, N);
++        }
++    }
++    if (uSize.w > 0.5) {
++        fragColor = vec4(pow(clamp(l * 0.25, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
++        return;
++    }
++    // Light brightens the surface's own colour, easing off towards 3x; light contrast above 1 gives dark texels less
++    vec3 lin = pow(max(base, 0.0), vec3(2.2));
++    vec3 L = l * 1.5;
++    float lTop = max(L.r, max(L.g, L.b));
++    vec3 gain = L / (1.0 + lTop * 0.5);
++    vec3 boost = lin * gain;
++    float contrast = uSize.z;
++    if (contrast < 1.0) {
++        boost = mix(gain * 0.35, boost, contrast);
++    } else if (contrast > 1.0) {
++        float texLum = dot(lin, vec3(0.299, 0.587, 0.114));
++        boost *= pow(clamp(texLum * 2.0, 0.0, 1.0), contrast - 1.0);
++    }
++    vec3 lit = lin + boost + l * 0.012;
++    float top = max(lit.r, max(lit.g, lit.b));
++    if (top > 1.0) {
++        lit /= top;
++    }
++    lin = max(lin, lit);
++    fragColor = vec4(pow(lin, vec3(1.0 / 2.2)), 1.0);
++}
++)";
++
++GLuint Compile(GLenum type, const char* src) {
++    GLuint shader = glCreateShader(type);
++    glShaderSource(shader, 1, &src, nullptr);
++    glCompileShader(shader);
++    GLint ok = 0;
++    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
++    if (!ok) {
++        char log[2048] = {};
++        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
++        SPDLOG_ERROR("Lights: shader failed: {}", log);
++        glDeleteShader(shader);
++        return 0;
++    }
++    return shader;
++}
++
++struct LightsPass {
++    bool failed = false;
++    GLuint program = 0;
++    GLuint vao = 0;
++    GLuint fbo = 0;
++    GLuint color = 0;
++    GLuint depth = 0;
++    GLsizei width = 0;
++    GLsizei height = 0;
++    GLint uColor = -1, uDepth = -1, uTan = -1, uParams = -1, uSize = -1, uGround = -1, uLight = -1;
++
++    bool Build() {
++        const GLuint vs = Compile(GL_VERTEX_SHADER, kLightsVs);
++        const GLuint fs = Compile(GL_FRAGMENT_SHADER, kLightsFs);
++        GLint ok = 0;
++        if (vs != 0 && fs != 0) {
++            program = glCreateProgram();
++            glAttachShader(program, vs);
++            glAttachShader(program, fs);
++            glLinkProgram(program);
++            glGetProgramiv(program, GL_LINK_STATUS, &ok);
++        }
++        glDeleteShader(vs); // (0 is ignored)
++        glDeleteShader(fs);
++        if (!ok) {
++            SPDLOG_ERROR("Lights: they stay off");
++            return false;
++        }
++        uColor = glGetUniformLocation(program, "uColor");
++        uDepth = glGetUniformLocation(program, "uDepth");
++        uTan = glGetUniformLocation(program, "uTan");
++        uParams = glGetUniformLocation(program, "uParams");
++        uSize = glGetUniformLocation(program, "uSize");
++        uGround = glGetUniformLocation(program, "uGround");
++        uLight = glGetUniformLocation(program, "uLight");
++        glGenVertexArrays(1, &vao);
++        glGenFramebuffers(1, &fbo);
++        return true;
++    }
++
++    // Textures for the copies, in the formats of the renderer's own frames (a copy from an anti-aliased frame needs that)
++    bool Resize(GLsizei w, GLsizei h) {
++        glDeleteTextures(1, &color);
++        glDeleteTextures(1, &depth);
++        glGenTextures(1, &color);
++        glGenTextures(1, &depth);
++        for (GLuint tex : { color, depth }) {
++            glBindTexture(GL_TEXTURE_2D, tex);
++            if (tex == color) {
++                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
++            } else {
++                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
++                             nullptr);
++            }
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        }
++        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
++        width = w;
++        height = h;
++        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
++        if (status != GL_FRAMEBUFFER_COMPLETE) {
++            SPDLOG_ERROR("Lights: no frame for the copies ({:x}), they stay off", status);
++            return false;
++        }
++        return true;
++    }
++};
++LightsPass sPass;
++
++// What the renderer had set, put back at the end
++struct SavedState {
++    GLint drawFbo, readFbo, program, vao, activeTexture, textures[2], viewport[4];
++    GLboolean colorMask[4], depthMask;
++    GLboolean depthTest, blend, scissor, cull, stencil;
++
++    SavedState() {
++        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
++        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
++        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
++        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
++        glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
++        glGetIntegerv(GL_VIEWPORT, viewport);
++        glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
++        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
++        depthTest = glIsEnabled(GL_DEPTH_TEST);
++        blend = glIsEnabled(GL_BLEND);
++        scissor = glIsEnabled(GL_SCISSOR_TEST);
++        cull = glIsEnabled(GL_CULL_FACE);
++        stencil = glIsEnabled(GL_STENCIL_TEST);
++        for (int k = 0; k < 2; k++) {
++            glActiveTexture(GL_TEXTURE0 + k);
++            glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[k]);
++        }
++    }
++    ~SavedState() {
++        for (int k = 0; k < 2; k++) {
++            glActiveTexture(GL_TEXTURE0 + k);
++            glBindTexture(GL_TEXTURE_2D, textures[k]);
++        }
++        glActiveTexture(activeTexture);
++        glBindVertexArray(vao);
++        glUseProgram(program);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
++        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
++        glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
++        glDepthMask(depthMask);
++        (depthTest ? glEnable : glDisable)(GL_DEPTH_TEST);
++        (blend ? glEnable : glDisable)(GL_BLEND);
++        (scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
++        (cull ? glEnable : glDisable)(GL_CULL_FACE);
++        (stencil ? glEnable : glDisable)(GL_STENCIL_TEST);
++    }
++};
++
++} // namespace
++
++void GfxRenderingAPIOGL::SetPostFxEye(const float* tans, const float* view) {
++    mPfxEyeOn = (tans != nullptr) && (view != nullptr);
++    if (mPfxEyeOn) {
++        memcpy(mPfxEyeTan, tans, sizeof(mPfxEyeTan));
++        memcpy(mPfxEyeView, view, sizeof(mPfxEyeView));
++    }
++}
++
++void GfxRenderingAPIOGL::PostProcess(int fbId, int stage) {
++    // The marker carries the stage and which player's view it is. Stage 1 is a finished 3D scene, before the HUD
++    const LightsView& view = sViews[(stage >> 4) & 3];
++    if ((stage & 15) != 1 || view.count <= 0 || sPass.failed || !CVarGetInteger("gPostFx", 0) ||
++        !CVarGetInteger("gPfxLights", 0) || fbId <= 0 || fbId >= (int)mFrameBuffers.size()) {
++        return;
++    }
++    const FramebufferOGL& fb = mFrameBuffers[fbId];
++    if (!fb.has_depth_buffer || fb.width < 16 || fb.height < 16) {
++        return;
++    }
++
++    // The game's view space (z forward) -> OpenGL's (z backward) -> this eye's (row vectors)
++    float tans[4];
++    float eye[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
++    if (mPfxEyeOn) {
++        memcpy(tans, mPfxEyeTan, sizeof(tans));
++        memcpy(eye, mPfxEyeView, sizeof(eye));
++    } else {
++        const float t = tanf(view.fovY * 3.14159265f / 360.0f);
++        tans[1] = t * (float)fb.width / (float)fb.height;
++        tans[0] = -tans[1];
++        tans[2] = t;
++        tans[3] = -t;
++    }
++    auto toEye = [&eye](const float* p, float w, float* out) {
++        const float g[3] = { p[0], p[1], -p[2] };
++        for (int j = 0; j < 3; j++) {
++            out[j] = g[0] * eye[0][j] + g[1] * eye[1][j] + g[2] * eye[2][j] + w * eye[3][j];
++        }
++    };
++
++    // Each light's colour, brightness and reach come from the menu, so they can be tuned while paused
++    float lights[kMaxLights][8] = {};
++    int count = 0;
++    const float master = std::max(0.0f, CVarGetFloat("gPfxLightMaster", 1.0f));
++    for (int k = 0; k < view.count; k++) {
++        const float* l = view.lights[k];
++        const LightKind& kind = kKinds[std::clamp((int)l[3], 0, (int)std::size(kKinds) - 1)];
++        auto get = [&kind](const char* what, float standard) {
++            char name[48];
++            snprintf(name, sizeof(name), "gPfxL%s%s", kind.name, what);
++            return CVarGetFloat(name, standard);
++        };
++        const float bright = get("Bright", kind.bright) * std::clamp(l[5], 0.0f, 2.5f) * master;
++        const float reach = get("Spread", kind.spread) * std::max(0.1f, l[4]);
++        if (bright <= 0.0f || reach <= 1.0f) {
++            continue;
++        }
++        float* o = lights[count++];
++        toEye(l, 1.0f, o);
++        o[3] = reach;
++        const bool own = (l[6] >= 0.0f); // a player's shot: its own colour
++        o[4] = (own ? l[6] : get("R", kind.r)) * bright;
++        o[5] = (own ? l[7] : get("G", kind.g)) * bright;
++        o[6] = (own ? l[8] : get("B", kind.b)) * bright;
++    }
++    if (count == 0) {
++        return;
++    }
++    // The ground's plane n.p = w: its normal turns with the eye, and the eye's offset moves it
++    float ground[4] = {};
++    if (view.ground[0] * view.ground[0] + view.ground[1] * view.ground[1] + view.ground[2] * view.ground[2] > 0.25f) {
++        toEye(view.ground, 0.0f, ground);
++        ground[3] = view.ground[3] + ground[0] * eye[3][0] + ground[1] * eye[3][1] + ground[2] * eye[3][2];
++    }
++
++    const SavedState saved;
++    if (sPass.program == 0 && !sPass.Build()) {
++        sPass.failed = true;
++        return;
++    }
++    const GLsizei w = (GLsizei)fb.width, h = (GLsizei)fb.height;
++    if ((sPass.width != w || sPass.height != h) && !sPass.Resize(w, h)) {
++        sPass.failed = true;
++        return;
++    }
++
++    // Copy the picture and its depth (that also resolves anti-aliasing)
++    glDisable(GL_SCISSOR_TEST);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sPass.fbo);
++    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
++
++    // Draw it back with the light added
++    glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
++    glViewport(0, 0, w, h);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_BLEND);
++    glDisable(GL_CULL_FACE);
++    glDisable(GL_STENCIL_TEST);
++    glDepthMask(GL_FALSE);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glUseProgram(sPass.program);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, sPass.color);
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, sPass.depth);
++    glUniform1i(sPass.uColor, 0);
++    glUniform1i(sPass.uDepth, 1);
++    glUniform4fv(sPass.uTan, 1, tans);
++    glUniform4f(sPass.uParams, view.nearZ, view.farZ, fb.invertY ? -1.0f : 1.0f, (float)count);
++    glUniform4f(sPass.uSize, (float)w, (float)h, std::clamp(CVarGetFloat("gPfxLightContrast", 1.0f), 0.0f, 3.0f),
++                CVarGetInteger("gPfxLightDebug", 0) ? 1.0f : 0.0f);
++    glUniform4fv(sPass.uGround, 1, ground);
++    glUniform4fv(sPass.uLight, kMaxLights * 2, &lights[0][0]);
++    glBindVertexArray(sPass.vao);
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++}
++
++} // namespace Fast
++
++// @coop: the game describes a view (camera, sun direction in view space, lights) before marking its scene
++extern "C" void gfx_postfx_set_view(int slot, float nearZ, float farZ, float fovY, const float* sun, int count,
++                                    const float* lights, const float* ground) {
++    Fast::LightsView& v = Fast::sViews[slot & 3];
++    for (int k = 0; k < 4; k++) {
++        v.ground[k] = (ground != nullptr) ? ground[k] : 0.0f;
++    }
++    if (nearZ > 0.0f && farZ > nearZ) {
++        v.nearZ = nearZ;
++        v.farZ = farZ;
++    }
++    if (fovY > 1.0f && fovY < 179.0f) {
++        v.fovY = fovY;
++    }
++    v.count = (lights != nullptr) ? std::clamp(count, 0, Fast::kMaxLights) : 0;
++    if (v.count > 0) {
++        memcpy(v.lights, lights, sizeof(float) * 9 * v.count);
++    }
++}
++
++#endif
+diff --git a/src/graphic/Fast3D/backends/gfx_rendering_api.h b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+index d006b7c6..8d54dec9 100644
+--- a/src/graphic/Fast3D/backends/gfx_rendering_api.h
++++ b/src/graphic/Fast3D/backends/gfx_rendering_api.h
+@@ -51,10 +51,13 @@ class GfxRenderingAPI {
+     virtual void Init() = 0;
+     virtual void OnResize() = 0;
+     virtual void StartFrame() = 0;
+-    // @coop: share of pixels the SCREEN_DOOR shaders leave out (G_SCREENDOOR); only Direct3D 11 draws it
++    // @coop: share of pixels the SCREEN_DOOR shaders leave out (G_SCREENDOOR); Direct3D 11 and OpenGL draw it
+     virtual void SetScreenDoor(float hide) {
+     }
+     virtual void EndFrame() = 0;
++    // @quest: the picture is finished and its depth isn't needed any more (so it needn't be stored)
++    virtual void DropDepth() {
++    }
+     virtual void FinishRender() = 0;
+     virtual int CreateFramebuffer() = 0;
+     virtual void UpdateFramebufferParameters(int fb_id, uint32_t width, uint32_t height, uint32_t msaa_level,
+@@ -78,7 +81,8 @@ class GfxRenderingAPI {
+     // >= 0), each tile at tileAspect. players: bitmask of the players shown, for the title. Only Direct3D 11 has it.
+     virtual void UpdateCoopWindow(int index, int state, int fbA, int fbB, float tileAspect, int players) {
+     }
+-    // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them.
++    // @coop: post effects on framebuffer fbId (stage 1: scene, before the HUD; 2: final). Only Direct3D 11 has them,
++    // and OpenGL ES the lights.
+     virtual void PostProcess(int fbId, int stage) {
+     }
+     // @vrcoop: the post effects that place things in 3D (ambient occlusion, lights) use this eye's view: the tangents of
+diff --git a/src/graphic/Fast3D/backends/gfx_sdl2.cpp b/src/graphic/Fast3D/backends/gfx_sdl2.cpp
+index 1387e280..269f3846 100644
+--- a/src/graphic/Fast3D/backends/gfx_sdl2.cpp
++++ b/src/graphic/Fast3D/backends/gfx_sdl2.cpp
+@@ -342,6 +342,11 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
++#elif defined(USE_OPENGLES) && defined(_WIN32)
++    // @quest: OpenGL ES on a PC, to try the Quest's drawing there
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+ #endif
+ 
+ #ifdef _WIN32
+@@ -597,6 +602,14 @@ void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
+         case SDL_QUIT:
+             Close();
+             break;
++#ifdef __ANDROID__
++        // @quest: Android has taken the OpenGL context away during a pause, and with it everything the renderer had in it.
++        // The game ends properly then, instead of drawing with what's gone
++        case SDL_RENDER_DEVICE_RESET:
++            SPDLOG_ERROR("The OpenGL context is gone since the pause, so the game ends");
++            Close();
++            break;
++#endif
+     }
+ }
+ 
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index e6273cd9..83d80891 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -116,7 +116,23 @@ Interpreter::~Interpreter() {
+     delete[] mBufVbo;
+ }
+ 
+-static std::weak_ptr<Interpreter> mInstance;
++// @quest: Every command asks for the instance through this. With a std::weak_ptr that's two atomic operations each time, for
++// more than ten thousand commands per picture
++static class {
++  public:
++    void operator=(const std::shared_ptr<Interpreter>& gfx) {
++        mGfx = gfx.get();
++    }
++    const auto& lock() const {
++        return *this;
++    }
++    Interpreter* get() const {
++        return mGfx;
++    }
++
++  private:
++    Interpreter* mGfx = nullptr;
++} mInstance;
+ // Set a cached pointer to the instance so we don't need to go through the window every time
+ void GfxSetInstance(std::shared_ptr<Interpreter> gfx) {
+     mInstance = gfx;
+@@ -133,6 +149,7 @@ void Interpreter::Flush() {
+ ShaderProgram* Interpreter::LookupOrCreateShaderProgram(uint64_t id0, uint64_t id1) {
+     ShaderProgram* prg = mRapi->LookupShader(id0, id1);
+     if (prg == nullptr) {
++        Flush(); // @quest: triangles that still wait belong to the shader before this one
+         mRapi->UnloadShader(mRenderingState.mShaderProgram);
+         prg = mRapi->CreateAndLoadNewShader(id0, id1);
+         mRenderingState.mShaderProgram = prg;
+@@ -981,6 +998,23 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+     }
+ }
+ 
++// @quest: whether a draw's texture is the one it has already. The game loads the texture again for every object, so
++// objects that follow each other with the same one can go into the same draw
++bool Interpreter::HasTexture(int i, int tile) const {
++    const auto& settings = mRdp->texture_tile[tile];
++    const auto& loaded = mRdp->loaded_texture[settings.tmem_index];
++    if (mSelectedTextures[i] == nullptr || mSelectedTextures[i] != mRenderingState.mTextures[i] || loaded.masked ||
++        loaded.blended) {
++        return false;
++    }
++    TextureCacheKey key = { loaded.addr, {}, settings.fmt, settings.siz, settings.palette, loaded.orig_size_bytes };
++    if (settings.fmt == G_IM_FMT_CI) {
++        key.palette_addrs[0] = mRdp->palettes[0];
++        key.palette_addrs[1] = mRdp->palettes[1];
++    }
++    return mSelectedTextures[i]->first == key;
++}
++
+ void Interpreter::ImportTextureMask(int i, int tile) {
+     uint32_t tmemIndex = mRdp->texture_tile[tile].tmem_index;
+     RawTexMetadata metadata = mRdp->loaded_texture[tmemIndex].raw_tex_metadata;
+@@ -1596,14 +1630,20 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     ColorCombiner* comb = LookupOrCreateColorCombiner(key);
+ 
+     uint32_t tm = 0;
+-    uint32_t tex_width[2], tex_height[2], tex_width2[2], tex_height2[2];
++    uint32_t tex_width[2] = { 1, 1 }, tex_height[2] = { 1, 1 }, tex_width2[2] = { 1, 1 }, tex_height2[2] = { 1, 1 };
+ 
+     for (int i = 0; i < 2; i++) {
+         uint32_t tile = mRdp->first_tile_index + i;
+         if (comb->usedTextures[i]) {
++#ifdef USE_OPENGLES // (a graphics driver on a PC doesn't mind some more draws)
++            if (mRdp->textures_changed[i] && HasTexture(i, tile)) {
++                mRdp->textures_changed[i] = false;
++            }
++#endif
+             if (mRdp->textures_changed[i]) {
+                 Flush();
+                 ImportTexture(i, tile, false);
++                mSelectedTextures[i] = mRenderingState.mTextures[i];
+                 if (mRdp->loaded_texture[i].masked) {
+                     ImportTextureMask(SHADER_FIRST_MASK_TEXTURE + i, tile);
+                 }
+@@ -2037,7 +2077,7 @@ void Interpreter::GfxDpSetScissor(uint32_t mode, uint32_t ulx, uint32_t uly, uin
+ }
+ 
+ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t width, const char* texPath,
+-                                       uint32_t texFlags, RawTexMetadata rawTexMetdata, const void* addr) {
++                                       uint32_t texFlags, const RawTexMetadata& rawTexMetdata, const void* addr) {
+     // fprintf(stderr, "GfxDpSetTextureImage: %s (width=%d; size=0x%X)\n",
+     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
+     mRdp->texture_to_load.addr = (const uint8_t*)addr;
+@@ -2142,7 +2182,7 @@ void Interpreter::GfxDpLoadBlock(uint8_t tile, uint32_t uls, uint32_t ult, uint3
+     //         mRdp->texture_to_load.siz, lrs);
+ 
+     const std::string& texPath =
+-        mRdp->texture_to_load.raw_tex_metadata.resource != nullptr
++        !mMaskedTextures.empty() && mRdp->texture_to_load.raw_tex_metadata.resource != nullptr
+             ? GetBaseTexturePath(mRdp->texture_to_load.raw_tex_metadata.resource->GetInitData()->Path)
+             : "";
+     auto maskedTextureIter = mMaskedTextures.find(texPath);
+@@ -2212,7 +2252,7 @@ void Interpreter::GfxDpLoadTile(uint8_t tile, uint32_t uls, uint32_t ult, uint32
+     mRdp->loaded_texture[mRdp->texture_tile[tile].tmem_index].addr = mRdp->texture_to_load.addr + start_offset_bytes;
+ 
+     const std::string& texPath =
+-        mRdp->texture_to_load.raw_tex_metadata.resource != nullptr
++        !mMaskedTextures.empty() && mRdp->texture_to_load.raw_tex_metadata.resource != nullptr
+             ? GetBaseTexturePath(mRdp->texture_to_load.raw_tex_metadata.resource->GetInitData()->Path)
+             : "";
+     auto maskedTextureIter = mMaskedTextures.find(texPath);
+@@ -2798,8 +2838,6 @@ bool gfx_marker_handler_otr(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     (*cmd0)++;
+     F3DGfx* cmd = (*cmd0);
+-    const uint64_t hash = ((uint64_t)(cmd)->words.w0 << 32) + (cmd)->words.w1;
+-    std::string dlName = ResourceGetNameByCrc(hash);
+     gfx->mMarkerOn = true;
+     return false;
+ }
+@@ -3449,22 +3487,42 @@ bool gfx_set_timg_handler_rdp(F3DGfx** cmd0) {
+     return false;
+ }
+ 
++// @quest: The textures found last. Looking one up by its name costs a text, a search with a lock and more, several hundred
++// times per picture
++static std::shared_ptr<Fast::Texture> FindTexture(uint64_t hash) {
++    struct Found {
++        uint64_t hash;
++        std::shared_ptr<Fast::Texture> texture;
++    };
++    static std::vector<Found> found(2048);
++    static bool alternate = false;
++
++    const auto resources = Ship::Context::GetInstance()->GetResourceManager();
++    if (alternate != resources->IsAltAssetsEnabled()) {
++        alternate = !alternate;
++        std::fill(found.begin(), found.end(), Found{});
++    }
++
++    Found& entry = found[hash % found.size()];
++    if (entry.texture == nullptr || entry.hash != hash || entry.texture->IsDirty()) {
++        const char* fileName = ResourceGetNameByCrc(hash);
++        entry.hash = hash;
++        entry.texture = fileName == nullptr ? nullptr
++                                            : std::static_pointer_cast<Fast::Texture>(
++                                                  resources->LoadResourceProcess(fileName));
++    }
++    return entry.texture;
++}
++
+ bool gfx_set_timg_otr_hash_handler_custom(F3DGfx** cmd0) {
+     uintptr_t addr = (*cmd0)->words.w1;
+     (*cmd0)++;
+     uint64_t hash = ((uint64_t)(*cmd0)->words.w0 << 32) + (uint64_t)(*cmd0)->words.w1;
+ 
+-    const char* fileName = ResourceGetNameByCrc(hash);
+     uint32_t texFlags = 0;
+     RawTexMetadata rawTexMetadata = {};
+ 
+-    if (fileName == nullptr) {
+-        (*cmd0)++;
+-        return false;
+-    }
+-
+-    std::shared_ptr<Fast::Texture> texture = std::static_pointer_cast<Fast::Texture>(
+-        Ship::Context::GetInstance()->GetResourceManager()->LoadResourceProcess(ResourceGetNameByCrc(hash)));
++    std::shared_ptr<Fast::Texture> texture = FindTexture(hash);
+     if (texture != nullptr) {
+         texFlags = texture->Flags;
+         rawTexMetadata.width = texture->Width;
+@@ -3501,10 +3559,12 @@ bool gfx_set_timg_otr_hash_handler_custom(F3DGfx** cmd0) {
+ 
+         if (tex != NULL) {
+             Interpreter* gfx = mInstance.lock().get();
+-            gfx->GfxDpSetTextureImage(fmt, size, width, fileName, texFlags, rawTexMetadata, tex);
++            gfx->GfxDpSetTextureImage(fmt, size, width, nullptr, texFlags, rawTexMetadata, tex);
+         }
+     } else {
+-        SPDLOG_ERROR("G_SETTIMG_OTR_HASH: Texture is null");
++        if (ResourceGetNameByCrc(hash) != nullptr) { // (an unknown name was never worth a message)
++            SPDLOG_ERROR("G_SETTIMG_OTR_HASH: Texture is null");
++        }
+     }
+ 
+     (*cmd0)++;
+@@ -3794,6 +3854,7 @@ bool gfx_set_timg_fb_handler_custom(F3DGfx** cmd0) {
+ 
+     gfx->Flush();
+     gfx->mRapi->SelectTextureFb((uint32_t)cmd->words.w1);
++    gfx->mSelectedTextures[0] = nullptr;
+     gfx->mRdp->textures_changed[0] = false;
+     gfx->mRdp->textures_changed[1] = false;
+     return false;
+@@ -4291,6 +4352,25 @@ static constexpr std::array ucode_handlers = {
+     &s2dexHandlers,  // ucode_s2dex
+ };
+ 
++// @quest: The handlers of every microcode in one table each, so that a command is looked up once and not in three tables one
++// after the other. The order is the same: the port's commands first, then the RDP's, then the microcode's. The last table is
++// for an unknown microcode and has only the first two kinds
++static const auto sHandlers = [] {
++    std::array<std::array<GfxOpcodeHandlerFunc, 256>, ucode_handlers.size() + 1> all = {};
++    for (size_t ucode = 0; ucode < all.size(); ucode++) {
++        for (int i = 0; i < 256; i++) {
++            for (const UcodeHandler* handlers :
++                 { &otrHandlers, &rdpHandlers, ucode < ucode_handlers.size() ? ucode_handlers[ucode] : nullptr }) {
++                if (handlers != nullptr && handlers->contains((int8_t)i)) {
++                    all[ucode][i] = handlers->at((int8_t)i).second;
++                    break;
++                }
++            }
++        }
++    }
++    return all;
++}();
++
+ const char* GfxGetOpcodeName(int8_t opcode) {
+     if (otrHandlers.contains(opcode)) {
+         return otrHandlers.at(opcode).first;
+@@ -4362,23 +4442,14 @@ static void gfx_step() {
+         // Instead of having a handler for each ucode for switching ucode, just check for it early and return.
+     }
+ 
+-    if (otrHandlers.contains(opcode)) {
+-        if (otrHandlers.at(opcode).second(&cmd)) {
+-            return;
+-        }
+-    } else if (rdpHandlers.contains(opcode)) {
+-        if (rdpHandlers.at(opcode).second(&cmd)) {
++    const GfxOpcodeHandlerFunc handler =
++        sHandlers[std::min<size_t>(ucode_handler_index, ucode_handlers.size())][(uint8_t)opcode];
++    if (handler != nullptr) {
++        if (handler(&cmd)) {
+             return;
+         }
+     } else if (ucode_handler_index < ucode_handlers.size()) {
+-        if (ucode_handlers[ucode_handler_index]->contains(opcode)) {
+-            if (ucode_handlers[ucode_handler_index]->at(opcode).second(&cmd)) {
+-                return;
+-            }
+-        } else {
+-            SPDLOG_CRITICAL("Unhandled OP code: 0x{:X}, for loaded ucode: {}", (uint8_t)opcode,
+-                            (uint32_t)ucode_handler_index);
+-        }
++        SPDLOG_CRITICAL("Unhandled OP code: 0x{:X}, for loaded ucode: {}", (uint8_t)opcode, (uint32_t)ucode_handler_index);
+     } else {
+         SPDLOG_CRITICAL("Unhandled OP code: 0x{:X}, invalid ucode: {}", (uint8_t)opcode, (uint32_t)ucode_handler_index);
+     }
+@@ -4580,6 +4651,7 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     mRapi->ClearFramebuffer(mVrEnabled, true);
+     mVrForceScreen = false;
+     mVrDepthScale = 1.0f;
++    mSelectedTextures[0] = mSelectedTextures[1] = nullptr; // (the menu may have selected others in the meantime)
+     mRdp->viewport_or_scissor_changed = true;
+     mRenderingState.viewport = {};
+     mRdp->screen_door = 0.0f; // @coop: every frame starts with no screen-door fade
+@@ -4613,8 +4685,14 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     currentDir = std::stack<std::string>();
+ 
+     if (mRendersToFb) {
++        mRapi->DropDepth();
+         mRapi->StartDrawToFramebuffer(0, 1);
+-        mRapi->ClearFramebuffer(true, true);
++#ifdef USE_OPENGLES
++        if (!mVrEnabled) // @quest: (nobody sees the window)
++#endif
++        {
++            mRapi->ClearFramebuffer(true, true);
++        }
+         if (mMsaaLevel > 1) {
+             if (!ViewportMatchesRendererResolution()) {
+                 mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index e2c3e5c3..9bfef387 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -420,6 +420,8 @@ class Interpreter {
+     ShaderProgram* LookupOrCreateShaderProgram(uint64_t id0, uint64_t id1);
+     ColorCombiner* LookupOrCreateColorCombiner(const ColorCombinerKey& key);
+     void TextureCacheClear();
++    // @quest: the textures the draws use now (null: unknown). (mRenderingState.mTextures isn't told about frames)
++    const TextureCacheNode* mSelectedTextures[2] = {};
+     bool TextureCacheLookup(int i, const TextureCacheKey& key);
+     void TextureCacheDelete(const uint8_t* origAddr);
+     void ImportTextureRgba16(int tile, bool importReplacement);
+@@ -435,6 +437,7 @@ class Interpreter {
+     void ImportTextureImg(int tile, bool importReplacement);
+     void ImportTexture(int i, int tile, bool importReplacement);
+     void ImportTextureMask(int i, int tile);
++    bool HasTexture(int i, int tile) const; // @quest
+     void CalculateNormalDir(const F3DLight_t*, float coeffs[3]);
+ 
+     void GfxSpMatrix(uint8_t params, const int32_t* addr);
+@@ -451,7 +454,7 @@ class Interpreter {
+     void GfxSpTexture(uint16_t sc, uint16_t tc, uint8_t level, uint8_t tile, uint8_t on);
+     void GfxDpSetScissor(uint32_t mode, uint32_t ulx, uint32_t uly, uint32_t lrx, uint32_t lry);
+     void GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t width, const char* texPath, uint32_t texFlags,
+-                              RawTexMetadata rawTexMetdata, const void* addr);
++                              const RawTexMetadata& rawTexMetdata, const void* addr);
+     void GfxDpSetTile(uint8_t fmt, uint32_t siz, uint32_t line, uint32_t tmem, uint8_t tile, uint32_t palette,
+                       uint32_t cmt, uint32_t maskt, uint32_t shiftt, uint32_t cms, uint32_t masks, uint32_t shifts);
+     void GfxDpSetTileSize(uint8_t tile, uint16_t uls, uint16_t ult, uint16_t lrs, uint16_t lrt);

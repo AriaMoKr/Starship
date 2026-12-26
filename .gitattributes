@@ -3,3 +3,5 @@
 *.patch -text
 packaging/steamdeck/*.sh text eol=lf
 packaging/steamdeck/*.py text eol=lf
+# The Quest app's build starter has to run on Linux and in Windows' Unix shells
+android/gradlew text eol=lf

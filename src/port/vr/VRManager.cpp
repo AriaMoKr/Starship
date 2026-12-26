@@ -1,23 +1,17 @@
-// @vrcoop: VR the way Starship-VR draws it (SgtBilko76's Quest port, RionRage edition, tuned on the Steam Frame),
-// ported from its Android VRManager (OpenGL ES) to Windows: OpenXR on libultraship's Direct3D 11 renderer, so the
-// co-op game's renderer, post effects and lights draw the headset's pictures too. The headset is Player 1; the
-// monitor shows the other players (Engine.cpp). Started with --vr.
+// @vrcoop: VR the way Starship-VR draws it (SgtBilko76's Quest port, RionRage edition, tuned on the Steam Frame): OpenXR
+// on libultraship's renderer, so the co-op game's renderer draws the headset's pictures too. On a PC that's Direct3D 11
+// with all the post effects; the headset is Player 1 and the monitor shows the other players (Engine.cpp). On the Quest
+// itself it's OpenGL ES, and there is no monitor. What differs between the two is in VRGraphicsD3D11.h and
+// VRGraphicsGLES.h; everything else is here.
 #include "VRManager.h"
 
-#if defined(_WIN32) && defined(ENABLE_VR)
-
-#define NOMINMAX
-#include <windows.h>
-#include <d3d11_1.h>
-#include <d3dcompiler.h>
-#include <dxgi.h>
-
-#define XR_USE_GRAPHICS_API_D3D11
-#include <openxr/openxr.h>
-#include <openxr/openxr_platform.h>
+#ifdef ENABLE_VR
 
 #include <SDL2/SDL.h>
 #include <spdlog/spdlog.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -29,14 +23,10 @@
 #include <thread>
 #include <vector>
 
-#include <Fast3D/interpreter.h>
-#include <Context.h>
-#include <window/gui/Gui.h>
-#include <libultraship/bridge.h>
-
 // The game's state (GameState in sf64thread.h); 7 is GSTATE_PLAY
 extern "C" int32_t gGameState;
 extern "C" int32_t VR_3DMode(void);
+extern "C" int32_t VR_CanPause(void);
 constexpr int32_t GSTATE_PLAY = 7;
 
 static void VrLog(bool error, const char* format, ...) {
@@ -45,6 +35,10 @@ static void VrLog(bool error, const char* format, ...) {
     va_start(args, format);
     vsnprintf(buf, sizeof(buf), format, args);
     va_end(args);
+#ifdef __ANDROID__
+    // Straight to Android's log as well: the game's own log is written in large pieces
+    __android_log_write(error ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "StarshipVR", buf);
+#endif
     if (error) {
         SPDLOG_ERROR("[VR] {}", buf);
     } else {
@@ -53,6 +47,17 @@ static void VrLog(bool error, const char* format, ...) {
 }
 #define VR_LOG_INFO(...) VrLog(false, __VA_ARGS__)
 #define VR_LOG_ERROR(...) VrLog(true, __VA_ARGS__)
+
+#ifdef VR_STANDALONE
+#include "VRGraphicsGLES.h"
+#else
+#include "VRGraphicsD3D11.h"
+#endif
+
+#include <Fast3D/interpreter.h>
+#include <Context.h>
+#include <window/gui/Gui.h>
+#include <libultraship/bridge.h>
 
 namespace VR {
 
@@ -92,7 +97,11 @@ constexpr const char* kCvarResolutionScale = "gVR.ResolutionScale";
 constexpr const char* kCvarLevelHorizon = "gVR.LevelHorizon";
 // Requested display refresh rate in Hz (headsets that let apps choose)
 constexpr const char* kCvarRefreshRate = "gVR.RefreshRate";
+#ifdef VR_STANDALONE
+constexpr int32_t kDefaultRefreshRate = 72; // the Quest's own processor has to keep up
+#else
 constexpr int32_t kDefaultRefreshRate = 90;
+#endif
 constexpr const char* kFrameControllerExtension = "XR_VALVE_frame_controller_interaction";
 
 // Floating panel showing the Starship menus
@@ -106,19 +115,11 @@ struct Swapchain {
     XrSwapchain handle = XR_NULL_HANDLE;
     int32_t width = 0;
     int32_t height = 0;
-    std::vector<XrSwapchainImageD3D11KHR> images;
+    std::vector<Graphics::Image> images;
 };
 
 struct Hand {
     XrPath path = XR_NULL_PATH;
-};
-
-// A texture to draw into: the copy source for a swapchain image, the menu, the monitor's copy of the left eye
-struct Target {
-    ID3D11Texture2D* tex = nullptr;
-    ID3D11RenderTargetView* rtv = nullptr;
-    ID3D11ShaderResourceView* srv = nullptr;
-    int w = 0, h = 0;
 };
 
 struct State {
@@ -184,32 +185,10 @@ struct State {
     std::vector<float> supportedRefreshRates;
     int32_t appliedRefreshRate = 0;
 
-    // Direct3D 11
-    ID3D11Device* dev = nullptr;
-    ID3D11DeviceContext* ctx = nullptr;
-    ID3D11DeviceContext1* ctx1 = nullptr;
-    ID3DDeviceContextState* ownState = nullptr;
-    ID3D11VertexShader* blitVs = nullptr;
-    ID3D11PixelShader* blitPs = nullptr;
-    ID3D11Buffer* blitCb = nullptr;
-    ID3D11SamplerState* smpLinear = nullptr;
-    ID3D11SamplerState* smpPoint = nullptr;
-    ID3D11RasterizerState* raster = nullptr;
-    DXGI_FORMAT stageFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-    Target eyeStage;
-    Target panelStage;
-    Target mirror;
-    bool mirrorValid = false;
+    Graphics gfx;
 };
 
 State sState;
-
-template <class T> void Release(T*& p) {
-    if (p != nullptr) {
-        p->Release();
-        p = nullptr;
-    }
-}
 
 bool XrCheck(XrResult result, const char* what) {
     if (XR_FAILED(result)) {
@@ -229,196 +208,8 @@ XrPath ToPath(const char* str) {
     return path;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Direct3D 11: each finished picture (an eye, the menu panel) is drawn into a plain texture the size of the swapchain
-// image, then copied into the image as is: an sRGB swapchain then reads the game's colours exactly as the monitor
-// shows them. All of this runs in a pipeline state of its own, swapped in and out, so the renderer's own state is never
-// disturbed.
-
-const char kBlitHlsl[] = R"(
-cbuffer P : register(b0) {
-    float4 uvRect; // u0, v0, u1, v1 of the source picture
-    float4 opts;   // x: 1 = alpha forced to 1
-};
-Texture2D src : register(t0);
-SamplerState smp : register(s0);
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs(uint id : SV_VertexID) {
-    V o;
-    float2 t = float2((id << 1) & 2, id & 2);
-    o.pos = float4(t * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-    o.uv = lerp(uvRect.xy, uvRect.zw, t);
-    return o;
-}
-float4 ps(V i) : SV_Target {
-    float4 c = src.Sample(smp, i.uv);
-    if (opts.x > 0.5) {
-        c.a = 1.0;
-    }
-    return c;
-}
-)";
-
-struct BlitParams {
-    float uvRect[4];
-    float opts[4];
-};
-
-void TargetFree(Target& t) {
-    Release(t.srv);
-    Release(t.rtv);
-    Release(t.tex);
-    t.w = t.h = 0;
-}
-
-bool TargetMake(Target& t, int w, int h, DXGI_FORMAT format) {
-    if ((t.tex != nullptr) && (t.w == w) && (t.h == h)) {
-        return true;
-    }
-    TargetFree(t);
-    D3D11_TEXTURE2D_DESC td = {};
-    td.Width = (UINT)w;
-    td.Height = (UINT)h;
-    td.MipLevels = 1;
-    td.ArraySize = 1;
-    td.Format = format;
-    td.SampleDesc.Count = 1;
-    td.Usage = D3D11_USAGE_DEFAULT;
-    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    if (FAILED(sState.dev->CreateTexture2D(&td, nullptr, &t.tex)) ||
-        FAILED(sState.dev->CreateRenderTargetView(t.tex, nullptr, &t.rtv)) ||
-        FAILED(sState.dev->CreateShaderResourceView(t.tex, nullptr, &t.srv))) {
-        VR_LOG_ERROR("couldn't make a %dx%d texture", w, h);
-        TargetFree(t);
-        return false;
-    }
-    t.w = w;
-    t.h = h;
-    return true;
-}
-
-bool D3dInit() {
-    ID3D11Device1* dev1 = nullptr;
-    if (FAILED(sState.dev->QueryInterface(__uuidof(ID3D11Device1), (void**)&dev1)) ||
-        FAILED(sState.ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&sState.ctx1))) {
-        Release(dev1);
-        VR_LOG_ERROR("Direct3D 11.1 is needed");
-        return false;
-    }
-    D3D_FEATURE_LEVEL level = sState.dev->GetFeatureLevel();
-    HRESULT hr = dev1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr,
-                                                &sState.ownState);
-    dev1->Release();
-    if (FAILED(hr)) {
-        VR_LOG_ERROR("couldn't make a pipeline state of its own");
-        return false;
-    }
-    ID3DBlob* vsb = nullptr;
-    ID3DBlob* psb = nullptr;
-    ID3DBlob* err = nullptr;
-    if (FAILED(D3DCompile(kBlitHlsl, sizeof(kBlitHlsl) - 1, "vrblit", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vsb,
-                          &err)) ||
-        FAILED(D3DCompile(kBlitHlsl, sizeof(kBlitHlsl) - 1, "vrblit", nullptr, nullptr, "ps", "ps_4_0", 0, 0, &psb,
-                          &err))) {
-        VR_LOG_ERROR("blit shader: %s", err ? (const char*)err->GetBufferPointer() : "failed");
-        Release(err);
-        Release(vsb);
-        Release(psb);
-        return false;
-    }
-    sState.dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &sState.blitVs);
-    sState.dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &sState.blitPs);
-    vsb->Release();
-    psb->Release();
-
-    D3D11_BUFFER_DESC bd = {};
-    bd.ByteWidth = sizeof(BlitParams);
-    bd.Usage = D3D11_USAGE_DEFAULT;
-    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    sState.dev->CreateBuffer(&bd, nullptr, &sState.blitCb);
-
-    D3D11_SAMPLER_DESC sd = {};
-    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-    sd.MaxLOD = D3D11_FLOAT32_MAX;
-    sState.dev->CreateSamplerState(&sd, &sState.smpLinear);
-    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-    sState.dev->CreateSamplerState(&sd, &sState.smpPoint);
-
-    D3D11_RASTERIZER_DESC rd = {};
-    rd.FillMode = D3D11_FILL_SOLID;
-    rd.CullMode = D3D11_CULL_NONE;
-    rd.DepthClipEnable = TRUE;
-    sState.dev->CreateRasterizerState(&rd, &sState.raster);
-
-    return (sState.blitVs != nullptr) && (sState.blitPs != nullptr) && (sState.blitCb != nullptr) &&
-           (sState.smpLinear != nullptr) && (sState.raster != nullptr);
-}
-
-void D3dShutdown() {
-    TargetFree(sState.eyeStage);
-    TargetFree(sState.panelStage);
-    TargetFree(sState.mirror);
-    Release(sState.raster);
-    Release(sState.smpPoint);
-    Release(sState.smpLinear);
-    Release(sState.blitCb);
-    Release(sState.blitPs);
-    Release(sState.blitVs);
-    Release(sState.ownState);
-    Release(sState.ctx1);
-}
-
-// Draws the part uv (u0, v0, u1, v1) of src over the whole of rtv (w x h), in our own pipeline state
-void Blit(ID3D11ShaderResourceView* src, ID3D11RenderTargetView* rtv, int w, int h, bool linear, bool forceAlpha,
-          const float uv[4]) {
-    if ((rtv == nullptr) || (src == nullptr) || (sState.ownState == nullptr)) {
-        return;
-    }
-    ID3DDeviceContextState* prev = nullptr;
-    sState.ctx1->SwapDeviceContextState(sState.ownState, &prev);
-    ID3D11DeviceContext* c = sState.ctx;
-
-    BlitParams p = { { uv[0], uv[1], uv[2], uv[3] }, { forceAlpha ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f } };
-    c->UpdateSubresource(sState.blitCb, 0, nullptr, &p, 0, 0);
-    D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
-    c->RSSetViewports(1, &vp);
-    c->RSSetState(sState.raster);
-    c->OMSetRenderTargets(1, &rtv, nullptr);
-    c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-    c->OMSetDepthStencilState(nullptr, 0);
-    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    c->IASetInputLayout(nullptr);
-    c->VSSetShader(sState.blitVs, nullptr, 0);
-    c->VSSetConstantBuffers(0, 1, &sState.blitCb);
-    c->PSSetShader(sState.blitPs, nullptr, 0);
-    c->PSSetConstantBuffers(0, 1, &sState.blitCb);
-    c->PSSetShaderResources(0, 1, &src);
-    ID3D11SamplerState* smp = linear ? sState.smpLinear : sState.smpPoint;
-    c->PSSetSamplers(0, 1, &smp);
-    c->Draw(3, 0);
-    ID3D11ShaderResourceView* none = nullptr;
-    c->PSSetShaderResources(0, 1, &none);
-    ID3D11RenderTargetView* noRtv = nullptr;
-    c->OMSetRenderTargets(1, &noRtv, nullptr);
-
-    sState.ctx1->SwapDeviceContextState(prev, nullptr);
-    Release(prev);
-}
-
-// The non-sRGB format of the same layout: what the copy source is drawn in
-DXGI_FORMAT PlainFormat(int64_t f) {
-    switch ((DXGI_FORMAT)f) {
-        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-        case DXGI_FORMAT_B8G8R8A8_UNORM:
-            return DXGI_FORMAT_B8G8R8A8_UNORM;
-        default:
-            return DXGI_FORMAT_R8G8B8A8_UNORM;
-    }
-}
-
-// Copies the finished stage texture into the next image of swapchain sc
-void CopyToSwapchain(Swapchain& sc, Target& stage) {
+// Fills the next image of swapchain sc with draw(image)
+template <class Draw> void DrawToSwapchain(Swapchain& sc, Draw draw) {
     uint32_t imageIndex = 0;
     XrSwapchainImageAcquireInfo acquire = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
     if (!XrCheck(xrAcquireSwapchainImage(sc.handle, &acquire, &imageIndex), "xrAcquireSwapchainImage")) {
@@ -427,7 +218,7 @@ void CopyToSwapchain(Swapchain& sc, Target& stage) {
     XrSwapchainImageWaitInfo wait = { XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
     wait.timeout = XR_INFINITE_DURATION;
     xrWaitSwapchainImage(sc.handle, &wait);
-    sState.ctx->CopyResource(sc.images[imageIndex].texture, stage.tex);
+    draw(sc.images[imageIndex]);
     XrSwapchainImageReleaseInfo release = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     xrReleaseSwapchainImage(sc.handle, &release);
 }
@@ -746,6 +537,17 @@ void ReleaseVirtualGamepad() {
     }
 }
 
+// While the headset's own menu has the controllers, or the headset is off: on the headset itself there is only this
+// player, so the game pauses as with the menu button, as soon as it lets them. (On a PC the others fly on)
+void PauseWhileAway() {
+#ifdef VR_STANDALONE
+    if (sState.virtualJoystick != nullptr) {
+        SDL_JoystickSetVirtualButton(sState.virtualJoystick, SDL_CONTROLLER_BUTTON_START,
+                                     VR_CanPause() ? SDL_PRESSED : SDL_RELEASED);
+    }
+#endif
+}
+
 // Ease into the 3D of the current mode (flying, cockpit, cutscene)
 void UpdateStereoSet() {
     static int sLastMode = -1;
@@ -766,6 +568,7 @@ void UpdateStereoSet() {
 void UpdateInput(XrTime time) {
     UpdateStereoSet();
     if (!sState.sessionRunning || sState.sessionState != XR_SESSION_STATE_FOCUSED) {
+        PauseWhileAway();
         return;
     }
 
@@ -859,8 +662,22 @@ void UpdateInput(XrTime time) {
 // ---------------------------------------------------------------------------------------------------------------
 // Session lifecycle
 
+// The headset or its software is gone for good. The game carries on on the monitor, if there is one
+void HeadsetGone() {
+    sState.sessionRunning = false;
+#ifdef VR_STANDALONE
+    Ship::Context::GetInstance()->GetWindow()->Close();
+#endif
+}
+
 void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
     sState.sessionState = event.state;
+    if ((event.state != XR_SESSION_STATE_FOCUSED) && (sState.virtualJoystick != nullptr)) {
+        // The controllers belong to the headset's own menu now, or the headset is off: let go of everything, or the ship
+        // would keep turning and firing until the player is back
+        ReleaseVirtualGamepad();
+        PauseWhileAway();
+    }
     // Request the refresh rate again once the session regains focus
     sState.appliedRefreshRate = 0;
     VR_LOG_INFO("Session state %d", (int)event.state);
@@ -886,8 +703,7 @@ void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
             Ship::Context::GetInstance()->GetWindow()->Close();
             break;
         case XR_SESSION_STATE_LOSS_PENDING:
-            // (The headset is gone. The game carries on on the monitor)
-            sState.sessionRunning = false;
+            HeadsetGone();
             break;
         default:
             break;
@@ -919,7 +735,7 @@ void PollEvents() {
                 }
                 break;
             case XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING:
-                sState.sessionRunning = false;
+                HeadsetGone();
                 break;
             default:
                 break;
@@ -945,7 +761,7 @@ bool MakeSwapchain(Swapchain& sc, int64_t format, int32_t width, int32_t height,
     }
     uint32_t imageCount = 0;
     xrEnumerateSwapchainImages(sc.handle, 0, &imageCount, nullptr);
-    sc.images.assign(imageCount, { XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR });
+    sc.images.assign(imageCount, { Graphics::kImageType });
     xrEnumerateSwapchainImages(sc.handle, imageCount, &imageCount,
                                reinterpret_cast<XrSwapchainImageBaseHeader*>(sc.images.data()));
     VR_LOG_INFO("%s: %dx%d, %u images", what, width, height, imageCount);
@@ -965,24 +781,15 @@ bool CreateSwapchains() {
     xrEnumerateViewConfigurationViews(sState.instance, sState.systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
                                       kEyeCount, &viewCount, configViews.data());
 
-    // An sRGB swapchain lets the compositor decode the game's gamma-encoded colors correctly; the copy into it keeps
-    // the values unchanged
     uint32_t formatCount = 0;
     xrEnumerateSwapchainFormats(sState.session, 0, &formatCount, nullptr);
     std::vector<int64_t> formats(formatCount);
     xrEnumerateSwapchainFormats(sState.session, formatCount, &formatCount, formats.data());
-    int64_t format = 0;
-    for (int64_t wanted : { (int64_t)DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, (int64_t)DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
-                            (int64_t)DXGI_FORMAT_R8G8B8A8_UNORM, (int64_t)DXGI_FORMAT_B8G8R8A8_UNORM }) {
-        if ((format == 0) && (std::find(formats.begin(), formats.end(), wanted) != formats.end())) {
-            format = wanted;
-        }
-    }
+    const int64_t format = sState.gfx.ChooseFormat(formats);
     if (format == 0) {
         VR_LOG_ERROR("No usable swapchain format");
         return false;
     }
-    sState.stageFormat = PlainFormat(format);
 
     const float resolutionScale = (std::clamp)(CVarGetFloat(kCvarResolutionScale, 1.0f), 0.5f, 1.5f);
     for (uint32_t eye = 0; eye < kEyeCount; eye++) {
@@ -1054,27 +861,29 @@ void PlacePanel() {
                                   head.z - cosf(yaw) * kPanelDistanceM };
 }
 
+// For tests with nobody in the headset: puts the eyes where they are when a head looks straight ahead
+void LookAhead() {
+    const XrVector3f& left = sState.views[0].pose.position;
+    const XrVector3f& right = sState.views[1].pose.position;
+    const float x = right.x - left.x, y = right.y - left.y, z = right.z - left.z;
+    const float half = sqrtf(x * x + y * y + z * z) * 0.5f;
+    sState.views[0].pose = { { 0.0f, 0.0f, 0.0f, 1.0f }, { -half, 0.0f, 0.0f } };
+    sState.views[1].pose = { { 0.0f, 0.0f, 0.0f, 1.0f }, { half, 0.0f, 0.0f } };
+}
+
 // Draws the Starship menus into the panel swapchain
 void RenderPanel() {
-    if (!TargetMake(sState.panelStage, kPanelWidthPx, kPanelHeightPx, sState.stageFormat)) {
+    if (!sState.gfx.BeginPanel(kPanelWidthPx, kPanelHeightPx)) {
         return;
     }
-    // In the renderer's own state, where ImGui draws next
-    sState.ctx->OMSetRenderTargets(1, &sState.panelStage.rtv, nullptr);
-    D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)kPanelWidthPx, (float)kPanelHeightPx, 0.0f, 1.0f };
-    sState.ctx->RSSetViewports(1, &vp);
-    const float clear[4] = { 0.05f, 0.05f, 0.08f, 0.85f };
-    sState.ctx->ClearRenderTargetView(sState.panelStage.rtv, clear);
-
     auto gui = Ship::Context::GetInstance()->GetWindow()->GetGui();
     sState.menuDrawing = true;
     gui->DrawPanel((float)kPanelWidthPx, (float)kPanelHeightPx, sState.pointerValid ? sState.pointerX : -FLT_MAX,
                    sState.pointerValid ? sState.pointerY : -FLT_MAX, sState.pointerDown, sState.pointerWheel);
     sState.menuDrawing = false;
 
-    ID3D11RenderTargetView* noRtv = nullptr;
-    sState.ctx->OMSetRenderTargets(1, &noRtv, nullptr);
-    CopyToSwapchain(sState.panel, sState.panelStage);
+    sState.gfx.EndPanel();
+    DrawToSwapchain(sState.panel, [](Graphics::Image& image) { sState.gfx.CopyPanel(image); });
 }
 
 bool HasExtension(const std::vector<XrExtensionProperties>& extensions, const char* name) {
@@ -1131,11 +940,8 @@ Fast::VREyeParams MakeEyeParams(const XrView& view) {
 
 } // namespace
 
-bool Init(void* d3dDevice, void* d3dContext) {
-    sState.dev = (ID3D11Device*)d3dDevice;
-    sState.ctx = (ID3D11DeviceContext*)d3dContext;
-    if ((sState.dev == nullptr) || (sState.ctx == nullptr)) {
-        VR_LOG_ERROR("VR needs the Direct3D 11 renderer");
+bool Init(void* device, void* context) {
+    if (!sState.gfx.Open(device, context)) {
         return false;
     }
 
@@ -1146,12 +952,12 @@ bool Init(void* d3dDevice, void* d3dContext) {
     }
     std::vector<XrExtensionProperties> extensions(extensionCount, { XR_TYPE_EXTENSION_PROPERTIES });
     xrEnumerateInstanceExtensionProperties(nullptr, extensionCount, &extensionCount, extensions.data());
-    if (!HasExtension(extensions, XR_KHR_D3D11_ENABLE_EXTENSION_NAME)) {
-        VR_LOG_ERROR("The OpenXR runtime has no Direct3D 11 support");
+    if (!HasExtension(extensions, Graphics::kExtension)) {
+        VR_LOG_ERROR("The OpenXR runtime has no %s support", Graphics::kName);
         return false;
     }
 
-    std::vector<const char*> enabled = { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };
+    std::vector<const char*> enabled = { Graphics::kExtension };
     if (HasExtension(extensions, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
         enabled.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     }
@@ -1162,8 +968,16 @@ bool Init(void* d3dDevice, void* d3dContext) {
         enabled.push_back(kFrameControllerExtension);
         sState.frameControllers = true;
     }
+#ifdef __ANDROID__
+    enabled.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
+    const bool hasPerfSettings = HasExtension(extensions, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    if (hasPerfSettings) {
+        enabled.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    }
+#endif
 
     XrInstanceCreateInfo instanceInfo = { XR_TYPE_INSTANCE_CREATE_INFO };
+    instanceInfo.next = sState.gfx.InstanceInfo();
     strcpy(instanceInfo.applicationInfo.applicationName, "Starship Co-op VR");
     strcpy(instanceInfo.applicationInfo.engineName, "libultraship");
     instanceInfo.applicationInfo.apiVersion = XR_API_VERSION_1_0;
@@ -1180,32 +994,13 @@ bool Init(void* d3dDevice, void* d3dContext) {
         return false;
     }
 
-    PFN_xrGetD3D11GraphicsRequirementsKHR getRequirements = nullptr;
-    xrGetInstanceProcAddr(sState.instance, "xrGetD3D11GraphicsRequirementsKHR", (PFN_xrVoidFunction*)&getRequirements);
-    XrGraphicsRequirementsD3D11KHR requirements = { XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR };
-    if (getRequirements == nullptr ||
-        !XrCheck(getRequirements(sState.instance, sState.systemId, &requirements), "GraphicsRequirements")) {
+    if (!sState.gfx.CheckRequirements(sState.instance, sState.systemId)) {
         Shutdown();
         return false;
     }
-    // The headset must be on the graphics card the game draws with
-    IDXGIDevice* dxgiDevice = nullptr;
-    IDXGIAdapter* adapter = nullptr;
-    if (SUCCEEDED(sState.dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgiDevice)) &&
-        SUCCEEDED(dxgiDevice->GetAdapter(&adapter))) {
-        DXGI_ADAPTER_DESC desc = {};
-        adapter->GetDesc(&desc);
-        if (memcmp(&desc.AdapterLuid, &requirements.adapterLuid, sizeof(LUID)) != 0) {
-            VR_LOG_ERROR("The headset is on another graphics card than the game");
-        }
-    }
-    Release(adapter);
-    Release(dxgiDevice);
 
-    XrGraphicsBindingD3D11KHR binding = { XR_TYPE_GRAPHICS_BINDING_D3D11_KHR };
-    binding.device = sState.dev;
     XrSessionCreateInfo sessionInfo = { XR_TYPE_SESSION_CREATE_INFO };
-    sessionInfo.next = &binding;
+    sessionInfo.next = sState.gfx.SessionInfo();
     sessionInfo.systemId = sState.systemId;
     if (!XrCheck(xrCreateSession(sState.instance, &sessionInfo, &sState.session), "xrCreateSession")) {
         Shutdown();
@@ -1216,11 +1011,22 @@ bool Init(void* d3dDevice, void* d3dContext) {
     spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
     spaceInfo.poseInReferenceSpace.orientation.w = 1.0f;
     if (!XrCheck(xrCreateReferenceSpace(sState.session, &spaceInfo, &sState.localSpace), "xrCreateReferenceSpace") ||
-        !D3dInit() || !CreateSwapchains() || !CreateActions()) {
+        !sState.gfx.Start() || !CreateSwapchains() || !CreateActions()) {
         Shutdown();
         return false;
     }
     QueryRefreshRate();
+#ifdef __ANDROID__
+    if (hasPerfSettings) {
+        // The game and its audio run on the processor: keep the clocks up, so neither stalls
+        PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel = nullptr;
+        xrGetInstanceProcAddr(sState.instance, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction*)&setLevel);
+        if (setLevel != nullptr) {
+            setLevel(sState.session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+            setLevel(sState.session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+        }
+    }
+#endif
     CreateVirtualGamepad();
 
     sState.views.fill({ XR_TYPE_VIEW });
@@ -1262,9 +1068,7 @@ void Shutdown() {
     if (sState.instance != XR_NULL_HANDLE) {
         xrDestroyInstance(sState.instance);
     }
-    if (sState.ctx1 != nullptr || sState.ownState != nullptr) {
-        D3dShutdown();
-    }
+    sState.gfx.Stop();
     sState = State{};
 }
 
@@ -1284,6 +1088,12 @@ bool MenuOpen() {
     return sState.initialized && sState.menuOpen;
 }
 
+void OpenMenu() {
+    if (sState.initialized && !sState.menuOpen) {
+        sState.menuToggleRequested = true;
+    }
+}
+
 void CloseMenu() {
     // (not when a question is answered on the monitor)
     if (sState.menuDrawing) {
@@ -1300,31 +1110,88 @@ void SetAutoResolutionScale(float scale) {
 }
 
 void* GetMirrorTexture(int* width, int* height) {
-    if (!sState.mirrorValid || (sState.mirror.srv == nullptr)) {
-        return nullptr;
+    return sState.gfx.MirrorTexture(width, height);
+}
+
+// How long the processor has really worked on this thread so far, in milliseconds
+static double ThreadWork() {
+#ifdef __ANDROID__
+    timespec cpu = {};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
+    return cpu.tv_sec * 1000.0 + cpu.tv_nsec / 1.0e6;
+#else
+    return 0.0;
+#endif
+}
+
+void TimePart(Part part) {
+    using Clock = std::chrono::steady_clock;
+    static const bool sOn = getenv("STARSHIP_COOP_TEST_TIMES") != nullptr;
+    if (!sOn) {
+        return;
     }
-    *width = sState.mirror.w;
-    *height = sState.mirror.h;
-    return sState.mirror.srv;
+    constexpr int kParts = (int)Part::Count;
+    static Clock::time_point sLast, sSecond;
+    static double sSum[kParts], sMost[kParts], sWork = 0.0;
+    static int sPictures = 0;
+    static bool sIsShown = false;
+    const auto now = Clock::now();
+    const double ms = std::chrono::duration<double, std::milli>(now - sLast).count();
+    sLast = now;
+    sSum[(int)part] += ms;
+    sMost[(int)part] = (std::max)(sMost[(int)part], ms);
+    if (part == Part::Finish) {
+        sPictures += sIsShown;
+        sIsShown = false;
+    } else if (part == Part::RightEye) {
+        sIsShown = true; // (the eyes are only drawn if the headset shows the picture)
+    }
+    const double second = std::chrono::duration<double>(now - sSecond).count();
+    if ((part != Part::Finish) || (second < 1.0)) {
+        return;
+    }
+    const double work = ThreadWork();
+    if (second < 2.0) { // (otherwise there was a pause, or it's the first picture)
+        VR_LOG_INFO("[cooptimes] %.0f pictures/s; ms a second (longest): step %.0f (%.1f) between %.0f (%.1f) "
+                    "wait %.0f (%.1f) left %.0f (%.1f) right %.0f (%.1f) finish %.0f (%.1f); working %.0f",
+                    sPictures / second, sSum[0] / second, sMost[0], sSum[1] / second, sMost[1], sSum[2] / second,
+                    sMost[2], sSum[3] / second, sMost[3], sSum[4] / second, sMost[4], sSum[5] / second, sMost[5],
+                    (work - sWork) / second);
+    }
+    sWork = work;
+    sSecond = now;
+    sPictures = 0;
+    std::fill(std::begin(sSum), std::end(sSum), 0.0);
+    std::fill(std::begin(sMost), std::end(sMost), 0.0);
 }
 
 bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
     PollEvents();
 
-    if (!sState.sessionRunning) {
-        // Keep the game ticking at a sane rate while the headset is not displaying us
+    // Keep the game ticking at a sane rate while the headset is not displaying us
+    auto notShown = [](XrResult result) {
+        if ((result == XR_ERROR_SESSION_LOST) || (result == XR_ERROR_INSTANCE_LOST)) {
+            HeadsetGone();
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1000 / 60));
         return false;
+    };
+    if (!sState.sessionRunning) {
+        PauseWhileAway();
+        return notShown(XR_SUCCESS);
     }
 
     XrFrameWaitInfo waitInfo = { XR_TYPE_FRAME_WAIT_INFO };
     XrFrameState frameState = { XR_TYPE_FRAME_STATE };
-    if (!XrCheck(xrWaitFrame(sState.session, &waitInfo, &frameState), "xrWaitFrame")) {
-        return false;
+    XrResult result = xrWaitFrame(sState.session, &waitInfo, &frameState);
+    TimePart(Part::Wait);
+    if (!XrCheck(result, "xrWaitFrame")) {
+        return notShown(result);
     }
     XrFrameBeginInfo beginInfo = { XR_TYPE_FRAME_BEGIN_INFO };
-    if (!XrCheck(xrBeginFrame(sState.session, &beginInfo), "xrBeginFrame")) {
-        return false;
+    result = xrBeginFrame(sState.session, &beginInfo);
+    if (!XrCheck(result, "xrBeginFrame")) {
+        return notShown(result);
     }
 
     ApplyRefreshRate();
@@ -1340,6 +1207,13 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     locateInfo.space = sState.localSpace;
     uint32_t viewCount = 0;
     xrLocateViews(sState.session, &locateInfo, &viewState, kEyeCount, &viewCount, sState.views.data());
+    const auto headset = sState.views;
+    // STARSHIP_COOP_TEST_VIEW=1 (see CoopTest.c): the game is drawn for a head that looks straight ahead, however the
+    // headset lies. The pictures themselves stay in front of the headset
+    static const bool sTestView = getenv("STARSHIP_COOP_TEST_VIEW") != nullptr;
+    if (sTestView) {
+        LookAhead();
+    }
 
     const bool poseValid = (viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0;
     const bool render = frameState.shouldRender && poseValid && viewCount == kEyeCount;
@@ -1353,6 +1227,12 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
             PlacePanel();
         } else {
             Ship::Context::GetInstance()->GetWindow()->GetGui()->ClosePanel();
+#ifdef VR_STANDALONE
+            // While the button mapping's window waits for a button it keeps the controls from the game. It gives them back
+            // when it's drawn again, and that doesn't happen here until the menu opens the next time
+            constexpr int32_t kInputEditorBlock = 95237929; // (InputEditorWindow.cpp)
+            Ship::Context::GetInstance()->GetControlDeck()->UnblockGameInput(kInputEditorBlock);
+#endif
         }
         VR_LOG_INFO("Menu %s", sState.menuOpen ? "opened" : "closed");
     }
@@ -1376,47 +1256,39 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
             interpreter->StartFrame();
             interpreter->Run(commands, mtxReplacements);
 
-            ID3D11ShaderResourceView* picture = (ID3D11ShaderResourceView*)interpreter->mGfxFrameBuffer;
-            static const float kWhole[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-            if ((picture != nullptr) && TargetMake(sState.eyeStage, sc.width, sc.height, sState.stageFormat)) {
-                Blit(picture, sState.eyeStage.rtv, sc.width, sc.height, false, true, kWhole);
-                CopyToSwapchain(sc, sState.eyeStage);
+            const uintptr_t picture = interpreter->mGfxFrameBuffer;
+            if (sState.gfx.PrepareEye(picture, (int)interpreter->mCurDimensions.width,
+                                      (int)interpreter->mCurDimensions.height, sc.width, sc.height)) {
+                DrawToSwapchain(sc, [](Graphics::Image& image) { sState.gfx.CopyEye(image); });
                 if (eye == 0) {
-                    // The left eye, for the monitor (solo VR): its middle, at the window's shape
-                    const float wa = (std::max)(0.5f, (float)interpreter->mGfxCurrentWindowDimensions.width /
-                                                        (std::max)(1u, interpreter->mGfxCurrentWindowDimensions.height));
-                    const int mh = 720;
-                    const int mw = (std::clamp)((int)(mh * wa), 360, 2560);
-                    if (TargetMake(sState.mirror, mw, mh, DXGI_FORMAT_R8G8B8A8_UNORM)) {
-                        const float ea = (float)sc.width / (float)sc.height;
-                        float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-                        if (wa > ea) {
-                            const float h = ea / wa; // share of the height shown
-                            uv[1] = 0.5f - h * 0.5f;
-                            uv[3] = 0.5f + h * 0.5f;
-                        } else {
-                            const float w = wa / ea;
-                            uv[0] = 0.5f - w * 0.5f;
-                            uv[2] = 0.5f + w * 0.5f;
-                        }
-                        Blit(picture, sState.mirror.rtv, mw, mh, true, true, uv);
-                        sState.mirrorValid = true;
-                    }
+                    const float windowAspect =
+                        (std::max)(0.5f, (float)interpreter->mGfxCurrentWindowDimensions.width /
+                                             (std::max)(1u, interpreter->mGfxCurrentWindowDimensions.height));
+                    sState.gfx.KeepMirror(picture, (float)sc.width / (float)sc.height, windowAspect);
                 }
             }
             interpreter->SetVREye(nullptr);
+#ifdef VR_STANDALONE
+            if (eye == 0) {
+                interpreter->GetCurrentRenderingAPI()->EndFrame(); // (the chip can start while the right eye is prepared)
+            }
+#endif
 
             projectionViews[eye] = { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW };
-            projectionViews[eye].pose = sState.views[eye].pose;
-            projectionViews[eye].fov = sState.views[eye].fov;
+            projectionViews[eye].pose = headset[eye].pose;
+            projectionViews[eye].fov = headset[eye].fov;
             projectionViews[eye].subImage.swapchain = sc.handle;
             projectionViews[eye].subImage.imageRect = { { 0, 0 }, { sc.width, sc.height } };
+            TimePart((eye == 0) ? Part::LeftEye : Part::RightEye);
         }
         interpreter->mGameWindowViewport = savedViewport;
         interpreter->mCurDimensions = savedDimensions;
         if (sState.menuOpen) {
             RenderPanel();
         }
+#ifdef VR_STANDALONE
+        interpreter->GetCurrentRenderingAPI()->EndFrame(); // (with a monitor, its own frame does this)
+#endif
     }
 
     XrCompositionLayerProjection layer = { XR_TYPE_COMPOSITION_LAYER_PROJECTION };
@@ -1442,6 +1314,7 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     endInfo.layerCount = render ? (sState.menuOpen ? 2 : 1) : 0;
     endInfo.layers = layers;
     XrCheck(xrEndFrame(sState.session, &endInfo), "xrEndFrame");
+    TimePart(Part::Finish);
     return render;
 }
 
@@ -1497,6 +1370,8 @@ bool IsActive() {
 uint32_t GetRefreshRate() {
     return 60;
 }
+void TimePart(Part) {
+}
 bool RenderFrame(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&) {
     return false;
 }
@@ -1507,6 +1382,8 @@ void* GetMirrorTexture(int*, int*) {
 }
 bool MenuOpen() {
     return false;
+}
+void OpenMenu() {
 }
 void CloseMenu() {
 }

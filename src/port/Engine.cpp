@@ -45,6 +45,9 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #endif
+#ifdef __ANDROID__
+#include <unistd.h> // chdir
+#endif
 #include <chrono>
 #include <thread>
 #include <Fast3D/Fast3dWindow.h>
@@ -82,13 +85,25 @@ GameEngine::GameEngine() {
     // Initialize context properties early to recognize paths properly for non-portable builds
     this->context = Ship::Context::CreateUninitializedInstance("Starship", "ship", "starship.cfg.json");
 
+#ifdef __ANDROID__
+    // @quest: the test pilots write their log where the program was started. For an app that is no place to write to
+    if (getenv("STARSHIP_COOP_AUTOTEST") != nullptr) {
+        chdir(Ship::Context::GetAppDirectoryPath().c_str());
+    }
+#endif
+
 #ifdef __SWITCH__
     Ship::Switch::Init(Ship::PreInitPhase);
     Ship::Switch::Init(Ship::PostInitPhase);
 #endif
 
     std::vector<std::string> archiveFiles;
+#ifdef VR_STANDALONE
+    // @quest: (a test flight has a folder of its own, but the game data is in the app's)
+    const std::string main_path = Ship::Context::LocateFileAcrossAppDirs("sf64.o2r");
+#else
     const std::string main_path = Ship::Context::GetPathRelativeToAppDirectory("sf64.o2r");
+#endif
     const std::string assets_path = Ship::Context::LocateFileAcrossAppDirs("starship.o2r");
 
 #ifdef _WIN32
@@ -104,6 +119,11 @@ GameEngine::GameEngine() {
 
     if (std::filesystem::exists(main_path)) {
         archiveFiles.push_back(main_path);
+#ifdef VR_STANDALONE
+    } else {
+        // @quest: nothing can be extracted on the headset: Create says what is missing and where it goes
+    }
+#else
     } else if (std::filesystem::exists(installedRom) && GenAssetFileFromPath(installedRom)) {
         archiveFiles.push_back(main_path);
     } else {
@@ -124,6 +144,7 @@ GameEngine::GameEngine() {
             exit(1);
         }
     }
+#endif
 
     if (std::filesystem::exists(assets_path)) {
         archiveFiles.push_back(assets_path);
@@ -193,7 +214,16 @@ GameEngine::GameEngine() {
     auto window = std::make_shared<Fast::Fast3dWindow>(std::vector<std::shared_ptr<Ship::GuiWindow>>({}));
 
     auto audioChannelsSetting = Ship::Context::GetInstance()->GetConfig()->GetCurrentAudioChannelsSetting();
-    this->context->Init(archiveFiles, {}, 3, { 32000, 1024, 1680, audioChannelsSetting }, window, controlDeck);
+#ifdef VR_STANDALONE
+    // @quest: the headset's processor is less even; more sound waiting to be played keeps it from crackling (Starship-VR)
+    const int32_t desiredBuffered = 2400;
+    // The headset has two channels, and its menu no choice (a PC's settings file may ask for 5.1)
+    audioChannelsSetting = AudioChannelsSetting::audioStereo;
+#else
+    const int32_t desiredBuffered = 1680;
+#endif
+    this->context->Init(archiveFiles, {}, 3, { 32000, 1024, desiredBuffered, audioChannelsSetting }, window,
+                        controlDeck);
 
 #ifndef __SWITCH__
     Ship::Context::GetInstance()->GetLogger()->set_level(
@@ -337,8 +367,49 @@ bool GameEngine::GenAssetFileFromPath(const std::string& romPath) {
     return extractor->GenerateOTR();
 }
 
+#ifdef VR_STANDALONE
+// @quest: whether the game data is there and can be read. (Voice packs in mods/ have a game version too, but only sound)
+bool GameEngine::HasGameData() {
+    const auto archives = Ship::Context::GetInstance()->GetResourceManager()->GetArchiveManager()->GetArchives();
+    for (const auto& archive : *archives) {
+        if (archive->HasGameVersion() && (std::filesystem::path(archive->GetPath()).filename() == "sf64.o2r")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// @quest: without the game data the game can't start. Says so in the headset, until the player quits
+static void VR_ShowGameDataNote() {
+    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
+    const std::string file = Ship::Context::GetPathRelativeToAppDirectory("sf64.o2r");
+    SPDLOG_ERROR("No game data that can be used: {}", file);
+    GameUI::SetupGameDataNote(std::filesystem::exists(file));
+    if (VR::Init(nullptr, nullptr)) {
+        static Gfx sNothing[1];
+        sNothing[0].words.w0 = (uintptr_t) G_ENDDL << 24;
+        sNothing[0].words.w1 = 0;
+        while (wnd->IsRunning()) {
+            wnd->HandleEvents();
+            VR::OpenMenu();
+            wnd->SetRendererUCode(UcodeHandlers::ucode_f3dex); // the command set that G_ENDDL is from
+            VR::RenderFrame(GameEngine_GetInterpreter(), sNothing, {});
+        }
+        VR::Shutdown();
+    }
+    wnd->Close(); // (without OpenXR nobody could see the note)
+    Ship::Context::GetInstance()->GetLogger()->flush();
+}
+#endif
+
 void GameEngine::Create() {
     const auto instance = Instance = new GameEngine();
+#ifdef VR_STANDALONE
+    if (!HasGameData()) {
+        VR_ShowGameDataNote();
+        return; // (and the program ends: Game.cpp)
+    }
+#endif
     instance->AudioInit();
     DisplayListPatch::Run();
     GameUI::SetupGuiElements();
@@ -399,6 +470,23 @@ static bool VR_SteamVRRunning() {
 // whatever the setting, --novr keeps the game on the monitor. It needs the Direct3D 11 renderer; otherwise, or without a
 // headset, the game stays on the monitor.
 void GameEngine::VR_StartIfAsked() {
+#ifdef VR_STANDALONE
+    // @quest: settings that the headset's menu doesn't have, but a PC's settings file may: one player, no co-op cheats,
+    // nothing that needs the L button or a D-pad (the headset's controllers have neither), and the post effects' main
+    // switch on (OpenGL ES has the lights only, and those have a switch of their own)
+    CVarSetInteger("gCoopSplitscreen", 0);
+    CVarSetInteger("gCoopGodMode", 0);
+    CVarSetInteger("gLtoCharge", 0);
+    CVarSetInteger("gSpawnerMod", 0);
+    CVarSetInteger("gDebugSpeedControl", 0);
+    CVarSetInteger("gPostFx", 1);
+    // The headset runs the game itself: there is nothing to ask or to find
+    if (!VR::Init(nullptr, nullptr)) {
+        SPDLOG_ERROR("OpenXR didn't start: closing the game, nobody could see it");
+        Ship::Context::GetInstance()->GetWindow()->Close();
+    }
+    return;
+#endif
     int mode = CVarGetInteger("gVR.Mode", 0);
     if (CVarGetInteger("gVR.Enabled", 0) != 0) {
         mode = 1;
@@ -447,6 +535,10 @@ void GameEngine::Destroy() {
     MemoryPool.clear();
 #ifdef __SWITCH__
     Ship::Switch::Exit();
+#endif
+#ifdef VR_STANDALONE
+    // @quest: the app's process ends right after this (StarshipActivity.java), and a thread of its own writes the log
+    Ship::Context::GetInstance()->GetLogger()->flush();
 #endif
 }
 
@@ -586,6 +678,16 @@ static int sMonitorFrames = 0;
 static int sHeadsetFrames = 0;    // (VR: frames shown in the headset)
 static bool sHeadsetAway = false; // (VR: the headset didn't show some: it isn't ready, or not on anyone's head)
 
+// The menu's "Enable Alternative Assets", as soon as it's changed
+static void ApplyAltAssets() {
+    bool curAltAssets = CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0);
+    if (prevAltAssets != curAltAssets) {
+        prevAltAssets = curAltAssets;
+        Ship::Context::GetInstance()->GetResourceManager()->SetAltAssetsEnabled(curAltAssets);
+        gfx_texture_cache_clear();
+    }
+}
+
 void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
@@ -607,19 +709,14 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
         interpreter->mInterpolationIndex++;
     }
 
-    bool curAltAssets = CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0);
-    if (prevAltAssets != curAltAssets) {
-        prevAltAssets = curAltAssets;
-        Ship::Context::GetInstance()->GetResourceManager()->SetAltAssetsEnabled(curAltAssets);
-        gfx_texture_cache_clear();
-    }
+    ApplyAltAssets();
 }
 
 // @vrcoop: the monitor's list while a headset is in use (the other co-op players), set by the game each frame; null:
 // the monitor shows the headset's left eye
 extern "C" Gfx* gVrMonitorDisp;
 Gfx* gVrMonitorDisp = nullptr;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(VR_STANDALONE)
 extern "C" bool gLusPresentImmediately; // (Direct3D's: gfx_dxgi.cpp)
 #endif
 
@@ -650,12 +747,14 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
 
     interpreter->mInterpolationIndex = 0;
     do {
+        VR::TimePart(VR::Part::Step);
         // Show the state at the time this frame reaches the display, between the previous tick and this one
         const double step = std::chrono::duration<double>(Clock::now() + frameDuration - sTickStart) / tickDuration;
         std::unordered_map<Mtx*, MtxF> replacements;
         if (!(step >= 1.0 || GfxDebuggerIsDebugging())) {
             replacements = FrameInterpolation_Interpolate((float) step);
         }
+        VR::TimePart(VR::Part::Between);
         if (VR::RenderFrame(interpreter, commands, replacements)) {
             sHeadsetFrames++;
         } else {
@@ -679,6 +778,9 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
 
 // The monitor while the headset is in use: the other players' list, or the middle of the headset's left eye
 static void RunVRMonitor(Fast::Fast3dWindow* wnd, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
+#ifdef VR_STANDALONE
+    return; // @quest: there is no monitor
+#endif
     auto interpreter = wnd->GetInterpreterWeak().lock().get();
     if (gVrMonitorDisp != nullptr) {
         if (wnd->DrawAndRunGraphicsCommands(gVrMonitorDisp, mtxReplacements)) {
@@ -764,6 +866,9 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     sLongestGap = 0.0;
     sMonitorFrames = sHeadsetFrames = 0;
     sHeadsetAway = false;
+#ifdef VR_STANDALONE
+    return; // @quest: only measured. What slows the headset down is its processor, and fewer pixels don't help that
+#endif
     if (hitch) {
         sSlowWindows = 0;
         return;
@@ -808,12 +913,25 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     }
     wnd->SetRendererUCode(UcodeHandlers::ucode_f3dex);
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(VR_STANDALONE)
     gLusPresentImmediately = VR::IsActive();
 #endif
     if (VR::IsActive()) {
+#ifdef VR_STANDALONE
+        // @quest: controllers that come or go are noticed by a part of the monitor's menu, which isn't drawn here. (Before
+        // the window's events: it may wait here as well while the app is paused, and what happened then counts below)
+        if (auto deviceHandler = wnd->GetGui()->GetGuiWindow("SDLAddRemoveDeviceEventHandler")) {
+            deviceHandler->Update();
+        }
+#endif
         wnd->HandleEvents();
+#ifdef VR_STANDALONE
+        if (!wnd->IsRunning()) {
+            return; // @quest: Android may have ended the app while it was paused, and taken OpenGL's context with it
+        }
+#endif
         RunVRFrames(wnd.get(), commands);
+        ApplyAltAssets();
         VR::EndGameFrame();
         AutoResolution_Update(wnd.get());
         return;

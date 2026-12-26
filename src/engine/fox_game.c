@@ -1083,7 +1083,7 @@ static void Pfx_MarkScene(void) {
             ground[3] = ground[0] * below.x + ground[1] * below.y + ground[2] * below.z;
         }
         sPfxGround = false;
-#ifdef _WIN32 // only the Direct3D 11 renderer has the effects and this function; elsewhere it wouldn't link
+#if defined(_WIN32) || defined(__ANDROID__) // only Direct3D 11 and OpenGL ES have this function
         gfx_postfx_set_view(sPfxSlot, gProjectNear, gProjectFar, gFovY,
                             (gLevelType == LEVELTYPE_PLANET) ? sun : NULL, count, lights, hasGround ? ground : NULL);
 #endif
