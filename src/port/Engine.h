@@ -76,6 +76,10 @@ bool VR_IsActive(void);
 void VR_SetCameraRoll(float degrees);
 // Tangent of the angle from the middle of the 2D screen to its top edge
 float VR_ScreenHalfHeightTan(void);
+// The menu panel is open in the headset
+bool VR_MenuOpen(void);
+// While it's open, a player who flies alone pauses: true when this step has to pause, or to go on (fox_vrstate.c)
+bool VR_MenuPauses(void);
 // @ar: AR, behind the window: what's drawn next is about things this far away from the camera (fox_vrstate.c)
 void VR_FocusAt(float distance);
 uint8_t GameEngine_OTRSigCheck(const char* imgData);

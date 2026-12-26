@@ -8210,7 +8210,7 @@ void Play_Main(void) {
                 Versus_Main();
             }
 
-            if ((gControllerPress[gMainController].button & START_BUTTON) && gPauseEnabled) {
+            if ((VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) && gPauseEnabled) {
                 Audio_PlayPauseSfx(1);
                 gPlayState = PLAY_PAUSE;
                 D_ctx_80177868 = 4;
@@ -8241,7 +8241,8 @@ void Play_Main(void) {
                 }
             }
 
-            if ((D_ctx_80177868 == 4) && (gControllerPress[gMainController].button & START_BUTTON) && gPauseEnabled) {
+            if ((VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) &&
+                (D_ctx_80177868 == 4) && gPauseEnabled) {
                 Audio_PlayPauseSfx(0);
                 gPlayState = PLAY_UPDATE;
                 gDrawMode = DRAW_PLAY;

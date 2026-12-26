@@ -198,7 +198,7 @@ In VR, the headset's controllers are Player 1's:
 | Answer ROB and radio calls | X or Y |
 | Cockpit view | Right stick click |
 | Pause | Menu button |
-| Menu | Left stick click. Point with the right controller; its trigger or A picks |
+| Menu | Hold the left stick down for half a second; a click closes it. Point with the right controller; its trigger or A picks |
 
 ## Changes
 

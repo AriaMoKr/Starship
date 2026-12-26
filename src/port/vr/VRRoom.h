@@ -160,7 +160,7 @@ class Room {
     }
 
     // While the game is paused or the menu is open the grips move the window or the miniature: with one hand it's held,
-    // with both it's also made larger or smaller
+    // with both it's also made larger or smaller. (A grip that was squeezed before, to boost or brake, has to let go first)
     void Move(XrSpace localSpace, XrTime time, const std::array<XrSpace, 2>& spaces, const float grips[2], bool allowed) {
         if ((show == VRShow::Around) || leaving) {
             allowed = false;
@@ -171,7 +171,8 @@ class Room {
             XrSpaceLocation at = { XR_TYPE_SPACE_LOCATION };
             constexpr XrSpaceLocationFlags kKnown =
                 XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-            holds[i] = allowed && (grips[i] > (held[i] ? 0.3f : 0.6f)) && (spaces[i] != XR_NULL_HANDLE) &&
+            letGo[i] = allowed && (letGo[i] || (grips[i] < 0.3f));
+            holds[i] = letGo[i] && (grips[i] > (held[i] ? 0.3f : 0.6f)) && (spaces[i] != XR_NULL_HANDLE) &&
                        XR_SUCCEEDED(xrLocateSpace(spaces[i], localSpace, time, &at)) &&
                        ((at.locationFlags & kKnown) == kKnown);
             now[i] = at.pose;
@@ -362,7 +363,8 @@ class Room {
     float gameShare = 1.0f; // the miniature: how much of it the game's own fades leave
     XrVector3f head = {};   // the middle between the player's eyes
     std::chrono::steady_clock::time_point lastPicture = {};
-    // Moving: which hands hold it, where they and it were when they took it
+    // Moving: which hands may take it, which ones hold it, where they and it were when they took it
+    std::array<bool, 2> letGo = {};
     std::array<bool, 2> held = {};
     std::array<XrPosef, 2> hands = {};
     Place from = {};

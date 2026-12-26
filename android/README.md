@@ -56,8 +56,9 @@ adb pull /sdcard/Android/data/io.github.ariamokr.starship/files/default.sav
 
 ## Controls
 
-As in the PC version's VR, see the [main README](../README.md#controls). A click on the left stick opens the menu. The game
-pauses when you open the headset's own menu or take the headset off; the menu button on the left controller goes on.
+As in the PC version's VR, see the [main README](../README.md#controls). Hold the left stick down for half a second to
+open the menu, and click it to close it again; the game pauses meanwhile. It also pauses when you open the headset's own
+menu or take the headset off; then the menu button on the left controller goes on.
 
 How many pictures a second the headset shows is set in the menu, under VR, "Refresh rate". It starts with 72. A Quest 3
 on its charging cable kept 90 as well in the eight heaviest levels; how that is on battery, or at 120, hasn't been

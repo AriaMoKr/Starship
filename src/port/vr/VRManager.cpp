@@ -171,7 +171,8 @@ struct State {
     // Menu panel
     Swapchain panel;
     bool menuOpen = false;
-    bool menuToggleHeld = false;
+    enum class MenuButton { Up, Down, Done } menuButton = MenuButton::Up; // Done: this press has done its work
+    XrTime menuButtonSince = 0;
     bool menuToggleRequested = false;
     bool menuCloseRequested = false; // once the pointer's button is let go
     bool menuDrawing = false;        // what is being drawn is the headset's menu, not the monitor's
@@ -600,9 +601,34 @@ void UpdateStereoSet() {
     }
 }
 
+// The left thumbstick opens the menu when it's held down for a moment, and closes it with a click. While steering hard the
+// thumb easily presses it in, so a click alone doesn't open it, and the stick has to stay away from its edge
+void UpdateMenuButton(bool pressed, const XrVector2f& stick, XrTime time) {
+    constexpr XrDuration kHold = 500000000; // half a second
+    constexpr float kEdge = 0.7f;
+    using Button = State::MenuButton;
+    if (!pressed) {
+        sState.menuButton = Button::Up;
+    } else if (sState.menuButton == Button::Up) {
+        sState.menuButton = sState.menuOpen ? Button::Done : Button::Down;
+        sState.menuButtonSince = time;
+        sState.menuToggleRequested |= sState.menuOpen;
+    } else if (sState.menuButton == Button::Down) {
+        if (sState.menuOpen) { // (something else has opened it)
+            sState.menuButton = Button::Done;
+        } else if ((stick.x * stick.x + stick.y * stick.y) > (kEdge * kEdge)) {
+            sState.menuButtonSince = time;
+        } else if (time - sState.menuButtonSince >= kHold) {
+            sState.menuButton = Button::Done;
+            sState.menuToggleRequested = true;
+        }
+    }
+}
+
 void UpdateInput(XrTime time) {
     UpdateStereoSet();
     if (!sState.sessionRunning || sState.sessionState != XR_SESSION_STATE_FOCUSED) {
+        sState.menuButton = State::MenuButton::Up;
         PauseWhileAway();
         return;
     }
@@ -620,12 +646,7 @@ void UpdateInput(XrTime time) {
     const XrVector2f move = GetVector(sState.moveAction);
     const XrVector2f look = GetVector(sState.lookAction);
 
-    // Left thumbstick click opens and closes the menu panel
-    const bool menuToggle = GetBool(sState.thumbClickAction, left);
-    if (menuToggle && !sState.menuToggleHeld) {
-        sState.menuToggleRequested = true;
-    }
-    sState.menuToggleHeld = menuToggle;
+    UpdateMenuButton(GetBool(sState.thumbClickAction, left), move, time);
 
 #ifdef VR_STANDALONE
     const float grips[2] = { GetFloat(sState.gripAction, left), GetFloat(sState.gripAction, right) };
@@ -1492,6 +1513,10 @@ extern "C" int32_t VR_VirtualGamepadId(void) {
     return VR::VirtualGamepadId();
 }
 
+extern "C" bool VR_MenuOpen(void) {
+    return VR::MenuOpen();
+}
+
 extern "C" int32_t VR_Showing(void) {
 #ifdef VR_STANDALONE
     return (int32_t)VR::sRoom.Showing();
@@ -1531,6 +1556,10 @@ extern "C" float VR_ScreenHalfHeightTan(void) {
 
 extern "C" int32_t VR_VirtualGamepadId(void) {
     return -1;
+}
+
+extern "C" bool VR_MenuOpen(void) {
+    return false;
 }
 
 extern "C" int32_t VR_Showing(void) {

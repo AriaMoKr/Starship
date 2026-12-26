@@ -72,6 +72,24 @@ s32 VR_CanPause(void) {
            (gPlayer[0].state == PLAYERSTATE_ACTIVE);
 }
 
+// VR: whoever flies alone pauses while the headset's menu is open: nobody has the controls then. It goes on when the menu
+// closes, unless the player had paused before. (With others in the game it doesn't stop.) Play_Main asks in every step
+bool VR_MenuPauses(void) {
+    static bool sPaused = false; // since the menu was opened (only once: START on a gamepad can still go on)
+
+    if (!VR_MenuOpen()) {
+        const bool goOn = sPaused && (gPlayState == PLAY_PAUSE);
+
+        sPaused = false;
+        return goOn;
+    }
+    if (!sPaused && VR_CanPause() && !gCoopMode && !gVersusMode) {
+        sPaused = true;
+        return true;
+    }
+    return false;
+}
+
 // VR: which 3D settings apply: 0 flying, 1 inside the cockpit, 2 a cutscene, 3 the title intro's Great Fox shot
 s32 VR_3DMode(void) {
     if ((gGameState == GSTATE_TITLE) && (sCutsceneState == 1)) {

@@ -809,7 +809,7 @@ void DrawVRMenu() {
             .format = "%.2f",
             .step = 0.05f,
         });
-        ImGui::TextDisabled("Left stick click opens and closes this menu in the headset");
+        ImGui::TextDisabled("Hold the left stick down to open this menu in the headset, click it to close");
         ImGui::TextDisabled("A: laser   B: bomb   Triggers: roll left / right");
         ImGui::TextDisabled("Right grip: boost   Left grip: brake   Right stick click: cockpit view");
 #ifdef VR_STANDALONE
