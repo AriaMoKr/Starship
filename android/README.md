@@ -79,9 +79,10 @@ button.
 The headset itself puts its cameras' pictures behind the game. The app never gets them, so it doesn't need a permission for
 that. The miniature always covers your hands and the furniture: it doesn't know where they are.
 
-This needs a headset that offers `XR_FB_passthrough` to apps, like the Quest 3. On others the switch in the menu can't be
-used and says so. In a first flight through Corneria on a Quest 3, on battery, it kept 90 pictures a second, apart from
-some late ones in the miniature's first seconds.
+This needs a headset that shows the room to apps: with `XR_FB_passthrough` like the Quest 3, or with OpenXR's blend mode
+`ALPHA_BLEND` like the Steam Frame. On others the switch in the menu can't be used and says so. The second way has only
+been tried with a simulated headset. In a first flight through Corneria on a Quest 3, on battery, the game kept 90
+pictures a second, apart from some late ones in the miniature's first seconds.
 
 ## How it's built
 

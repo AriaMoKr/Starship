@@ -264,8 +264,9 @@ class Graphics {
         const GLboolean encodes = glIsEnabled(GL_FRAMEBUFFER_SRGB_EXT);
         glDisable(GL_FRAMEBUFFER_SRGB_EXT);
         if ((place.extent.width != whole.width) || (place.extent.height != whole.height)) {
-            // @ar: (nothing of an older picture around it, the headset may take a trace of that into the picture's edges)
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            // @ar: (nothing of an older picture around it, the headset may take a trace of that into the picture's edges.
+            // Empty, because VRManager.cpp also uses it as a picture with nothing in it)
+            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
         }
         const GLint left = place.offset.x, bottom = place.offset.y;

@@ -1058,7 +1058,7 @@ bool Init(void* device, void* context) {
     }
     QueryRefreshRate();
 #ifdef VR_STANDALONE
-    sRoom.Start(sState.instance, sState.systemId, sState.session);
+    sRoom.Start(sState.instance, sState.systemId, sState.session, sState.frameControllers);
 #endif
 #ifdef __ANDROID__
     if (hasPerfSettings) {
@@ -1332,8 +1332,8 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
 #ifdef VR_STANDALONE
             else {
                 params = sRoom.Eye(sState.views[eye]);
-                if (show == VRShow::Window) { // (4:3)
-                    size.width = (std::min)(sc.width, sc.height * 4 / 3) & ~7;
+                if (show == VRShow::Window) { // (4:3, and never all of the image: see below)
+                    size.width = (std::min)(sc.width, sc.height * 4 / 3 - 8) & ~7;
                     size.height = size.width * 3 / 4;
                 }
             }
@@ -1414,6 +1414,21 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     }
 #ifdef VR_STANDALONE
     else if (render) {
+        if (sRoom.BlendMode() != XR_ENVIRONMENT_BLEND_MODE_OPAQUE) {
+            // A picture of the whole view with nothing in it, so that the room shows: from the part of the eyes' images that
+            // the window leaves empty
+            for (uint32_t eye = 0; eye < kEyeCount; eye++) {
+                const XrOffset2Di free = parts[eye].offset; // (as much on the other side)
+                XrRect2Di& rect = projectionViews[eye].subImage.imageRect;
+                if (free.y >= free.x) {
+                    rect.extent.height = (std::max)(free.y / 2, 1);
+                } else {
+                    rect.extent.width = (std::max)(free.x / 2, 1);
+                }
+            }
+            layer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+            addLayer(&layer);
+        }
         for (uint32_t eye = 0; eye < kEyeCount; eye++) {
             XrCompositionLayerQuad& quad = windowLayers[eye];
             quad = { XR_TYPE_COMPOSITION_LAYER_QUAD };
@@ -1444,6 +1459,9 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
     XrFrameEndInfo endInfo = { XR_TYPE_FRAME_END_INFO };
     endInfo.displayTime = frameState.predictedDisplayTime;
     endInfo.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+#ifdef VR_STANDALONE
+    endInfo.environmentBlendMode = sRoom.BlendMode();
+#endif
     endInfo.layerCount = render ? layerCount : 0;
     endInfo.layers = layers.data();
     XrCheck(xrEndFrame(sState.session, &endInfo), "xrEndFrame");

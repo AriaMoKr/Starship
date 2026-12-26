@@ -92,11 +92,19 @@ class Room {
             enabled.push_back(Passthrough::kResumedExtension);
         }
     }
-    void Start(XrInstance instance, XrSystemId system, XrSession session) {
-        const bool can = offersRoom && room.Create(instance, system, session, tellsWhenReady, [](bool error, const char* text) {
-            VrLog(error, "AR: %s", text);
-        });
-        VR_LOG_INFO("AR: %s", can ? "this headset can show the player's room" : "not on this headset");
+    // Meta's headsets have functions to show the room (VRPassthrough.h). Others, like the Steam Frame, show it wherever the
+    // app's picture lets it through, when xrEndFrame asks for that. (Tools that bring Quest games to the Frame imitate
+    // Meta's functions there. Its own way is the safer one)
+    void Start(XrInstance instance, XrSystemId system, XrSession session, bool steamFrame) {
+        blends = steamFrame && OffersBlending(instance, system);
+        if (!blends && !(offersRoom && room.Create(instance, system, session, tellsWhenReady, [](bool error, const char* text) {
+                VrLog(error, "AR: %s", text);
+            }))) {
+            blends = OffersBlending(instance, system);
+        }
+        VR_LOG_INFO("AR: %s", blends             ? "this headset can show the player's room, by blending"
+                              : room.Available() ? "this headset can show the player's room"
+                                                 : "not on this headset");
     }
     void Stop() {
         room.Destroy();
@@ -107,7 +115,7 @@ class Room {
     }
 
     bool Available() const {
-        return room.Available();
+        return blends || room.Available();
     }
     // How the game is shown. It only changes between two of the game's steps (Step): a step's pictures are made for one way
     VRShow Showing() const {
@@ -120,7 +128,7 @@ class Room {
         // (The headset may show nothing now)
         const bool away = std::chrono::steady_clock::now() - lastPicture > std::chrono::milliseconds(200);
         // The game stays around the player until the headset's cameras are on: else they'd be in the dark for a moment
-        starting = (show == VRShow::Around) && (wanted != VRShow::Around) && !away && !room.Ready();
+        starting = (show == VRShow::Around) && (wanted != VRShow::Around) && !away && !Ready();
         if ((wanted == show) || starting) {
             leaving = false;
             return;
@@ -146,7 +154,7 @@ class Room {
         room.Show((show != VRShow::Around) || starting);
         if (leaving) {
             open = (std::max)(open - passed / kOpenTime, 0.0f);
-        } else if (room.Ready()) {
+        } else if (Ready()) {
             open = (std::min)(open + passed / kOpenTime, 1.0f);
         }
     }
@@ -278,6 +286,11 @@ class Room {
     const XrCompositionLayerBaseHeader* Layer() const {
         return ((show != VRShow::Around) || starting) ? room.Layer() : nullptr;
     }
+    // For xrEndFrame. With ALPHA_BLEND there has to be a picture of the whole view, too, and the room shows where it's empty
+    XrEnvironmentBlendMode BlendMode() const {
+        return (blends && (show != VRShow::Around)) ? XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND
+                                                    : XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    }
     // The window's place and size, and which rows of its picture show (it opens from the middle). False: it's closed
     bool Window(XrCompositionLayerQuad& quad, int32_t height) const {
         const Place place = Read(kWindowPlace);
@@ -299,10 +312,21 @@ class Room {
     }
 
   private:
+    static bool OffersBlending(XrInstance instance, XrSystemId system) {
+        std::array<XrEnvironmentBlendMode, 8> modes = {};
+        uint32_t count = 0;
+        return XR_SUCCEEDED(xrEnumerateEnvironmentBlendModes(instance, system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                                             (uint32_t)modes.size(), &count, modes.data())) &&
+               std::count(modes.begin(), modes.begin() + count, XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) > 0;
+    }
+    // The player sees the room
+    bool Ready() const {
+        return blends || room.Ready();
+    }
     VRShow Wanted() const {
         // STARSHIP_COOP_TEST_AR=1 (see CoopTest.c): AR is on. =window: and never the miniature
         static const char* sTest = getenv("STARSHIP_COOP_TEST_AR");
-        if (!room.Available() || (!CVarGetInteger(kCvarRoom, 0) && (sTest == nullptr))) {
+        if (!Available() || (!CVarGetInteger(kCvarRoom, 0) && (sTest == nullptr))) {
             return VRShow::Around;
         }
         const bool window = (sTest != nullptr) && (strcmp(sTest, "window") == 0);
@@ -329,6 +353,7 @@ class Room {
 
     bool offersRoom = false;
     bool tellsWhenReady = false;
+    bool blends = false; // the headset shows the room by BlendMode(), not by Layer()
     Passthrough room;
     VRShow show = VRShow::Around;
     bool starting = false; // the room is about to come into view
