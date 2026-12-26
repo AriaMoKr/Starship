@@ -27,7 +27,7 @@ This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 wit
 
 **Windows:** Unpack the zip into a folder of its own and start `Starship.exe`. Windows may warn that it doesn't know the program, because it isn't signed: click "More info", then "Run anyway". The game then asks for your ROM and sets itself up, which takes about a minute.
 
-**Linux:** Unpack the archive and start `start.sh`.
+**Linux:** Unpack the archive, start `start.sh` and choose your ROM. It needs a system with glibc 2.39 or newer, such as Ubuntu 24.04, Debian 13 or later ones.
 
 **Quest 3:** The headset needs developer mode. Install the app with `adb install -r Starship-Co-op-v1.1-Quest3.apk`, start it once, and copy `sf64.o2r` to it. The PC version makes that file from your ROM. The steps are in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing).
 
@@ -36,5 +36,5 @@ This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 wit
 ## Good to know
 
 - Tested on Windows 11 and on a Quest 3, there also with the PC version over Link. Other headsets haven't been tried.
-- The Linux version is new and has hardly been tried.
+- The Linux version is new. So far it has only run on a test system without a real graphics card, so please say how it goes on yours.
 - The game writes a log into the `logs` folder beside it. It helps to find out what went wrong.

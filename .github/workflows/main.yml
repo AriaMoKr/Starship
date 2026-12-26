@@ -81,9 +81,12 @@ jobs:
           name: starship-windows
           path: starship-release
 
+  # Not on the newest Ubuntu: a program only runs where the C library (glibc) is about as new as on the system it was built on.
+  # What Ubuntu 26.04 builds needs glibc 2.43, but Debian 13 has 2.41 and Ubuntu 24.04 has 2.39. The caches hold built
+  # libraries, so their names have the version too
   build-linux:
     needs: generate-port-o2r
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,17 +98,17 @@ jobs:
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2.14
         with:
-          key: linux-ccache-${{ github.ref }}-${{ github.sha }}
+          key: linux-24.04-ccache-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            linux-ccache-${{ github.ref }}
-            linux-ccache-
+            linux-24.04-ccache-${{ github.ref }}
+            linux-24.04-ccache-
       - name: Cache build folders
         uses: actions/cache@v4
         with:
-          key: linux-build-${{ github.ref }}-${{ github.sha }}
+          key: linux-24.04-build-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            linux-build-${{ github.ref }}
-            linux-build-
+            linux-24.04-build-${{ github.ref }}
+            linux-24.04-build-
           path: |
             SDL2-2.30.3
             tinyxml2-10.0.0

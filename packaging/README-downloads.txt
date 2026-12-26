@@ -26,11 +26,17 @@ SteamVR), then start the game. It goes into VR by itself.
 
 LINUX
 -----
-1. Unpack the archive and start start.sh in its folder.
-2. Choose your ROM when the game asks for it.
-If the AppImage doesn't start, your system may lack FUSE 2. Then run
-"./start.sh --appimage-extract-and-run" in a terminal.
-The Linux version has no VR, and it has hardly been tried yet.
+1. Unpack the archive and start start.sh in its folder. (If a click only
+   shows it as text, right-click it and choose "Run as a program", or type
+   ./start.sh in a terminal.)
+2. Choose your ROM when the game asks for it. It then makes sf64.o2r from
+   it, which takes up to a minute without anything to see. That only
+   happens once. (If it asks for another ROM after that, answer No.)
+If you can't choose a file, because your system has neither zenity nor
+kdialog, copy your ROM into this folder as baserom.z64 and start again.
+It needs a system with glibc 2.39 or newer, such as Ubuntu 24.04, Debian
+13 or later ones. There is no VR on Linux, and hardly anybody has tried
+this version yet.
 
 
 FIRST STEPS

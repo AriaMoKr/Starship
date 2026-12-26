@@ -1,5 +1,6 @@
 #include "GameExtractor.h"
 
+#include <filesystem>
 #include <fstream>
 
 #include "Context.h"
@@ -66,8 +67,13 @@ std::optional<std::string> GameExtractor::ValidateChecksum() const {
 }
 
 bool GameExtractor::GenerateOTR() const {
-    const std::string assets_path = Ship::Context::GetAppBundlePath();
     const std::string game_path = Ship::Context::GetAppDirectoryPath();
+    // @coop: what it takes to read a ROM (config.yml and assets) is next to the program. In the Linux download the program
+    // is inside an AppImage, though, and these files are next to that, in the game's folder
+    std::string assets_path = Ship::Context::GetAppBundlePath();
+    if (!std::filesystem::exists(assets_path + "/config.yml")) {
+        assets_path = game_path;
+    }
 
     Companion::Instance = new Companion(this->mGameData, ArchiveType::O2R, false, assets_path, game_path);
 
@@ -77,5 +83,6 @@ bool GameExtractor::GenerateOTR() const {
         return false;
     }
 
-    return true;
+    // @coop: without the files above nothing is written, and Companion only notes that in the log
+    return std::filesystem::exists(Ship::Context::GetPathRelativeToAppDirectory("sf64.o2r"));
 }

@@ -33,7 +33,8 @@ RionRage's.
 - **Folders with letters like ü or Ł:** On Windows the game didn't start from them and didn't find a ROM in them.
 - **Settings** aren't lost any more if the game or the power ends while they're being saved.
 - On Windows a terminal window no longer opens at every start, only while a ROM is being read.
-- It builds on Linux and macOS again.
+- **Linux:** The download finds what it needs to read a ROM. Before, the game crashed at its first start. It also builds
+  on Linux and macOS again.
 - Mistakes of the original game and the port: Peppy no longer flies inside Fox's ship at the end of Katina, for example,
   and shots that were just ending on Aquas and Zoness no longer hit from any distance.
 
