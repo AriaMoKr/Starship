@@ -447,7 +447,7 @@ void Macbeth_Texture_Scroll(u8* tex, s32 arg1, s32 arg2, s32 arg3, s32 arg4) {
         b = texPtr[i];
         a = texPtr[i + arg1];
 
-        for (j = 1; j < arg2; j += 2) {
+        for (j = 1; j < arg2 - 2; j += 2) { // @quest: (the original read two rows more, from behind the texture's end)
             texPtr[arg1 * (j - 1) + i] = texPtr[arg1 * (j + 1) + i];
             texPtr[arg1 * j + i] = texPtr[arg1 * (j + 2) + i];
         }
@@ -467,7 +467,9 @@ void Macbeth_Texture_Scroll2(u16* tex, s32 arg1, s32 arg2) {
     for (i = 0; i < arg1; i++) {
         a = texPtr[(arg2 - 1) * arg1 + i];
 
-        for (j = arg2; j > 0; j--) {
+        // @quest: from the last row on. The original started one row further, behind the texture's end, and wrote there too.
+        // Windows has unused bytes in that place. On the Quest it's the next thing in memory, whatever that is
+        for (j = arg2 - 1; j > 0; j--) {
             texPtr[j * arg1 + i] = texPtr[(j - 1) * arg1 + i];
         }
 
@@ -3892,7 +3894,12 @@ void Macbeth_801A6984(Actor207* this) {
     sp84 = (D_i5_801BE368[5] - this->obj.pos.y) / var_s4;
     sp80 = (D_i5_801BE368[6] - this->obj.pos.z) / var_s4;
 
-    for (i = 0; i < var_s4; i++) {
+    // @quest: The cable reaches from the boss to the front of the train, with one piece for every 40 units, and gTexturedLines
+    // holds 100. It needs more when the boss swoops down on a player while the train is over 4000 units ahead, and in the
+    // boss's last dive at the end of the track. The original wrote those behind the list, over whatever is there (on a PC
+    // gBosses, which ended the game). Only the list's own pieces ever get drawn, so the others aren't written now.
+    // After 10000 rounds the cable's swing below has reached its target, so more would change nothing
+    for (i = 0; (i < var_s4) && (i < 10000); i++) {
         if (D_i5_801BE320[1] == 0) {
             Math_SmoothStepToF(&D_i5_801BE368[7], 0.0f, 0.01f, 0.05f, 0.01f);
         } else {
@@ -3902,7 +3909,9 @@ void Macbeth_801A6984(Actor207* this) {
         temp_fs2_2 = this->obj.pos.x + (sp88 * i);
         temp_fs3_2 = this->obj.pos.y + (sp84 * i) + temp;
         temp_fs4 = this->obj.pos.z + (sp80 * i);
-        Macbeth_801A68F8(this, var_s3++, var_fs5, spA0, sp9C, temp_fs2_2, temp_fs3_2, temp_fs4);
+        if (var_s3 < ARRAY_COUNT(gTexturedLines)) {
+            Macbeth_801A68F8(this, var_s3++, var_fs5, spA0, sp9C, temp_fs2_2, temp_fs3_2, temp_fs4);
+        }
         var_fs5 = temp_fs2_2;
         spA0 = temp_fs3_2;
         sp9C = temp_fs4;

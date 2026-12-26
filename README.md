@@ -34,6 +34,11 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
   and the same flight always plays out the same way. An [automatic test](tests/README.md) flies every level twice to
   check that.
 
+**The game itself**
+
+- **Macbeth no longer crashes.** The cable of its boss could get longer than the game has room for, mostly when it wasn't
+  beaten by the end of the track, and sometimes in the fight before.
+
 **VR**
 
 - **It also starts by itself without SteamVR**, for example with a Quest over Link.
