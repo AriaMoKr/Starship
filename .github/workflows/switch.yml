@@ -1,8 +1,8 @@
 name: Switch Validation
 
+# @vrcoop: only by hand. It swaps in another libultraship, which this fork's patches aren't made for.
 on:
-  pull_request:
-    branches: [ "*" ]
+  workflow_dispatch:
 
 jobs:
   build-switch:

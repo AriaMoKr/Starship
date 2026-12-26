@@ -1,8 +1,10 @@
 name: Windows Validation
 
+# @vrcoop: only by hand, or for a pull request into a release branch
 on:
+  workflow_dispatch:
   pull_request:
-    branches: [ "*" ]
+    branches: [ "release*", "release/**" ]
 
 jobs:
   build:
