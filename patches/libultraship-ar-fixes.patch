@@ -1,0 +1,70 @@
+diff --git a/include/libultraship/libultra/gbi.h b/include/libultraship/libultra/gbi.h
+index 3956e00b..b543b67b 100644
+--- a/include/libultraship/libultra/gbi.h
++++ b/include/libultraship/libultra/gbi.h
+@@ -238,8 +238,18 @@
+         _g->words.w1 = (unsigned int)(distance);                               \
+     }
+ 
+-// @ar: AR, the miniature: its solid things are all there (what's half transparent comes now). What fades out at its edges was
+-// kept back since gSPVRAnchor, and is drawn here
++// @ar: AR, the miniature: its ground is drawn, and its solid things come now. What fades out at the edges is kept back from
++// here on, or things farther away that are drawn later would be missing behind it
++#define gSPVRSolidBegin(pkt)                                                   \
++    {                                                                          \
++        Gfx* _g = (Gfx*)(pkt);                                                 \
++                                                                               \
++        _g->words.w0 = _SHIFTL(G_VRANCHOR, 24, 8) | _SHIFTL(3, 0, 8);          \
++        _g->words.w1 = 1;                                                      \
++    }
++
++// @ar: AR, the miniature: its solid things are all there (what's half transparent comes now). What was kept back since
++// gSPVRSolidBegin is drawn here
+ #define gSPVRSolidDone(pkt)                                                    \
+     {                                                                          \
+         Gfx* _g = (Gfx*)(pkt);                                                 \
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index 7b98c9be..8b23764c 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -3745,14 +3745,13 @@ bool gfx_vranchor_handler_custom(F3DGfx** cmd0) {
+     }
+     gfx->Flush();
+     if (what == 3) {
+-        gfx->mRapi->HoldFading(false);
++        gfx->mRapi->HoldFading(cmd->words.w1 != 0);
+         return false;
+     }
+     if (what == 1) {
+         gfx->mVr.windowDepth = (float)(uint32_t)cmd->words.w1;
+     } else {
+         gfx->VRSetAnchor();
+-        gfx->mRapi->HoldFading(true);
+     }
+     gfx->VRProjectionChanged();
+     return false;
+@@ -5143,6 +5142,10 @@ void Interpreter::VRProjectionFromGame(float res[4][4], const float game[4][4])
+     float b = game[3][2] / scale;
+     float nearZ = b / (a - 1.0f);
+     float farZ = b / (a + 1.0f);
++    if (mVrMiniature && (mVr.farthest > farZ)) {
++        nearZ *= mVr.farthest / farZ; // @ar: (as fine a depth as before)
++        farZ = mVr.farthest;
++    }
+     if (mVr.show == VRShow::Window) {
+         // @ar: One looks through the window into the game's world. Its camera sees the world as an eye does that is right
+         // in front of the window; everything the other eyes see is worked out from there
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index 9f7ef568..1d77cc58 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -385,6 +385,9 @@ struct VREyeParams {
+     // them is below 1 it fades into the room, and at 0 it's gone
+     float anchorView[4][4];
+     float edges[6][4];
++    // @ar: Miniature: how far away from this eye there is something to see (in game units). The game itself doesn't draw
++    // that far when somebody looks at a small one from across the room
++    float farthest;
+ };
+ 
+ struct MaskedTextureEntry {

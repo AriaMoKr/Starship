@@ -1444,6 +1444,7 @@ static void Background_GroundDepth(void) {
 }
 
 void Background_DrawGround(void) {
+    f32 shakeY;
     f32 sp1D4;
     s32 i;
     u32 temp_fv0;
@@ -1519,10 +1520,13 @@ void Background_DrawGround(void) {
 
     FrameInterpolation_RecordOpenChild("Ground", 0);
 
+    // @ar: (the miniature's ground doesn't shake upwards: with its depth it would hide the shadows on it for a moment)
+    shakeY = (VR_Showing() == VR_SHOWS_MINIATURE) ? MIN(gCameraShakeY, 0.0f) : gCameraShakeY;
+
     Matrix_Push(&gGfxMatrix);
-    Matrix_Translate(gGfxMatrix, gPlayer[gPlayerNum].xPath, -3.0f + gCameraShakeY, sp1D4, MTXF_APPLY);
+    Matrix_Translate(gGfxMatrix, gPlayer[gPlayerNum].xPath, -3.0f + shakeY, sp1D4, MTXF_APPLY);
     // @coop: tell the dynamic lights where the (flat) ground is, also while a boss explosion changes how it's drawn
-    Pfx_GroundDrawn(-3.0f + gCameraShakeY);
+    Pfx_GroundDrawn(-3.0f + shakeY);
 
     if (gFovYMode == 2) {
         Matrix_Scale(gGfxMatrix, 1.2f, 1.2f, 1.0f, MTXF_APPLY);
@@ -1578,7 +1582,11 @@ void Background_DrawGround(void) {
                     case SURFACE_WATER:
                         RCP_SetupDL_45(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
                         if (VR_Showing() == VR_SHOWS_MINIATURE) {
-                            // @ar: The sky's color, which it lies on elsewhere, is in it; the room doesn't shine through
+                            // @ar: The sky's color, which it lies on elsewhere, is in it; the room doesn't shine through.
+                            // It comes before everything else there, and its depth hides what is below it
+                            Lights_SetOneLight(&gMasterDisp, gLight1x, gLight1y, gLight1z, gLight1R, gLight1G, gLight1B,
+                                               gAmbientR, gAmbientG, gAmbientB);
+                            gDPSetRenderMode(gMasterDisp++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_OPA_SURF2);
                             gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 150, 160, 184, 255);
                         } else {
                             gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 255, 255, 128);

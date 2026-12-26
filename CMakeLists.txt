@@ -322,6 +322,8 @@ include_directories(
 #   libultraship-ar.patch              for AR on the Quest 3 (OpenGL ES): the game behind a window in the room, or as a
 #                                      miniature with soft edges and nothing around it
 #   libultraship-save-settings.patch   the settings aren't lost any more if the game or the power ends while they are saved
+#   libultraship-ar-fixes.patch        AR: the miniature's ground covers nothing that belongs in front of it, and the
+#                                      miniature can be seen from farther away
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
@@ -331,7 +333,8 @@ set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-vr-menu.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-quest.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-save-settings.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-save-settings.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar-fixes.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})

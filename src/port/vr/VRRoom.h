@@ -180,7 +180,7 @@ class Room {
         const PlaceSetting& setting = Setting();
         if (holds != held) {
             if ((held[0] || held[1]) && !holds[0] && !holds[1]) {
-                Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                CVarSave(); // (now: on the headset "with the next frame" only comes while the menu is open)
             }
             held = holds;
             hands = now;
@@ -253,6 +253,11 @@ class Room {
             { 0.0f, -1.0f / kAboveSoft, 0.0f, kAbove / kAboveSoft },
         };
         memcpy(params.edges, edges, sizeof(edges));
+        // How far away its farthest corner is, and a bit more for what flies beyond the edges
+        const float x = fabsf(eye.position.x * unitsPerMeter) + kSide;
+        const float y = (std::max)(eye.position.y * unitsPerMeter + kBelow, kAbove - eye.position.y * unitsPerMeter);
+        const float z = (std::max)(eye.position.z * unitsPerMeter + kAhead, kBehind - eye.position.z * unitsPerMeter);
+        params.farthest = sqrtf(x * x + y * y + z * z) * 1.25f;
         params.view[0][0] = params.view[1][1] = params.view[2][2] = params.view[3][3] = 1.0f; // (until the game tells it)
         params.tanLeft = tanf(view.fov.angleLeft);
         params.tanRight = tanf(view.fov.angleRight);

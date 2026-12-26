@@ -2078,11 +2078,15 @@ void Display_Update(void) {
             Ground_801B58AC(&gMasterDisp, gPathGroundScroll);
             gPathGroundScroll = 0.0f;
             Matrix_Pop(&gGfxMatrix);
-        } else if (gGroundSurface != SURFACE_WATER) {
+        } else if ((gGroundSurface != SURFACE_WATER) || (VR_Showing() == VR_SHOWS_MINIATURE)) {
+            // (@ar: the miniature's water is solid: drawn later, it would cover shots, flames and shadows)
             D_bg_8015F964 = false;
             Background_DrawGround();
         }
         Pfx_BloomTag(PFX_BLOOM_AUTO);
+    }
+    if (VR_Showing() == VR_SHOWS_MINIATURE) { // @ar
+        gSPVRSolidBegin(gMasterDisp++);
     }
 
     Lights_SetOneLight(&gMasterDisp, gLight2x, gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR, gAmbientG,
@@ -2159,7 +2163,9 @@ void Display_Update(void) {
     if ((gGroundSurface == SURFACE_WATER) || (gAqDrawMode != 0)) {
         D_bg_8015F964 = true;
         Effect_Draw(1);
-        Background_DrawGround();
+        if (VR_Showing() != VR_SHOWS_MINIATURE) {
+            Background_DrawGround();
+        }
     }
     if (VR_Showing() == VR_SHOWS_MINIATURE) { // @ar
         gSPVRSolidDone(gMasterDisp++);
