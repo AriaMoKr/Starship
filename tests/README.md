@@ -15,6 +15,7 @@ sound on purpose.
 python tests/coop_repeat_test.py                          # every level
 python tests/coop_repeat_test.py fortuna katina           # only these
 python tests/coop_repeat_test.py --players 4 --seed 7     # four players, who fly in another way
+python tests/coop_repeat_test.py --intros                 # with the opening scenes, which the pilots skip otherwise
 python tests/coop_repeat_test.py --help                   # everything else
 ```
 
@@ -60,6 +61,45 @@ two PCs. What gets recorded is listed in `src/port/CoopRecord.cpp`: add what a c
   differently; `--keep` and `--compare` show whether it does.
 
 GitHub can't run it, because the game's data can't be there.
+
+## How smoothly does every level run on the headset? `quest_level_test.py`
+
+For the game as an app on the Quest ([android/](../android/README.md)). The test pilots fly every level in VR and at normal
+speed, while the headset lies on a desk. A small script on the headset starts one level after another and writes down
+the headset's own statistics: how many pictures a second there were, how many came too late or were torn, how long the
+processor and the graphics chip took for one, and how busy the game's main thread was.
+
+```sh
+python tests/quest_level_test.py start                    # every level: between one and a half and two hours
+python tests/quest_level_test.py start katina sectory     # only these
+python tests/quest_level_test.py start --hz 90            # at 90 pictures a second instead of 72
+python tests/quest_level_test.py status                   # how far it is
+python tests/quest_level_test.py stop                     # stops it
+python tests/quest_level_test.py fetch ../quest-results   # when it's over: brings everything here and evaluates it
+```
+
+It needs the headset in developer mode with the app and its game data on it, a USB cable, and `adb`. Once the first level
+flies, the headset needs neither the cable nor the PC, and can hang on its charger. Keep sunlight away from its lenses.
+**Lay it down inside its play area.** Outside, it draws its view of the room over the game, and that takes time from every
+picture (1 to 2 of 13.9 ms on a Quest 3). `start`, `status` and the evaluation say so if it does. **Leave a light on.**
+In the dark the headset can't find its position, and covers the game with a message about that. `start` and `status`
+notice this too.
+
+- For the test the headset takes itself for worn and stays awake. That ends with the test, also when it's stopped. If
+  `status` says that it broke off, `stop` puts the headset back. `fetch` checks it.
+- The player's save and settings aren't touched: a test flight has a folder of its own, which is deleted afterwards.
+  `fetch` compares both with how they were before.
+- Whoever wants the headset back sooner puts it on and quits the game in the headset's own menu (the Meta button). That
+  ends the whole test, and so does opening the game to play: it stays open then. The test also stops when something else
+  is in front for two minutes, and when the battery is low or the headset hot.
+- The recommended lights go on and off every 20 seconds, so that each level is measured with and without them.
+- `--hz` counts for the test flights only, not for the player's settings. A headset that gets too warm lowers a higher
+  rate to 72 by itself, and the evaluation says so.
+- There is a picture every half minute, and one whenever the headset shows too few pictures a second. They tell what was
+  to be seen there. Each one keeps the headset busy for some seconds, which don't count then. `--no-pictures` takes none:
+  better for comparing two versions, because the pilots fly the same way each time.
+
+What it can't tell: how the game feels, and whether it plays the same as on a PC.
 
 ## Who gets which gamepad? `coop_gamepads_test.cpp`
 

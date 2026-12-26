@@ -1114,6 +1114,11 @@ static void PfxRecommendedLook() {
     }
 }
 
+// For the test pilots (CoopTest.c): as if someone had pressed the menu's "Recommended lights"
+extern "C" void PfxRecommendedLights(void) {
+    PfxRecommendedLook();
+}
+
 static void PfxHeading(const char* text) {
     UIWidgets::PaddedSeparator();
     ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", text);

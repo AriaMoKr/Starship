@@ -4,10 +4,16 @@
 //   STARSHIP_COOP_AUTOTEST=<level>   skip the menus and start that level: corneria, meteo, sectorx, area6, sectory,
 //                                    venom1, solar, zoness, andross, macbeth, titania, aquas, fortuna, katina, bolse,
 //                                    sectorz, venom2 (or "1" for Corneria). Add "+2" for the second phase / warp
-//                                    (meteo+2, sectorx+2, andross+2).
+//                                    (meteo+2, sectorx+2, andross+2). Also "training", and "ending" for the scenes and
+//                                    credits after Andross; these two only stop after STARSHIP_COOP_TEST_SECONDS.
+//   STARSHIP_COOP_TEST_ONE_LEVEL=1   quit as soon as the level is over, as Quit in the menu does
 //   STARSHIP_COOP_BOT=1|god          every co-op player (and Player 1) is flown by a random bot. "god" keeps all the
 //                                    ships at full shields; otherwise they can die, and Player 1 never runs out of lives.
-//   STARSHIP_COOP_TEST_SECONDS=<n>   quit after n seconds (without saving settings)
+//   STARSHIP_COOP_TEST_SECONDS=<n>   quit after n seconds (without saving settings, except on the headset)
+//   STARSHIP_COOP_TEST_LIGHTS=<n>    the menu's "Recommended lights", but going on and off every n seconds
+//   STARSHIP_COOP_TEST_OLD_DRAWS=1   on the headset, everything is drawn in the old, slower way (gfx_opengl.cpp)
+//   STARSHIP_COOP_TEST_TIMES=1       in VR, once a second the log tells what the pictures' time went into
+//   STARSHIP_COOP_TEST_VIEW=1        in VR, whoever wears the headset looks straight ahead, even if it lies on a desk
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
@@ -15,6 +21,17 @@
 //                                    Player 2 far left, Players 3 and 4 in between), to test culling for side players
 //   STARSHIP_COOP_BOT_FINISH=<n>     after n seconds in the level, it ends as if its boss was beaten (the bots hardly
 //                                    ever manage to beat one)
+//   STARSHIP_COOP_BOT_OUTCOME=<how>  with BOT_FINISH, how it ends: "complete" (the mission's weaker result: another end
+//                                    scene in some levels, and another way on the map) or "warp" (into the warp zone,
+//                                    Meteo and Sector X); by default the mission is accomplished
+//   STARSHIP_COOP_BOT_INTROS=1       the bots watch each level's opening scene to its end, instead of skipping it
+//   STARSHIP_COOP_BOT_MORTAL_AT=<n>  in god mode: from this place of the level's path on the players can lose their ship
+//   STARSHIP_COOP_BOT_AIM=1          every shot of the players hits something: the boss if there is one, else an enemy
+//                                    near by; bosses take four times the damage, half of it as if from a bomb, which
+//                                    some of their parts need. So the bots do beat them, and their last scenes get
+//                                    tried as well. With 2, parts that open up only for moments (Area 6, Aquas, Bolse,
+//                                    Macbeth) get hit directly too
+//   STARSHIP_COOP_STARS=<n>          no more than n stars in the sky (a memory checker takes ages for the VR sky's 9000)
 //   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
 //   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
 //                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
@@ -22,7 +39,8 @@
 //   STARSHIP_COOP_BOT_HUMAN_P1=1     the bots leave Player 1 alone (a person plays it, e.g. in the VR headset): no
 //                                    flying, menu presses, intro skips or pauses for Player 1
 //
-// The test log lines all start with "[cooptest]" in logs/Starship.log.
+// The test log lines all start with "[cooptest]" in logs/Starship.log. On the headset the app gets the switches from a
+// file (see TestFlight.java), and most of the lines are in Android's log too.
 
 #include "global.h"
 #include "log/luslog.h"
@@ -30,6 +48,9 @@
 #include <string.h>
 #include <time.h>
 #include <stdio.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 void Play_Setup(void);
 f32 Coop_TrackOffset(s32 n);
@@ -46,13 +67,15 @@ static const CoopTestLevel sTestLevels[] = {
     { "solar", LEVEL_SOLAR },       { "zoness", LEVEL_ZONESS },   { "andross", LEVEL_VENOM_ANDROSS },
     { "macbeth", LEVEL_MACBETH },   { "titania", LEVEL_TITANIA }, { "aquas", LEVEL_AQUAS },
     { "fortuna", LEVEL_FORTUNA },   { "katina", LEVEL_KATINA },   { "bolse", LEVEL_BOLSE },
-    { "sectorz", LEVEL_SECTOR_Z },  { "venom2", LEVEL_VENOM_2 },
+    { "sectorz", LEVEL_SECTOR_Z },  { "venom2", LEVEL_VENOM_2 },   { "training", LEVEL_TRAINING },
 };
 
 // @vrcoop: records a flight, to compare it with another one (CoopRecord.cpp)
 bool CoopRecord_Start(void);
 void CoopRecord_Step(void);
 static void CoopTest_ResetBots(void);
+
+void PfxRecommendedLights(void); // (ImguiUI.cpp)
 
 static const char* CoopTest_Env(const char* name) {
     const char* v = getenv(name);
@@ -71,6 +94,9 @@ void CoopTest_StartLevel(void) {
     }
     if (strcmp(want, "k") == 0) {
         level = LEVEL_KATINA;
+    }
+    if (strcmp(want, "ending") == 0) {
+        level = LEVEL_VENOM_ANDROSS; // see CoopTest_StartEnding
     }
     for (i = 0; i < ARRAY_COUNT(sTestLevels); i++) {
         size_t n = strlen(sTestLevels[i].name);
@@ -116,6 +142,10 @@ static void CoopTest_File(const char* text) {
         fprintf(f, "%s\n", text);
         fclose(f);
     }
+#ifdef __ANDROID__
+    // With the time, next to the headset's own statistics
+    __android_log_print(ANDROID_LOG_INFO, "StarshipVR", "[cooptest] %s", text);
+#endif
 }
 
 // ---- Bot -------------------------------------------------------------------------------------------------------------
@@ -221,7 +251,8 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
 
     // Skip level intros with START (Player 1)
     if ((port == 0) && (gPlayer != NULL) && (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO)) {
-        pad->button = ((sBotFrame % 20) == 0) ? START_BUTTON : 0;
+        pad->button =
+            (((sBotFrame % 20) == 0) && (CoopTest_Env("STARSHIP_COOP_BOT_INTROS") == NULL)) ? START_BUTTON : 0;
         pad->stick_x = pad->stick_y = 0;
         pad->err_no = 0;
         return true;
@@ -385,12 +416,40 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
 // ---- Monitor ---------------------------------------------------------------------------------------------------------
 
 static f64 CoopTest_Now(void) {
+#ifdef _WIN32
     return (f64) clock() / (f64) CLOCKS_PER_SEC;
+#else
+    // (clock() is the time that has passed only on Windows. Elsewhere it's how long the processor has worked)
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (f64) now.tv_sec + (f64) now.tv_nsec * 1e-9;
+#endif
+}
+
+// STARSHIP_COOP_TEST_LIGHTS=<n>: so that one flight shows how fast the picture is with them and without
+static void CoopTest_SwitchLights(f64 time) {
+    static s32 sLast = -1;
+    const char* seconds = CoopTest_Env("STARSHIP_COOP_TEST_LIGHTS");
+    s32 on;
+
+    if ((seconds == NULL) || (atoi(seconds) <= 0)) {
+        return;
+    }
+    if (sLast < 0) {
+        PfxRecommendedLights();
+    }
+    on = ((s32) time / atoi(seconds)) & 1;
+    if (on != sLast) {
+        sLast = on;
+        CVarSetInteger("gPfxLights", on);
+        CoopTest_File(on ? "lights on" : "lights off");
+    }
 }
 
 // @vrcoop: STARSHIP_COOP_BOT_FINISH, in game steps like all that the bots do
 static void CoopTest_FinishLevel(void) {
     const char* seconds = CoopTest_Env("STARSHIP_COOP_BOT_FINISH");
+    const char* outcome = CoopTest_Env("STARSHIP_COOP_BOT_OUTCOME");
 
     if ((seconds == NULL) || ((s32) (sBotFrame / 30) < atoi(seconds)) || (gGameState != GSTATE_PLAY) ||
         (gPlayState != PLAY_UPDATE) || (gPlayer == NULL) || (gPlayer[0].state != PLAYERSTATE_ACTIVE)) {
@@ -400,10 +459,168 @@ static void CoopTest_FinishLevel(void) {
     if ((gCurrentLevel == LEVEL_SECTOR_Y) && (gLevelMode != LEVELMODE_ALL_RANGE)) {
         return;
     }
-    gMissionStatus = MISSION_ACCOMPLISHED;
+    if ((outcome != NULL) && (strcmp(outcome, "warp") == 0)) {
+        if ((gLevelPhase != 0) || ((gCurrentLevel != LEVEL_METEO) && (gCurrentLevel != LEVEL_SECTOR_X))) {
+            return;
+        }
+        // As the game does it (and "L To Warp Zone" in PortEnhancements.c)
+        if (gCurrentLevel == LEVEL_SECTOR_X) {
+            gRingPassCount++;
+            gSceneSetup = 1;
+        }
+        AUDIO_PLAY_SFX(NA_SE_WARP_HOLE, gDefaultSfxSource, 0);
+        gMissionStatus = MISSION_WARP;
+        gLeveLClearStatus[gCurrentLevel] = 1;
+        gPlayer[0].csState = 0;
+        gPlayer[0].state = PLAYERSTATE_ENTER_WARP_ZONE;
+        return;
+    }
+    gMissionStatus =
+        ((outcome != NULL) && (strcmp(outcome, "complete") == 0)) ? MISSION_COMPLETE : MISSION_ACCOMPLISHED;
     gCsFrameCount = 0;
     gPlayer[0].csState = gPlayer[0].csTimer = 0;
     gPlayer[0].state = PLAYERSTATE_LEVEL_COMPLETE;
+}
+
+// STARSHIP_COOP_BOT_AIM: a new shot goes to the middle of one of its target's hitboxes, where the game's own check finds it
+static bool CoopTest_AimAt(PlayerShot* shot, Object* obj, f32* hitbox) {
+    s32 count = *hitbox++;
+    s32 found = 0;
+    s32 i;
+    Vec3f turn;
+    Vec3f boxTurn = { 0.0f, 0.0f, 0.0f };
+    Vec3f boxPos = { 0.0f, 0.0f, 0.0f };
+    Vec3f toBox;
+
+    for (i = 0; (i < count) && (hitbox[0] < HITBOX_SHADOW); i++, hitbox += 6) {
+        turn.x = turn.y = turn.z = 0.0f;
+        if (hitbox[0] == HITBOX_ROTATED) {
+            turn.x = hitbox[1];
+            turn.y = hitbox[2];
+            turn.z = hitbox[3];
+            hitbox += 4;
+        }
+        // The game moves the box of a part that is gone, or that can't be hurt just now, far away
+        if ((fabsf(hitbox[0]) < 50000.0f) && (CoopTest_Rand(&sBots[0], ++found) == 0)) {
+            boxTurn = turn;
+            boxPos.z = hitbox[0];
+            boxPos.y = hitbox[2];
+            boxPos.x = hitbox[4];
+        }
+    }
+    if (found == 0) {
+        return false;
+    }
+    // The way back of PlayerShot_CheckObjectHitbox
+    Matrix_RotateY(gCalcMatrix, obj->rot.y * M_DTOR, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, obj->rot.x * M_DTOR, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, obj->rot.z * M_DTOR, MTXF_APPLY);
+    Matrix_RotateY(gCalcMatrix, boxTurn.y * M_DTOR, MTXF_APPLY);
+    Matrix_RotateX(gCalcMatrix, boxTurn.x * M_DTOR, MTXF_APPLY);
+    Matrix_RotateZ(gCalcMatrix, boxTurn.z * M_DTOR, MTXF_APPLY);
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &boxPos, &toBox);
+    shot->obj.pos.x = obj->pos.x + toBox.x - shot->vel.x;
+    shot->obj.pos.y = obj->pos.y + toBox.y - shot->vel.y;
+    shot->obj.pos.z = obj->pos.z + toBox.z - shot->vel.z;
+    return true;
+}
+
+// STARSHIP_COOP_BOT_AIM=2: a hit on any of a target's parts, as from a shot of Player 1
+static void CoopTest_HitParts(void) {
+    static const s16 aquasParts[] = { 13, 14, 15, 18 }; // the eye's lid, both tentacles, the eye
+    s32 damage = (gCurrentLevel == LEVEL_AQUAS) ? 31 : (gCurrentLevel == LEVEL_BOLSE) ? 15 : 30; // (31: a torpedo's)
+    s32 i;
+
+    for (i = 0; i < ARRAY_COUNT(gBosses); i++) {
+        if ((gBosses[i].obj.status == OBJ_ACTIVE) && (gBosses[i].info.hitbox != NULL) &&
+            (gBosses[i].info.hitbox[0] >= 1.0f)) {
+            gBosses[i].dmgType = DMG_BEAM;
+            gBosses[i].dmgPart = (gBosses[i].obj.id == OBJ_BOSS_AQ_BACOON)
+                                     ? aquasParts[CoopTest_Rand(&sBots[0], ARRAY_COUNT(aquasParts))]
+                                     : CoopTest_Rand(&sBots[0], (s32) gBosses[i].info.hitbox[0]);
+            gBosses[i].damage = damage;
+        }
+    }
+    for (i = 0; i < ARRAY_COUNT(gActors); i++) {
+        if ((gActors[i].obj.status == OBJ_ACTIVE) && (gActors[i].info.hitbox != NULL) &&
+            (gActors[i].info.hitbox[0] >= 1.0f) &&
+            ((gActors[i].obj.id == OBJ_ACTOR_MA_LOCOMOTIVE) || (gActors[i].obj.id == OBJ_ACTOR_207) ||
+             (gActors[i].obj.id == OBJ_ACTOR_256) || (gActors[i].obj.id == OBJ_ACTOR_257) ||
+             (gActors[i].obj.id == OBJ_ACTOR_BO_SHIELD_REACTOR))) {
+            gActors[i].dmgType = DMG_BEAM;
+            gActors[i].dmgPart = CoopTest_Rand(&sBots[0], (s32) gActors[i].info.hitbox[0]);
+            gActors[i].damage = damage;
+            gActors[i].dmgSource = Coop_DmgSource(0);
+        }
+    }
+}
+
+static void CoopTest_AimShots(void) {
+    static s32 sAimedTimer[ARRAY_COUNT(gPlayerShots)];
+    const char* aim = CoopTest_Env("STARSHIP_COOP_BOT_AIM");
+    s32 i;
+    s32 j;
+
+    if ((aim == NULL) || (gGameState != GSTATE_PLAY) ||
+        (gPlayState != PLAY_UPDATE) || (gPlayer == NULL) || (gPlayer[0].state != PLAYERSTATE_ACTIVE)) {
+        return;
+    }
+    for (i = 0; i < ARRAY_COUNT(gBosses); i++) {
+        // (the bosses of Aquas and Bolse only count, or count more of, a normal hit)
+        if ((gBosses[i].obj.status == OBJ_ACTIVE) && (gBosses[i].dmgType != DMG_NONE) &&
+            (gCurrentLevel != LEVEL_AQUAS) && (gCurrentLevel != LEVEL_BOLSE)) {
+            // (hit in the step before, and not counted yet; some bosses keep a hit for longer)
+            gBosses[i].damage = (gBosses[i].damage > 30) ? 120 : gBosses[i].damage * 4;
+            if (CoopTest_Rand(&sBots[0], 2) == 0) {
+                gBosses[i].dmgType = DMG_BOMB;
+            }
+        }
+    }
+    if ((atoi(aim) >= 2) && ((gGameFrameCount % 5) == 0)) {
+        CoopTest_HitParts();
+    }
+    for (i = 0; i < ARRAY_COUNT(gPlayerShots); i++) {
+        PlayerShot* shot = &gPlayerShots[i];
+        bool isNew = (shot->obj.status == SHOT_ACTIVE) && (shot->timer > sAimedTimer[i]);
+        bool aimed = false;
+
+        sAimedTimer[i] = (shot->obj.status == SHOT_ACTIVE) ? shot->timer : 0; // it only counts down
+        if (!isNew || ((shot->sourceId != TEAM_ID_FOX) && !Coop_IsPlayer(shot->sourceId)) ||
+            (shot->obj.id == PLAYERSHOT_LOCK_SEARCH)) {
+            continue;
+        }
+        for (j = 0; (j < ARRAY_COUNT(gBosses)) && !aimed; j++) {
+            Boss* boss = &gBosses[(j + sBotFrame) % ARRAY_COUNT(gBosses)];
+            if ((boss->obj.status == OBJ_ACTIVE) && (boss->info.hitbox != NULL) &&
+                (CoopTest_Rand(&sBots[0], 4) != 0)) {
+                aimed = CoopTest_AimAt(shot, &boss->obj, boss->info.hitbox);
+            }
+        }
+        for (j = 0; (j < ARRAY_COUNT(gActors)) && !aimed; j++) {
+            Actor* actor = &gActors[(j + sBotFrame) % ARRAY_COUNT(gActors)];
+            if ((actor->obj.status == OBJ_ACTIVE) && (actor->info.hitbox != NULL) &&
+                (fabsf(actor->obj.pos.z - gPlayer[shot->sourceId].trueZpos) < 6000.0f)) {
+                aimed = CoopTest_AimAt(shot, &actor->obj, actor->info.hitbox);
+            }
+        }
+    }
+}
+
+// STARSHIP_COOP_AUTOTEST=ending: from Andross to the ending, as at the end of Venom's last scene
+static void CoopTest_StartEnding(void) {
+    extern s32 D_ending_80196D00;
+    static bool sDone = false;
+    const char* want = CoopTest_Env("STARSHIP_COOP_AUTOTEST");
+
+    if (!sDone && (want != NULL) && (strcmp(want, "ending") == 0) && (gGameState == GSTATE_PLAY) &&
+        (gPlayState == PLAY_UPDATE)) {
+        sDone = true;
+        Play_GenerateStarfield();
+        gStarCount = 500;
+        gNextGameState = GSTATE_ENDING;
+        D_ending_80196D00 = 0;
+        AUDIO_SET_SPEC(SFXCHAN_0, AUDIOSPEC_27);
+    }
 }
 
 // Called once per game update
@@ -418,6 +635,9 @@ void CoopTest_Monitor(void) {
     static s32 sLastLevel = -100;
     static s32 sLastBoss = -1;
     static s32 sLastPhase = -1;
+    static s32 sSteps = 0;
+    static LevelId sLevel;
+    static bool sIsOver = false;
     f64 now;
     s32 i;
 
@@ -429,13 +649,16 @@ void CoopTest_Monitor(void) {
         sLimit = (secs != NULL) ? atoi(secs) : 0;
         sStart = sLastLog = CoopTest_Now();
     }
-    if (!sActive) {
+    if (!sActive || sIsOver) {
         return;
     }
     CoopRecord_Step();
     CoopTest_FinishLevel();
+    CoopTest_AimShots();
+    CoopTest_StartEnding();
     sUpdates++;
     now = CoopTest_Now();
+    CoopTest_SwitchLights(now - sStart);
 
     // STARSHIP_COOP_BOOM=<sec>: a boss's big death explosion goes off ahead of Player 1 (to check its light)
     {
@@ -472,6 +695,13 @@ void CoopTest_Monitor(void) {
             LUSLOG_INFO("[cooptest] %s", "enemy laser fired at Player 2");
         }
     }
+    // STARSHIP_COOP_STARS=<n>
+    {
+        const char* stars = CoopTest_Env("STARSHIP_COOP_STARS");
+        if ((stars != NULL) && (gStarCount > atoi(stars) / 3)) {
+            gStarCount = atoi(stars) / 3; // (three for each, see Background_DrawStarfield)
+        }
+    }
     // STARSHIP_COOP_COCKPIT=1: Player 1 flies in the cockpit view, the others don't
     if ((CoopTest_Env("STARSHIP_COOP_COCKPIT") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
         (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
@@ -482,7 +712,8 @@ void CoopTest_Monitor(void) {
         if (gLifeCount[0] < 3) {
             gLifeCount[0] = 3;
         }
-        if (CoopTest_BotMode() == 2) {
+        const char* mortal = CoopTest_Env("STARSHIP_COOP_BOT_MORTAL_AT");
+        if ((CoopTest_BotMode() == 2) && ((mortal == NULL) || (gPathProgress < atoi(mortal)))) {
             for (i = 0; i < gCamCount; i++) {
                 if ((gPlayer != NULL) && (gPlayer[i].state == PLAYERSTATE_ACTIVE)) {
                     gPlayer[i].shields = 255;
@@ -571,6 +802,10 @@ void CoopTest_Monitor(void) {
         len = snprintf(line, sizeof(line), "t=%.0f ups=%.1f state=%d level=%d play=%d boss=%d path=%.0f load=%d actors=%d",
                        now - sStart, sUpdates / (now - sLastLog), gGameState, gCurrentLevel, gPlayState, gBossActive,
                        gPathProgress, gObjectLoadIndex, actors);
+        if (gBosses[0].obj.status != OBJ_FREE) {
+            len += snprintf(line + len, sizeof(line) - len, " | boss %d health %d state %d", gBosses[0].obj.id,
+                            gBosses[0].health, gBosses[0].state);
+        }
         if ((gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
             for (i = 0; (i < gCamCount) && (len < (s32) sizeof(line) - 80); i++) {
                 len += snprintf(line + len, sizeof(line) - len,
@@ -600,10 +835,37 @@ void CoopTest_Monitor(void) {
         }
     }
 
+    // STARSHIP_COOP_TEST_ONE_LEVEL=1 (the test starts on the title screen, and leaves it at once)
+    if ((CoopTest_Env("STARSHIP_COOP_TEST_ONE_LEVEL") != NULL) && (CoopTest_Env("STARSHIP_COOP_AUTOTEST") != NULL)) {
+        if ((sSteps == 0) && (gGameState == GSTATE_PLAY)) {
+            sLevel = gCurrentLevel;
+        }
+        if ((sSteps > 0) || (gGameState == GSTATE_PLAY)) {
+            sSteps++;
+        }
+        // (Area 6 leads straight to Venom)
+        if ((sSteps > 1) && ((gGameState != GSTATE_PLAY) || (gCurrentLevel != sLevel))) {
+            char over[80];
+
+            snprintf(over, sizeof(over), "DONE: the level was over after %d steps, %.0f s", sSteps, now - sStart);
+            LUSLOG_INFO("[cooptest] %s", over);
+            CoopTest_File(over);
+            sIsOver = true;
+            GameEngine_Quit();
+            return;
+        }
+    }
+
     if ((sLimit > 0) && (now - sStart >= sLimit)) {
         LUSLOG_INFO("[cooptest] DONE after %d s", sLimit);
         CoopTest_File("DONE");
+#if defined(__ANDROID__) || defined(VR_OPENGL)
+        // @quest: (an app has to end properly, or Android takes it for a crash)
+        sIsOver = true;
+        GameEngine_Quit();
+#else
         fflush(NULL);
         _Exit(0);
+#endif
     }
 }

@@ -251,6 +251,7 @@ class Flights:
             json.dump(settings(second, self.options.players), file, indent=4)
 
         env = {name: value for name, value in os.environ.items() if not name.startswith("STARSHIP_")}
+        more = 6 if self.options.intros else 4  # the end of a level, and its opening scene
         env.update({
             "SHIP_HOME": folder,  # where the game looks for its files on Linux and macOS
             "SDL_AUDIODRIVER": "dummy",
@@ -259,8 +260,10 @@ class Flights:
             "STARSHIP_COOP_BOT": "1" if self.options.mortal else "god",
             "STARSHIP_COOP_SEED": str(self.options.seed),
             "STARSHIP_COOP_RECORD": "flight.rec",
-            "STARSHIP_COOP_RECORD_STEPS": str(round((self.options.minutes + 4) * 60 * STEPS_A_SECOND)),
+            "STARSHIP_COOP_RECORD_STEPS": str(round((self.options.minutes + more) * 60 * STEPS_A_SECOND)),
         })
+        if self.options.intros:
+            env["STARSHIP_COOP_BOT_INTROS"] = "1"
         if level not in TIMED:
             env["STARSHIP_COOP_BOT_FINISH"] = str(round(self.options.minutes * 60))
         if second:
@@ -416,6 +419,8 @@ def main():
                         help="how long the pilots fly before they end a level (default: %(default)s)")
     parser.add_argument("--seed", type=int, default=12345, help="another number: the pilots fly in another way")
     parser.add_argument("--mortal", action="store_true", help="the pilots can be shot down (default: they can't)")
+    parser.add_argument("--intros", action="store_true",
+                        help="the pilots watch each level's opening scene to its end (default: they skip it)")
     parser.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 5)),
                         help="levels at the same time, two flights each (default here: %(default)s)")
     parser.add_argument("--real-time", action="store_true", help="fly at the normal speed, not as fast as the PC can")

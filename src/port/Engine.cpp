@@ -1482,6 +1482,11 @@ extern "C" int32_t OTRConvertHUDXToScreenX(int32_t v) {
     return screenScaledCoordInt;
 }
 
+// Ends the game as Quit in the menu does
+extern "C" void GameEngine_Quit(void) {
+    Ship::Context::GetInstance()->GetWindow()->Close();
+}
+
 extern "C" void* GameEngine_Malloc(size_t size) {
     MemoryPool.push_back(new uint8_t[size]);
     return (void*) MemoryPool.back();

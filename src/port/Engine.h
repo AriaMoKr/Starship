@@ -65,6 +65,7 @@ extern "C" {
 void* GameEngine_Malloc(size_t size);
 bool GameEngine_HasVersion(SF64Version ver);
 void GameEngine_ProcessGfxCommands(Gfx* commands);
+void GameEngine_Quit(void);
 float GameEngine_GetAspectRatio();
 // @vrcoop: VR, the way Starship-VR draws it (src/port/vr/VRManager.h)
 // True while rendering stereoscopically to a VR headset
