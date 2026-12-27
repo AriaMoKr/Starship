@@ -1249,9 +1249,16 @@ void Corneria_CoGranga_PostLimbDraw(s32 limbIndex, Vec3f* rot, void* data) {
 }
 
 void Corneria_CoGranga_Draw(CoGranga* this) {
+    Gfx* before = gMasterDisp;
+
     Matrix_Translate(gCalcMatrix, 0.0f, 700.0f, 0.0f, MTXF_APPLY);
     Animation_DrawSkeleton(2, aCoGrangaSkel, this->vwork, Corneria_CoGranga_OverrideLimbDraw,
                            Corneria_CoGranga_PostLimbDraw, this, gCalcMatrix);
+    if (VR_IsActive() && !this->swork[GRANGA_INIT]) {
+        // @ar: While the level opens up he isn't standing yet, he lies in the air. The monitor's camera looks elsewhere then,
+        // but in VR and in the miniature one would see it. (Where his parts are has been worked out as always)
+        gMasterDisp = before;
+    }
     Matrix_Pop(&gGfxMatrix);
     Matrix_Push(&gGfxMatrix);
 }

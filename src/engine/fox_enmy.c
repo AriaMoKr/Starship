@@ -103,6 +103,9 @@ bool func_enmy_80060FE4(Vec3f* arg0, f32 arg1) {
     if ((gLevelMode != LEVELMODE_ALL_RANGE) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
         return true;
     }
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        return true; // @ar: (only drawing asks this, and the miniature isn't seen by the game's camera)
+    }
 
     Matrix_RotateY(gCalcMatrix, gPlayer[gPlayerNum].camYaw, MTXF_NEW);
 

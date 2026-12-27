@@ -58,6 +58,27 @@ bool Display_WaterMirrors(void) {
            (VR_Showing() != VR_SHOWS_MINIATURE); // (@ar: beside the miniature's water it would hang in the air)
 }
 
+// @ar: Where the miniature stands in the level (fox_vrstate.c)
+bool VR_MiniaturePlace(Vec3f* origin, f32* turn);
+
+// @ar: In the open the miniature is drawn as seen from behind the ship and above, whatever the game's camera does: that one
+// circles around the ship when the level opens up, and the ship flies past it when it turns back
+static void Display_MiniatureCamera(const Vec3f* origin, f32 turn) {
+    // (as far from the ship as the game's own mostly is: the sounds are heard from here)
+    Vec3f eye = { 0.0f, 100.0f, 250.0f };
+    Vec3f at = { 0.0f, 0.0f, -350.0f };
+
+    eye.y += gPlayer[0].pos.y;
+    at.y += gPlayer[0].pos.y;
+    Matrix_RotateY(gCalcMatrix, turn, MTXF_NEW);
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &eye, &gPlayCamEye);
+    Matrix_MultVec3fNoTranslate(gCalcMatrix, &at, &gPlayCamAt);
+    gPlayCamEye.x += origin->x;
+    gPlayCamEye.z += origin->z;
+    gPlayCamAt.x += origin->x;
+    gPlayCamAt.z += origin->z;
+}
+
 // @ar: The ships, and what one aims with, are there beyond the miniature's edges, too
 static void Display_IgnoreEdges(bool ignore) {
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
@@ -1509,6 +1530,14 @@ bool Display_CheckPlayerVisible(s32 index, s32 reflectY) {
     Vec3f src = { 0.0f, 0.0f, 0.0f };
     Vec3f dest;
 
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        // @ar: it shows the ships wherever they are, behind the game's camera too: when one turns back, it flies there
+        if (reflectY == 0) {
+            sPlayersVisible[index] = true;
+        }
+        return true;
+    }
+
     Matrix_MultVec3f(gGfxMatrix, &src, &dest);
 
     if ((dest.z < 200.0f) && (dest.z > -12000.0f)) {
@@ -1917,6 +1946,8 @@ void Display_Update(void) {
     Vec3f playerCamUp;
     Vec3f playerPos;
     Vec3f viewer;
+    Vec3f origin = { 0.0f, 0.0f, 0.0f }; // @ar: where the miniature stands
+    f32 turn = 0.0f;
     f32 camYaw;
     f32 camPitch;
     s32 pad;
@@ -1991,6 +2022,9 @@ void Display_Update(void) {
         gPlayCamAt.y = camPlayer->cam.at.y;
         gPlayCamAt.z = camPlayer->cam.at.z;
     }
+    if ((VR_Showing() == VR_SHOWS_MINIATURE) && VR_MiniaturePlace(&origin, &turn)) {
+        Display_MiniatureCamera(&origin, turn);
+    }
 
     static PlayState prevPlayState = 0;
     static int camSkipTimes = 0;
@@ -2003,6 +2037,13 @@ void Display_Update(void) {
     if (((prevPlayState == PLAY_PAUSE) && (gPlayState == PLAY_UPDATE)) ||
         ((prevPlayState == PLAY_UPDATE) && (gPlayState == PLAY_PAUSE))) {
         bigJump = true;
+    }
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        // @ar: when the level opens up, all of it is somewhere else at once: nothing moves there from where it was before
+        static s32 sLevelMode = LEVELMODE_ON_RAILS;
+
+        bigJump |= (gLevelMode != sLevelMode);
+        sLevelMode = gLevelMode;
     }
 
     if (bigJump) {
@@ -2053,10 +2094,11 @@ void Display_Update(void) {
                   playerCamUp.x, playerCamUp.y, playerCamUp.z, MTXF_APPLY);
     Stereo_FocusWindow(); // @ar
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
-        // @ar: The miniature's origin is the ground under the ship, in the middle of the way. It keeps its place in the
+        // @ar: The miniature's origin is on the ground under the ship (VR_MiniaturePlace). It keeps its place in the
         // player's room, and everything from here on is seen from there. (The sky and the sun, drawn before, don't show)
         Matrix_Push(&gGfxMatrix);
-        Matrix_Translate(gGfxMatrix, camPlayer->xPath, 0.0f, 0.0f, MTXF_APPLY);
+        Matrix_Translate(gGfxMatrix, origin.x, origin.y, origin.z, MTXF_APPLY);
+        Matrix_RotateY(gGfxMatrix, turn, MTXF_APPLY);
         Matrix_SetGfxMtx(&gMasterDisp);
         gSPVRAnchor(gMasterDisp++);
         Matrix_Pop(&gGfxMatrix);
@@ -2064,7 +2106,7 @@ void Display_Update(void) {
         VR_MiniatureViewer(&viewer.x, &viewer.y, &viewer.z);
         viewer.y -= 300.0f; // (as seen from the middle of the scene)
         viewer.z += 600.0f;
-        camPlayer->camYaw = -Math_Atan2F(viewer.x, viewer.z);
+        camPlayer->camYaw = -(Math_Atan2F(viewer.x, viewer.z) + turn);
         camPlayer->camPitch = -Math_Atan2F(viewer.y, sqrtf(SQ(viewer.x) + SQ(viewer.z)));
     }
 

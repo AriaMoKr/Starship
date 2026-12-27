@@ -14,7 +14,7 @@ This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 wit
 
 ## New compared with v1.0
 
-- **An app for the Quest 3**, without a PC. In your own room you fly through Corneria as a miniature on your table; everything else plays in a 3D window.
+- **An app for the Quest 3**, without a PC. In your own room you fly through Corneria as a miniature on your table, the fight with its boss included; everything else plays in a 3D window.
 - **Enemies and hazards hit every player**, not only Player 1, and every player's final hits and extra lives count.
 - **Two crashes are fixed:** at Macbeth's boss, and a rare one in split screen.
 - **VR starts without SteamVR too**, for example with a Quest over Link, and the menus in the headset work. Hold the left stick down for half a second to open the menu.

@@ -29,20 +29,27 @@ s32 VR_InCutscene(void) {
     }
 }
 
-// @ar: AR: how the game would like to be in the player's own room now: 1 as a miniature, 0 behind the window. (It's asked
-// once in each step)
+// @ar: AR: how the game would like to be in the player's own room now: 0 behind the window, 1 as a miniature, 2 as one that
+// shows more of the level, because the ship flies in every direction. (It's asked once in each step)
 s32 VR_ARMode(void) {
     static s32 sMode = 0;
 
-    // One level is made for it so far, while it's flown on rails: Corneria
+    // One level is made for it so far: Corneria, on rails and in the open, where its boss Granga is
     if ((gGameState != GSTATE_PLAY) || (gPlayer == NULL) || gVersusMode || (gCurrentLevel != LEVEL_CORNERIA)) {
         sMode = 0;
     } else if ((gPlayState == PLAY_UPDATE) || (gPlayState == PLAY_PAUSE)) { // (before that gPlayer can hold garbage)
         switch (gPlayer[0].state) {
             case PLAYERSTATE_ACTIVE:
             case PLAYERSTATE_DOWN:
-                // (Inside the cockpit there would be nothing to see of it)
-                sMode = (gLevelMode == LEVELMODE_ON_RAILS) && !gPlayer[0].alternateView;
+            case PLAYERSTATE_START_360: // the ship leaves the rails: "switch to all-range mode"
+            case PLAYERSTATE_U_TURN:
+                // (Inside the cockpit there would be nothing to see of it. In the open there is no cockpit, but the button
+                // for it still changes over to the window)
+                sMode = gPlayer[0].alternateView ? 0 : (gLevelMode == LEVELMODE_ALL_RANGE) ? 2 : 1;
+                break;
+            case PLAYERSTATE_LEVEL_COMPLETE:
+                // Granga's end still belongs to the fight. The window opens when the scene turns to the ships flying off
+                sMode = ((sMode == 2) && (gPlayer[0].csState < 2)) ? 2 : 0;
                 break;
             case PLAYERSTATE_INIT:
             case PLAYERSTATE_NEXT: // as it was: the ship was shot down, or the level is over
@@ -53,6 +60,64 @@ s32 VR_ARMode(void) {
         }
     }
     return sMode;
+}
+
+// @ar: Where the miniature stands in the level: which place on the ground is its origin, and how far it's turned (radians).
+// On rails that's the middle of the way. In the open it follows the ship, a little behind, and turns with it, so that the
+// ship always flies away from the player; when the boss is beaten, it stops at him. True: it's in the open
+bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
+    static Vec3f sBehind;   // how far it's behind the ship
+    static f32 sTurn;       // degrees
+    static s32 sStep = -10; // when it was asked last
+    Player* player = &gPlayer[0];
+    const f32 shipZ = player->trueZpos + player->zPath;
+
+    if ((gLevelMode != LEVELMODE_ALL_RANGE) && (player->state != PLAYERSTATE_START_360)) {
+        // (kept up to date: from here it starts to follow the ship)
+        sBehind.x = player->pos.x - player->xPath;
+        sBehind.z = shipZ;
+        sTurn = 0.0f;
+        sStep = gGameFrameCount;
+        origin->x = player->xPath;
+        origin->y = origin->z = 0.0f;
+        *turn = 0.0f;
+        return false;
+    }
+    if ((gGameFrameCount - sStep < 0) || (gGameFrameCount - sStep > 1)) {
+        // It has just come
+        sBehind.x = player->vel.x * 5.0f;
+        sBehind.z = player->vel.z * 5.0f;
+        sTurn = player->yRot_114;
+    } else if ((gGameFrameCount != sStep) && (player->state == PLAYERSTATE_LEVEL_COMPLETE)) {
+        // To where the boss stands in its middle, however the ship flies on
+        const f32 toX = gBosses[0].obj.pos.x + SIN_DEG(sTurn) * 1500.0f;
+        const f32 toZ = gBosses[0].obj.pos.z + COS_DEG(sTurn) * 1500.0f;
+
+        sBehind.x += player->vel.x;
+        sBehind.z += player->vel.z;
+        sBehind.x += (player->pos.x - sBehind.x - toX) * 0.06f;
+        sBehind.z += (shipZ - sBehind.z - toZ) * 0.06f;
+    } else if (gGameFrameCount != sStep) {
+        // It turns a bit ahead of the ship, to where that points its nose: there is more to see of what comes in a curve
+        f32 rest = player->yRot_114 + player->rot.y * 0.3f - sTurn;
+
+        // (The ship's own steps, not its place: that jumps when the level opens up)
+        sBehind.x = (sBehind.x + player->vel.x) * 0.85f;
+        sBehind.z = (sBehind.z + player->vel.z) * 0.85f;
+        while (rest > 180.0f) {
+            rest -= 360.0f;
+        }
+        while (rest < -180.0f) {
+            rest += 360.0f;
+        }
+        sTurn += CLAMP(rest * 0.15f, -7.0f, 7.0f); // (at the level's limits the ship turns around at once)
+    }
+    sStep = gGameFrameCount;
+    origin->x = player->pos.x - sBehind.x;
+    origin->y = 0.0f;
+    origin->z = shipZ - sBehind.z;
+    *turn = sTurn * M_DTOR;
+    return true;
 }
 
 s32 VR_Paused(void) {

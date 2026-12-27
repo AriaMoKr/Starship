@@ -8,8 +8,9 @@ RionRage's.
 ### New
 - **An app for the Quest 3 itself**, without a PC, for one player. In test flights on the headset it kept 72 pictures a
   second in every level. See [android/README.md](android/README.md).
-- **Star Fox in your own room (AR)**, in that app: you fly through Corneria as a miniature on your table, and everything
-  else plays in a 3D window in the room. It's off until you switch it on in the headset's menu.
+- **Star Fox in your own room (AR)**, in that app: you fly through Corneria as a miniature on your table, the fight with
+  its boss Granga included, and everything else plays in a 3D window in the room. It's off until you switch it on in the
+  headset's menu.
 - **VR starts by itself without SteamVR too**, for example with a Quest over Link.
 - **The headset's menu** opens when you hold the left stick down for half a second. Before, a click was enough, and that
   happens easily while steering. Whoever flies alone pauses meanwhile.
@@ -27,7 +28,8 @@ RionRage's.
 - Ships that wait to come back no longer stop the others' shots.
 - Anti-aliasing works in the players' views, and OpenGL no longer draws them blurred and too bright.
 - With co-op off, Player 2's gamepad works in Versus.
-- **VR:** The menus in the headset stay open, and Reset and Quit ask first.
+- **VR:** The menus in the headset stay open, and Reset and Quit ask first. Granga no longer lies in the air until his
+  fight begins.
 - At 72 and 90 pictures a second, Auto resolution no longer lowers the headset's picture although all is well.
 - Stars no longer flash by right in front of you.
 - **Folders with letters like ü or Ł:** On Windows the game didn't start from them and didn't find a ROM in them.

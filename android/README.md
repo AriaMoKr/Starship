@@ -74,8 +74,10 @@ In the menu, under AR, "Play in my room (AR)" shows your own room with the game 
 
 - The flight through Corneria is a miniature, a strip 1 m wide and 2 m long at the height of a table, with an Arwing about
   6 cm wide.
-- Everything else is behind a window in the room, in 3D: the menus, the map, the other levels, the open battle at the end
-  of Corneria, and the view from the cockpit.
+- When its boss Granga comes, the miniature gets 1.6 m wide and shows more of the land, so an Arwing is about 4 cm wide
+  there. The land turns under your ship, which always flies away from you.
+- Everything else is behind a window in the room, in 3D: the menus, the map, the other levels, cutscenes, and the view from
+  the cockpit. A click on the right stick changes between miniature and window, in the fight with Granga too.
 
 To move the miniature or the window, pause the game or open the menu, then hold a grip and move your hand. With both grips
 you change its size. "Put both back" puts them in front of you again: ahead is where you looked when you last held the Meta
@@ -86,8 +88,8 @@ that. The miniature always covers your hands and the furniture: it doesn't know 
 
 This needs a headset that shows the room to apps: with `XR_FB_passthrough` like the Quest 3, or with OpenXR's blend mode
 `ALPHA_BLEND` like the Steam Frame. On others the switch in the menu can't be used and says so. The second way has only
-been tried with a simulated headset. In a first flight through Corneria on a Quest 3, on battery, the game kept 90
-pictures a second, apart from some late ones in the miniature's first seconds.
+been tried with a simulated headset. In flights through Corneria on a Quest 3 the game kept 90 pictures a second, in the
+fight with Granga too, apart from some late ones in the miniature's first seconds.
 
 ## How it's built
 
@@ -97,7 +99,7 @@ pictures a second, apart from some late ones in the miniature's first seconds.
 - AR is in `src/port/vr/VRRoom.h` (the window and the miniature: where they are and how the eyes see them) and
   `VRPassthrough.h` (asks the headset to show the room). `patches/libultraship-ar.patch` draws for them: the picture behind
   a window, or a scene seen from outside, with soft edges and nothing around it. `VR_ARMode` in `src/engine/fox_vrstate.c`
-  decides what is shown as a miniature.
+  decides what is shown as a miniature, and `VR_MiniaturePlace` where in the level it stands.
 - `patches/libultraship-quest.patch` brings the library to Android, gives OpenGL ES the lights and the fade that Direct3D
   has, and makes the drawing code quicker, on the PC too.
 - The headset's way of drawing can be tested on a Windows PC with an OpenXR runtime that takes OpenGL: configure a separate
