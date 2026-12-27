@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include <algorithm>
+#include <cmath>
 #include <cwctype>
 #include <array>
 #include <map>
@@ -745,7 +746,7 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
         std::chrono::duration<double>(1.0 / (std::max)(30u, GameEngine::Instance->GetInterpolationFPS())));
     bool monitorDrawn = false;
 
-    interpreter->mInterpolationIndex = 0;
+    const int parts = (int)GameEngine::GetInterpolationFrameCount();
     do {
         VR::TimePart(VR::Part::Step);
         // Show the state at the time this frame reaches the display, between the previous tick and this one
@@ -754,6 +755,9 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
         if (!(step >= 1.0 || GfxDebuggerIsDebugging())) {
             replacements = FrameInterpolation_Interpolate((float) step);
         }
+        // (and the patterns that move, as the ground's, at the same time)
+        const int part = (std::clamp)((int)std::lround(step * parts) - 1, 0, parts - 1);
+        interpreter->mInterpolationIndex = part;
         VR::TimePart(VR::Part::Between);
         if (VR::RenderFrame(interpreter, commands, replacements)) {
             sHeadsetFrames++;
@@ -765,11 +769,11 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
             RunVRMonitor(wnd, replacements);
             monitorDrawn = true;
         }
-        interpreter->mInterpolationIndex++;
     } while (Clock::now() + frameDuration / 2 < tickEnd);
     if (!monitorDrawn) {
         // (at least one monitor frame per game tick)
         sLastMonitor = Clock::now();
+        interpreter->mInterpolationIndex = parts - 1;
         RunVRMonitor(wnd, {});
     }
 
@@ -1001,7 +1005,10 @@ uint32_t GameEngine::GetInterpolationFPS() {
 
 uint32_t GameEngine::GetInterpolationFrameCount()
 {
-	return ceil((float)GetInterpolationFPS() / (60.0f / gVIsPerFrame));
+	// @vrcoop: a headset has a rate of its own. (With fewer than it shows, the ground's pattern was in the wrong place in
+	// the others: at 90 pictures a second in every third one)
+	const float rate = VR::IsActive() ? VR::GetRefreshRate() : (float)GetInterpolationFPS();
+	return ceil(rate / (60.0f / gVIsPerFrame));
 }
 
 extern "C" uint32_t GameEngine_GetInterpolationFrameCount() {

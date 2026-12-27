@@ -1,5 +1,10 @@
 # Changelog
 
+## Next version
+
+- **Fixed: the ground's pattern in VR.** At more than 60 pictures a second it was in the wrong place in some of them, which
+  made it shake a little in flight and flicker while the game was paused.
+
 ## v1.1 - AriaMoKr's fork (December 2026)
 
 The first release of this fork: RionRage's v1.0 with everything listed below. The versions before it, down to v0.9.0, are
