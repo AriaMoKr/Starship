@@ -12,8 +12,8 @@ this script compares. The second flight gets another renderer, window, picture r
   python tests/coop_repeat_test.py --compare a.rec b.rec    two recordings, such as two PCs' (see --keep)
 
 It needs a built game that has its game data already (sf64.o2r), and Python 3.8 or newer. On Windows nothing shows or
-sounds, and other work on the PC can go on. On Linux the game's windows do show; "xvfb-run -a python3 tests/..." should
-keep them off the screen. The result is 0 if all flights are the same, 1 if any differ, 2 if a flight didn't work.
+sounds, and other work on the PC can go on. On Linux the game's windows do show; "xvfb-run -a python3 tests/..." keeps
+them off the screen. The result is 0 if all flights are the same, 1 if any differ, 2 if a flight didn't work.
 """
 import argparse
 import concurrent.futures

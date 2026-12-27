@@ -24,8 +24,8 @@ Nothing gets installed or changed: each flight has a folder of its own, which is
 much faster than real time and several at once, so all levels take minutes, not hours.
 
 - **Windows**: no window shows and nothing sounds, so you can go on working.
-- **Linux**: not tried yet. The windows do show there; `xvfb-run -a python3 tests/coop_repeat_test.py` should keep them
-  off the screen.
+- **Linux**: the windows do show there. `xvfb-run -a python3 tests/coop_repeat_test.py` keeps them off the screen, but
+  then the processor draws the pictures, which takes a few times as long.
 
 Run it after changing anything that isn't only a picture or a sound, and after merging a new version of Co-op Unleashed
 or Starship. A line for each level tells how it went:
