@@ -80,6 +80,11 @@ float VR_ScreenHalfHeightTan(void);
 bool VR_MenuOpen(void);
 // While it's open, a player who flies alone pauses: true when this step has to pause, or to go on (fox_vrstate.c)
 bool VR_MenuPauses(void);
+// @ar: the photo pause, without a pause screen (fox_vrstate.c). Whether its button was pressed since this was asked last,
+// whether this step has to stop or to go on, and whether the game stands still that way now
+bool VR_PhotoButton(void);
+bool VR_PhotoPauses(void);
+bool VR_PhotoPause(void);
 // @ar: AR, behind the window: what's drawn next is about things this far away from the camera (fox_vrstate.c)
 void VR_FocusAt(float distance);
 uint8_t GameEngine_OTRSigCheck(const char* imgData);

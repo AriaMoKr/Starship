@@ -6,13 +6,21 @@
     <!-- An immersive app for a headset that knows where it is in the room -->
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
     <uses-feature android:name="oculus.software.handtracking" android:required="false" />
-    <!-- @ar: shows the player's room behind the game (not its cameras' pictures: the app never gets to see those) -->
+    <!-- @ar: shows the player's room behind the game (that's the headset's doing: the app doesn't get these pictures) -->
     <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- @ar: only for the live view on a tablet in the same home network, and only when it's switched on in the menu -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- @ar: and for that the headset's cameras find the printed markers on the table. The headset asks the player first. Nothing
+         of their pictures is kept or sent; without them the player shows the places with the controller -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="horizonos.permission.HEADSET_CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
 

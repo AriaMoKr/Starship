@@ -475,6 +475,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
         android
         log
         EGL
+        mediandk # @ar: the video encoder, for the live view on a tablet
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
     set(ADDITIONAL_LIBRARY_DEPENDENCIES

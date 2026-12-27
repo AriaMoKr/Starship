@@ -151,6 +151,7 @@ void BonusText_DrawAll(void) {
         if (bonus->hits != 0) {
             FrameInterpolation_RecordOpenChild(bonus, i);
 
+            Display_FaceEyes(&bonus->pos); // @ar
             Matrix_Push(&gGfxMatrix);
             BonusText_Draw(bonus);
             Matrix_Pop(&gGfxMatrix);
@@ -158,6 +159,7 @@ void BonusText_DrawAll(void) {
             FrameInterpolation_RecordCloseChild();
         }
     }
+    Display_FaceEyes(NULL);
 }
 
 Effect* Effect_Load(ObjectId objId) {

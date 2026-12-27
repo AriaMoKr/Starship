@@ -215,6 +215,16 @@ class Graphics {
         }
     }
 
+    // @ar: A picture of the interpreter's as it is, RGBA, the top row first (it draws its frames upside down)
+    std::vector<uint8_t> ReadPicture(uintptr_t picture, int w, int h) {
+        std::vector<uint8_t> pixels((size_t)w * h * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, (GLuint)picture, 0);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return pixels;
+    }
+
     // The monitor's copy of the left eye: the Quest has no monitor
     void KeepMirror(uintptr_t, float, float) {
     }

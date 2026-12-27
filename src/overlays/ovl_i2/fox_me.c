@@ -2326,17 +2326,33 @@ void Meteo_MeteorShower_Update(Actor* this) {
     Meteo_ReflectDamage(this);
 }
 
+// @ar: These asteroids are flat pictures. Beside the miniature one would see them from the side
+static void Meteo_MeteorShower_FaceEyes(Object* obj) {
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        Matrix_RotateZ(gGfxMatrix, -obj->rot.z * M_DTOR, MTXF_APPLY);
+        Matrix_RotateX(gGfxMatrix, -obj->rot.x * M_DTOR, MTXF_APPLY);
+        Matrix_RotateY(gGfxMatrix, -obj->rot.y * M_DTOR, MTXF_APPLY);
+        Matrix_RotateY(gGfxMatrix, -gPlayer[gPlayerNum].camYaw, MTXF_APPLY);
+        Matrix_RotateX(gGfxMatrix, gPlayer[gPlayerNum].camPitch, MTXF_APPLY);
+        Matrix_RotateZ(gGfxMatrix, obj->rot.z * M_DTOR, MTXF_APPLY);
+        Matrix_SetGfxMtx(&gMasterDisp);
+    }
+}
+
 void Meteo_MeMeteorShower1_Draw(MeMeteorShower1* this) {
+    Meteo_MeteorShower_FaceEyes(&this->obj);
     RCP_SetupDL_60(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
     gSPDisplayList(gMasterDisp++, aMeMeteorShower1DL);
 }
 
 void Meteo_MeMeteorShower2_Draw(MeMeteorShower2* this) {
+    Meteo_MeteorShower_FaceEyes(&this->obj);
     RCP_SetupDL_60(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
     gSPDisplayList(gMasterDisp++, aMeMeteorShower2DL);
 }
 
 void Meteo_MeMeteorShower3_Draw(MeMeteorShower3* this) {
+    Meteo_MeteorShower_FaceEyes(&this->obj);
     RCP_SetupDL_60(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
     gSPDisplayList(gMasterDisp++, aMeMeteorShower3DL);
 }

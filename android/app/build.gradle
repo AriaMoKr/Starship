@@ -65,7 +65,13 @@ android {
     sourceSets {
         main {
             assets.srcDirs += assetsDir
+            java.srcDirs += '../markers/java' // (what finds the live view's printed markers: the tablet's app has it, too)
         }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     buildFeatures {

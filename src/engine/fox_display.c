@@ -79,6 +79,70 @@ static void Display_MiniatureCamera(const Vec3f* origin, f32 turn) {
     gPlayCamAt.z += origin->z;
 }
 
+// @ar: While the miniature is drawn: where the player's eyes and the middle of the scene are in the level (as objects
+// have their places), and which way the game's own camera looks
+static Vec3f sMiniatureEyes;
+static Vec3f sMiniatureOther; // the tablet's camera, for the live view
+static bool sMiniatureHasOther = false;
+static Vec3f sMiniatureMiddle;
+static f32 sCameraYaw;
+static f32 sCameraPitch;
+
+// @ar: This angle after it has been degrees in between, as those of many effects are: rounded a little differently
+static f32 Display_Rounded(f32 angle) {
+    const f32 degrees = RAD_TO_DEG(angle);
+
+    return degrees * M_DTOR;
+}
+
+// @ar: What always faces the camera (explosions, flames, flat asteroids) faces the player's eyes in the miniature.
+// They're close to it and it's wide, so each thing has its own direction to them. Called before something at that place
+// is drawn. NULL: as seen from the middle of the scene
+void Display_FaceEyes(const Vec3f* pos) {
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        const Vec3f* const from = (pos != NULL) ? pos : &sMiniatureMiddle;
+        const f32 x = sMiniatureEyes.x - from->x;
+        const f32 y = sMiniatureEyes.y - from->y;
+        const f32 z = sMiniatureEyes.z - from->z;
+
+        gPlayer[gPlayerNum].camYaw = -Math_Atan2F(x, z);
+        gPlayer[gPlayerNum].camPitch = -Math_Atan2F(y, sqrtf(SQ(x) + SQ(z)));
+
+        if (sMiniatureHasOther) {
+            const f32 otherX = sMiniatureOther.x - from->x;
+            const f32 otherY = sMiniatureOther.y - from->y;
+            const f32 otherZ = sMiniatureOther.z - from->z;
+            // (exactly in front of the eyes, what's turned towards them can't be told from what never turns)
+            const f32 yaw = (gPlayer[gPlayerNum].camYaw != 0.0f) ? gPlayer[gPlayerNum].camYaw : 1.0e6f;
+            const f32 pitch = gPlayer[gPlayerNum].camPitch;
+
+            FrameInterpolation_Facing(yaw, pitch, -Display_Rounded(-yaw), Display_Rounded(pitch),
+                                      -Math_Atan2F(otherX, otherZ),
+                                      -Math_Atan2F(otherY, sqrtf(SQ(otherX) + SQ(otherZ))));
+        }
+    }
+}
+
+// @ar: Houses with walls on two sides only are turned so that whoever looks sees those (Object_SetMatrix does it for the
+// player's eyes, by these degrees). The tablet of the live view needs them turned towards itself, and can be behind them
+void Display_FaceWalls(const Vec3f* pos, f32 degrees) {
+    if (sMiniatureHasOther && (VR_Showing() == VR_SHOWS_MINIATURE)) {
+        const bool right = sMiniatureOther.x >= pos->x;
+        const bool behind = sMiniatureOther.z < pos->z;
+        const f32 other = behind ? (right ? 90.0f : 180.0f) : (right ? 0.0f : 271.0f);
+
+        FrameInterpolation_Facing(-(degrees * M_DTOR), 0.0f, -(degrees * M_DTOR), 0.0f, -(other * M_DTOR), 0.0f);
+    }
+}
+
+// @ar: Which way the game's own camera looks, in the miniature too: light is worked out as seen from there
+void Display_CameraAngles(f32* yaw, f32* pitch) {
+    const bool miniature = VR_Showing() == VR_SHOWS_MINIATURE;
+
+    *yaw = miniature ? sCameraYaw : gPlayer[gPlayerNum].camYaw;
+    *pitch = miniature ? sCameraPitch : gPlayer[gPlayerNum].camPitch;
+}
+
 // @ar: The ships, and what one aims with, are there beyond the miniature's edges, too
 static void Display_IgnoreEdges(bool ignore) {
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
@@ -2096,6 +2160,9 @@ void Display_Update(void) {
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
         // @ar: The miniature's origin is on the ground under the ship (VR_MiniaturePlace). It keeps its place in the
         // player's room, and everything from here on is seen from there. (The sky and the sun, drawn before, don't show)
+        const f32 middleY = (gLevelType == LEVELTYPE_SPACE) ? gPlayer[0].yPath : 300.0f;
+        Vec3f middle = { 0.0f, middleY - origin.y, -600.0f };
+
         Matrix_Push(&gGfxMatrix);
         Matrix_Translate(gGfxMatrix, origin.x, origin.y, origin.z, MTXF_APPLY);
         Matrix_RotateY(gGfxMatrix, turn, MTXF_APPLY);
@@ -2104,10 +2171,26 @@ void Display_Update(void) {
         Matrix_Pop(&gGfxMatrix);
         // What always faces the camera faces the player's eyes there
         VR_MiniatureViewer(&viewer.x, &viewer.y, &viewer.z);
-        viewer.y -= 300.0f; // (as seen from the middle of the scene)
-        viewer.z += 600.0f;
-        camPlayer->camYaw = -(Math_Atan2F(viewer.x, viewer.z) + turn);
-        camPlayer->camPitch = -Math_Atan2F(viewer.y, sqrtf(SQ(viewer.x) + SQ(viewer.z)));
+        Matrix_RotateY(gCalcMatrix, turn, MTXF_NEW);
+        Matrix_MultVec3fNoTranslate(gCalcMatrix, &viewer, &sMiniatureEyes);
+        Matrix_MultVec3fNoTranslate(gCalcMatrix, &middle, &sMiniatureMiddle);
+        sMiniatureEyes.x += origin.x;
+        sMiniatureEyes.y += origin.y;
+        sMiniatureEyes.z += origin.z - gPathProgress;
+        sMiniatureHasOther = VR_MiniatureCamera(&viewer.x, &viewer.y, &viewer.z);
+        FrameInterpolation_WatchOther(sMiniatureHasOther);
+        if (sMiniatureHasOther) {
+            Matrix_MultVec3fNoTranslate(gCalcMatrix, &viewer, &sMiniatureOther);
+            sMiniatureOther.x += origin.x;
+            sMiniatureOther.y += origin.y;
+            sMiniatureOther.z += origin.z - gPathProgress;
+        }
+        sMiniatureMiddle.x += origin.x;
+        sMiniatureMiddle.y += origin.y;
+        sMiniatureMiddle.z += origin.z - gPathProgress;
+        sCameraYaw = camYaw;
+        sCameraPitch = camPitch;
+        Display_FaceEyes(NULL);
     }
 
     if ((gLevelType == LEVELTYPE_PLANET) || (gCurrentLevel == LEVEL_BOLSE)) {
@@ -2223,9 +2306,14 @@ void Display_Update(void) {
 
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         if (sPlayersVisible[i]) {
+            playerPos.x = player->pos.x;
+            playerPos.y = player->pos.y;
+            playerPos.z = player->trueZpos + player->zPath - gPathProgress;
             Display_PlayerShadow_Update(player);
             Display_IgnoreEdges(true);
+            Display_FaceEyes(&playerPos);
             Display_PlayerFeatures(player);
+            Display_FaceEyes(NULL);
             Display_IgnoreEdges(false);
             Display_ArwingWingTrail_Update(player); // (@ar: long enough to reach the player's face)
         }

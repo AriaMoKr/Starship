@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -14,6 +15,8 @@ int32_t VR_Showing(void);
 void VR_SetMiniatureShare(float share);
 // @ar: the miniature: where the player's eyes are, from its origin (the ground under the ship, in the middle of the way)
 void VR_MiniatureViewer(float* x, float* y, float* z);
+// @ar: and where the tablet's camera is that shows it live. False: no tablet does
+bool VR_MiniatureCamera(float* x, float* y, float* z);
 
 #ifdef __cplusplus
 }

@@ -996,6 +996,7 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
         }
 
         skipRot = prevRot != obj->rot.y;
+        Display_FaceWalls(&obj->pos, obj->rot.y); // @ar
     }
 
     if (drawType == 2) {
@@ -1025,6 +1026,9 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
 
     if (isBanned && skipRot) {
         FrameInterpolation_ShouldInterpolateFrame(true);
+    }
+    if (isBanned) {
+        Display_FaceEyes(NULL); // @ar: (else what comes next would be taken for a wall, too, if it's turned the same way)
     }
 }
 
@@ -1759,7 +1763,10 @@ void Display_SetSecondLight(Vec3f* pos) {
     Vec3f sp6C;
     f32 temp3;
     f32 pad;
+    f32 camYaw;
+    f32 camPitch;
 
+    Display_CameraAngles(&camYaw, &camPitch); // (@ar: not the way things face in the miniature)
     if (gLight3Brightness > 0.01f) {
         sp9C.x = pos->x - gLight3x;
         sp9C.y = pos->y - gLight3y;
@@ -1784,8 +1791,8 @@ void Display_SetSecondLight(Vec3f* pos) {
 
         Matrix_Push(&gCalcMatrix);
         Matrix_RotateZ(gCalcMatrix, gPlayer[gPlayerNum].camRoll * D_ctx_80177950 * M_DTOR, MTXF_NEW);
-        Matrix_RotateX(gCalcMatrix, -gPlayer[gPlayerNum].camPitch, MTXF_APPLY);
-        Matrix_RotateY(gCalcMatrix, gPlayer[gPlayerNum].camYaw + sp94, MTXF_APPLY);
+        Matrix_RotateX(gCalcMatrix, -camPitch, MTXF_APPLY);
+        Matrix_RotateY(gCalcMatrix, camYaw + sp94, MTXF_APPLY);
         Matrix_RotateX(gCalcMatrix, sp98, MTXF_APPLY);
         sp6C.x = 0.0f;
         sp6C.y = 0.0f;
@@ -1938,6 +1945,7 @@ void Object_DrawAll(s32 cullDirection) {
     for (i = 0, boss = &gBosses[0]; i < ARRAY_COUNT(gBosses); i++, boss++) {
         if ((boss->obj.status >= OBJ_ACTIVE) && (boss->obj.id != OBJ_BOSS_BO_BASE_SHIELD)) {
             FrameInterpolation_RecordOpenChild(boss, i);
+            Display_FaceEyes(&boss->obj.pos); // @ar
 
             if ((boss->timer_05C % 2) == 0) {
                 RCP_SetupDL_29(gFogRed, gFogGreen, gFogBlue, gFogAlpha, gFogNear, gFogFar);
@@ -1966,6 +1974,7 @@ void Object_DrawAll(s32 cullDirection) {
     for (i = 0, sprite = &gSprites[0]; i < ARRAY_COUNT(gSprites); i++, sprite++) {
         if ((sprite->obj.status >= OBJ_ACTIVE) && func_enmy_80060FE4(&sprite->obj.pos, -12000.0f)) {
             FrameInterpolation_RecordOpenChild(sprite, i);
+            Display_FaceEyes(&sprite->obj.pos);
 
             Matrix_Push(&gGfxMatrix);
 
@@ -1992,6 +2001,7 @@ void Object_DrawAll(s32 cullDirection) {
     for (i = 0, actor = &gActors[0]; i < ARRAY_COUNT(gActors); i++, actor++) {
         if (actor->obj.status >= OBJ_ACTIVE) {
             FrameInterpolation_RecordOpenChild(actor, i);
+            Display_FaceEyes(&actor->obj.pos);
 
             if ((actor->timer_0C6 % 2) == 0) {
                 if (gCurrentLevel == LEVEL_UNK_15) {
@@ -2061,6 +2071,7 @@ void Object_DrawAll(s32 cullDirection) {
     for (i = 0, item = &gItems[0]; i < ARRAY_COUNT(gItems); i++, item++) {
         if (item->obj.status >= OBJ_ACTIVE) {
             FrameInterpolation_RecordOpenChild(item, i);
+            Display_FaceEyes(&item->obj.pos);
 
             Matrix_Push(&gGfxMatrix);
             RCP_SetupDL(&gMasterDisp, SETUPDL_29);
@@ -2071,6 +2082,7 @@ void Object_DrawAll(s32 cullDirection) {
             FrameInterpolation_RecordCloseChild();
         }
     }
+    Display_FaceEyes(NULL);
 
     Lights_SetOneLight(&gMasterDisp, gLight1x, gLight1y, gLight1z, gLight1R, gLight1G, gLight1B, gAmbientR, gAmbientG,
                        gAmbientB);
@@ -2097,6 +2109,7 @@ void Effect_DrawAll(s32 arg0) {
                 Pfx_BloomTag(PFX_BLOOM_GLOW); // @coop: shots and explosions bloom in full
             }
             FrameInterpolation_RecordOpenChild(effect, i);
+            Display_FaceEyes(&effect->obj.pos); // @ar
 
             if (effect->info.unk_14 == 1) {
                 effect->obj.rot.y = RAD_TO_DEG(-gPlayer[gPlayerNum].camYaw);
@@ -2126,6 +2139,7 @@ void Effect_DrawAll(s32 arg0) {
             }
         }
     }
+    Display_FaceEyes(NULL);
 
     for (i = 0, boss = &gBosses[0]; i < ARRAY_COUNT(gBosses); i++, boss++) {
         if ((boss->obj.status >= OBJ_ACTIVE) && (boss->obj.id == OBJ_BOSS_BO_BASE_SHIELD)) {

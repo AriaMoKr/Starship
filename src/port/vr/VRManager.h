@@ -6,7 +6,9 @@
 // backdrops sit at infinity. The co-op game's renderer does the drawing, so the post effects and lights are the same as
 // on the monitor (OpenGL ES has the lights only).
 
+#include <chrono>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 #include "VRShows.h"
@@ -41,6 +43,10 @@ void TimePart(Part part);
 // One headset frame: both eyes run commands (with the given frame smoothing). Returns false if the headset showed
 // nothing (not worn, paused).
 bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
+// @ar: The live view (VRLive.h): if a tablet watches, the miniature as its camera sees it when this step is over (at that
+// time). Once in each of the game's steps, after its first headset frame
+void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
+              std::chrono::steady_clock::time_point time);
 // Called once per game frame, after its headset frames
 void EndGameFrame();
 // The left eye's last picture (an ID3D11ShaderResourceView*) and its size, for the monitor (OpenGL: always nullptr)
@@ -57,6 +63,15 @@ int32_t VirtualGamepadId();
 bool HasRoom();
 // @ar: puts the window and the miniature back to where they are at first
 void PutRoomBack();
+// @ar: pictures from outside, with the player and their room in them (VROutside.h): the player shows where the camera
+// and the table are. Whether that has been done, and what the menu says about it
+void SetUpOutside();
+bool OutsideReady();
+const char* OutsideText();
+// Whether anything needs that: the live view finds out by itself where all is, as long as it can use the headset's cameras
+bool OutsideUseful();
+// @ar: what the menu says about the live view
+std::string LiveText();
 } // namespace VR
 
 extern "C" {

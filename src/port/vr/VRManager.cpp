@@ -21,6 +21,7 @@
 #include <cstdarg>
 #include <cstring>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // The game's state (GameState in sf64thread.h); 7 is GSTATE_PLAY
@@ -173,6 +174,9 @@ struct State {
     bool menuOpen = false;
     enum class MenuButton { Up, Down, Done } menuButton = MenuButton::Up; // Done: this press has done its work
     XrTime menuButtonSince = 0;
+    bool menuButtonPushed = false; // and the stick was pushed meanwhile
+    bool photoButton = false, photoButtonDown = false; // @ar: the photo pause's was pressed, or is held down
+    bool xDown = false, xHides = false; // @ar: X is held down, and was pressed to hide the miniature, not to call ROB
     bool menuToggleRequested = false;
     bool menuCloseRequested = false; // once the pointer's button is let go
     bool menuDrawing = false;        // what is being drawn is the headset's menu, not the monitor's
@@ -285,6 +289,9 @@ XrQuaternionf Conjugate(const XrQuaternionf& q) {
 
 #ifdef VR_STANDALONE
 #include "VRRoom.h" // @ar
+#include "VROutside.h"
+#include "VREyes.h"
+#include "VRLive.h"
 #endif
 
 namespace VR {
@@ -603,27 +610,50 @@ void UpdateStereoSet() {
 
 // The left thumbstick opens the menu when it's held down for a moment, and closes it with a click. While steering hard the
 // thumb easily presses it in, so a click alone doesn't open it, and the stick has to stay away from its edge
-void UpdateMenuButton(bool pressed, const XrVector2f& stick, XrTime time) {
+// True: it was only clicked, too shortly for that, and without steering
+bool UpdateMenuButton(bool pressed, const XrVector2f& stick, XrTime time) {
     constexpr XrDuration kHold = 500000000; // half a second
     constexpr float kEdge = 0.7f;
     using Button = State::MenuButton;
     if (!pressed) {
+        const bool clicked = (sState.menuButton == Button::Down) && !sState.menuButtonPushed && !sState.menuOpen;
         sState.menuButton = Button::Up;
-    } else if (sState.menuButton == Button::Up) {
+        return clicked;
+    }
+    if (sState.menuButton == Button::Up) {
         sState.menuButton = sState.menuOpen ? Button::Done : Button::Down;
         sState.menuButtonSince = time;
+        sState.menuButtonPushed = false;
         sState.menuToggleRequested |= sState.menuOpen;
     } else if (sState.menuButton == Button::Down) {
         if (sState.menuOpen) { // (something else has opened it)
             sState.menuButton = Button::Done;
         } else if ((stick.x * stick.x + stick.y * stick.y) > (kEdge * kEdge)) {
             sState.menuButtonSince = time;
+            sState.menuButtonPushed = true;
         } else if (time - sState.menuButtonSince >= kHold) {
             sState.menuButton = Button::Done;
             sState.menuToggleRequested = true;
         }
     }
+    return false;
 }
+
+#ifdef VR_STANDALONE
+// @ar: Both controllers buzz for so long (nanoseconds)
+void Buzz(XrDuration duration) {
+    for (const auto& hand : sState.hands) {
+        XrHapticActionInfo info = { XR_TYPE_HAPTIC_ACTION_INFO };
+        info.action = sState.hapticAction;
+        info.subactionPath = hand.path;
+        XrHapticVibration vibration = { XR_TYPE_HAPTIC_VIBRATION };
+        vibration.amplitude = 0.7f;
+        vibration.duration = duration;
+        vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
+        xrApplyHapticFeedback(sState.session, &info, (XrHapticBaseHeader*)&vibration);
+    }
+}
+#endif
 
 void UpdateInput(XrTime time) {
     UpdateStereoSet();
@@ -646,11 +676,24 @@ void UpdateInput(XrTime time) {
     const XrVector2f move = GetVector(sState.moveAction);
     const XrVector2f look = GetVector(sState.lookAction);
 
-    UpdateMenuButton(GetBool(sState.thumbClickAction, left), move, time);
+    const bool clicked = UpdateMenuButton(GetBool(sState.thumbClickAction, left), move, time);
 
 #ifdef VR_STANDALONE
+    if (clicked) {
+        sOutside.Click(time, sLive.Watching());
+    }
+    if (const int soon = sLive.Soon(); soon >= 0) {
+        sOutside.Expect(time, soon);
+    }
+    if (const XrDuration duration = sOutside.Count(time); duration > 0) {
+        Buzz(duration);
+    }
+    if (sOutside.Now()) {
+        sLive.Snap();
+    }
+    sOutside.Locate(sState.localSpace, time);
     const float grips[2] = { GetFloat(sState.gripAction, left), GetFloat(sState.gripAction, right) };
-    sRoom.Move(sState.localSpace, time, sState.holdSpaces, grips, sState.menuOpen || VR_Paused());
+    sRoom.Move(sState.localSpace, time, sState.holdSpaces, grips, sState.menuOpen || VR_Paused() || VR_PhotoPause());
 #endif
 
     if (sState.menuOpen) {
@@ -658,6 +701,14 @@ void UpdateInput(XrTime time) {
         ReleaseVirtualGamepad();
         UpdatePointer(time);
         sState.pointerDown = GetFloat(sState.triggerAction, right) > 0.5f || GetBool(sState.buttonA);
+#ifdef VR_STANDALONE
+        if (sOutside.TakesTrigger()) {
+            if (sOutside.Show(sState.aimSpace, time, GetFloat(sState.triggerAction, right) > 0.5f)) {
+                Buzz(100000000);
+            }
+            sState.pointerDown = false;
+        }
+#endif
         sState.pointerWheel = fabsf(look.y) > 0.3f ? look.y * 0.5f : 0.0f;
         if (sState.menuCloseRequested && !sState.pointerDown) {
             sState.menuToggleRequested = true;
@@ -666,8 +717,8 @@ void UpdateInput(XrTime time) {
     }
 
     // The controls of RionRage's Steam Frame edition: A: laser, B: bomb, triggers (and the Frame's bumpers): roll,
-    // right / left grip: boost / brake, as well as right stick up / down, right stick click: view, D-pad right (or X
-    // and Y): ROB. The virtual gamepad presses whatever gives those in the co-op game's default gamepad layout
+    // right / left grip: boost / brake, as well as right stick up / down, right stick click: view, D-pad right (or X,
+    // and on a PC Y): ROB. The virtual gamepad presses whatever gives those in the co-op game's default gamepad layout
     // (Engine.cpp), so the physical gamepads keep that layout: A = A, X = B, right / left shoulder = R / Z, right /
     // left trigger = C-left / C-down (boost / brake), right stick up = C-up (view), right stick right = C-right (ROB)
     auto setButton = [](SDL_GameControllerButton button, bool pressed) {
@@ -682,7 +733,23 @@ void UpdateInput(XrTime time) {
     const bool boost = (GetFloat(sState.gripAction, right) > 0.5f) || stickBoost;
     const bool brake = (GetFloat(sState.gripAction, left) > 0.5f) || stickBrake;
     const bool view = GetBool(sState.thumbClickAction, right);
-    const bool rob = GetBool(sState.dpadRight) || GetBool(sState.buttonX) || GetBool(sState.buttonY);
+    const bool x = GetBool(sState.buttonX), y = GetBool(sState.buttonY);
+#ifdef VR_STANDALONE
+    // @ar: Y stops the game exactly as it is, for pictures, and lets it go on (VR_PhotoPauses in fox_vrstate.c). While it
+    // stands still, X hides the miniature from the player. It stays hidden when the game goes on (EndGameFrame), and X brings
+    // it back at any time
+    sState.photoButton |= y && !sState.photoButtonDown;
+    sState.photoButtonDown = y;
+    if (x && !sState.xDown && (VR_PhotoPause() || sRoom.Hidden())) {
+        sState.xHides = true;
+        sRoom.Hide(!sRoom.Hidden());
+    }
+    sState.xDown = x;
+    sState.xHides &= x; // (until it's let go, also when the game goes on before that)
+    const bool rob = GetBool(sState.dpadRight) || (x && !sState.xHides);
+#else
+    const bool rob = GetBool(sState.dpadRight) || x || y;
+#endif
 
     setButton(SDL_CONTROLLER_BUTTON_A, GetBool(sState.buttonA));
     setButton(SDL_CONTROLLER_BUTTON_X, GetBool(sState.buttonB));
@@ -731,6 +798,27 @@ void HeadsetGone() {
 #endif
 }
 
+#ifdef VR_STANDALONE
+// @ar: The player wears the headset, and the game is running in front of them
+bool Worn() {
+    return sState.sessionRunning && ((sState.sessionState == XR_SESSION_STATE_VISIBLE) ||
+                                     (sState.sessionState == XR_SESSION_STATE_FOCUSED));
+}
+
+// @ar: The live view: what it needs of the headset's cameras, and what the tablet should know. (In each of the game's steps,
+// and at once when the headset is taken off: then the game may stand still)
+void UpdateLive() {
+    const bool worn = Worn(), focused = worn && (sState.sessionState == XR_SESSION_STATE_FOCUSED);
+    const Fast::VRShow show = sRoom.Showing();
+    sEyes.Want(sLive.WantsEyes(show != Fast::VRShow::Around, worn, focused, sEyes.Wanted()));
+    if (!worn) {
+        sLive.Nothing();
+    }
+    sLive.State(worn, worn && (show == Fast::VRShow::Miniature), VR_PhotoPause(), sRoom.Hidden(), sEyes.Now(),
+                sEyes.Room());
+}
+#endif
+
 void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
     sState.sessionState = event.state;
     if ((event.state != XR_SESSION_STATE_FOCUSED) && (sState.virtualJoystick != nullptr)) {
@@ -769,6 +857,9 @@ void HandleSessionStateChange(const XrEventDataSessionStateChanged& event) {
         default:
             break;
     }
+#ifdef VR_STANDALONE
+    UpdateLive();
+#endif
 }
 
 void PollEvents() {
@@ -776,6 +867,9 @@ void PollEvents() {
     while (xrPollEvent(sState.instance, &event) == XR_SUCCESS) {
 #ifdef VR_STANDALONE
         sRoom.HandleEvent(event);
+        if (sEyes.HandleEvent(event)) {
+            sOutside.RoomMoved();
+        }
 #endif
         switch (event.type) {
             case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED:
@@ -1032,6 +1126,9 @@ bool Init(void* device, void* context) {
 #endif
 #ifdef __ANDROID__
     enabled.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
+    if (HasExtension(extensions, "XR_KHR_convert_timespec_time")) { // @ar: for the times of the headset's cameras
+        enabled.push_back("XR_KHR_convert_timespec_time");
+    }
     const bool hasPerfSettings = HasExtension(extensions, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     if (hasPerfSettings) {
         enabled.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
@@ -1080,6 +1177,8 @@ bool Init(void* device, void* context) {
     QueryRefreshRate();
 #ifdef VR_STANDALONE
     sRoom.Start(sState.instance, sState.systemId, sState.session, sState.frameControllers);
+    sOutside.Start(sState.session);
+    sEyes.Start(sState.instance, sState.session);
 #endif
 #ifdef __ANDROID__
     if (hasPerfSettings) {
@@ -1130,6 +1229,9 @@ void Shutdown() {
         }
     }
 #ifdef VR_STANDALONE
+    sLive.Stop();
+    sEyes.Stop();
+    sOutside.Stop();
     sRoom.Stop();
 #endif
     if (sState.localSpace != XR_NULL_HANDLE) {
@@ -1152,7 +1254,48 @@ bool IsActive() {
 void EndGameFrame() {
     sState.cameraRollDeg = 0.0f;
 #ifdef VR_STANDALONE
+    // While the game goes on, the miniature only stays hidden from the player as long as they can see it on a tablet. And in the
+    // next level it's there again
+    if (sRoom.Hidden() && !VR_PhotoPause() && !(VR_InLevel() && sLive.Shown())) {
+        sRoom.Hide(false);
+    }
     sRoom.Step();
+    sOutside.Step(sRoom.Showing() == Fast::VRShow::Miniature);
+    sLive.Step(sOutside.Places());
+    UpdateLive();
+#endif
+}
+
+bool OutsideReady() {
+#ifdef VR_STANDALONE
+    return sOutside.Ready();
+#else
+    return false;
+#endif
+}
+
+void SetUpOutside() {
+#ifdef VR_STANDALONE
+    if (sOutside.Available()) {
+        sOutside.SetUp();
+    }
+#endif
+}
+
+bool OutsideUseful() {
+#ifdef VR_STANDALONE
+    // (the live view needs the places only when the headset's cameras can't find the markers)
+    return !sLive.On() || (sEyes.Now() == Eyes::State::Denied) || (sEyes.Now() == Eyes::State::None);
+#else
+    return false;
+#endif
+}
+
+const char* OutsideText() {
+#ifdef VR_STANDALONE
+    return sOutside.Text();
+#else
+    return "";
 #endif
 }
 
@@ -1255,6 +1398,105 @@ void TimePart(Part part) {
     std::fill(std::begin(sMost), std::end(sMost), 0.0);
 }
 
+#ifdef VR_STANDALONE
+// @ar: The miniature as the camera beside the table sees it, for a picture with the player and their room (VROutside.h)
+static void DrawFromOutside(Fast::Interpreter* interpreter, Gfx* commands,
+                            const std::unordered_map<Mtx*, MtxF>& mtxReplacements, XrTime time) {
+    const Fast::VREyeParams params = sRoom.Eye(sOutside.View(), true);
+    const uint32_t msaaLevel = interpreter->mMsaaLevel;
+    interpreter->SetVREye(&params);
+    interpreter->mGameWindowViewport = { 0, 0, 1, 1 };
+    interpreter->mCurDimensions.width = Outside::kWidth;
+    interpreter->mCurDimensions.height = Outside::kHeight;
+    interpreter->mCurDimensions.internal_mul = 1.0f;
+    // (it's so large that its edges get smooth when the tool makes it smaller. With anti-aliasing it would need a lot
+    // of memory)
+    interpreter->SetMsaaLevel(1);
+    interpreter->StartFrame();
+    interpreter->Run(commands, mtxReplacements);
+    std::vector<uint8_t> pixels =
+        sState.gfx.ReadPicture(interpreter->mGfxFrameBuffer, Outside::kWidth, Outside::kHeight);
+    interpreter->SetVREye(nullptr);
+    interpreter->SetMsaaLevel(msaaLevel);
+
+    // For the tool, to check with: where the player's head and hands are
+    nlohmann::json facts = { { "miniature", sRoom.Facts() }, { "hands", nlohmann::json::array() } };
+    const XrVector3f head = Between(sState.views[0].pose, sState.views[1].pose);
+    facts["head"] = { head.x, head.y, head.z };
+    for (XrSpace hand : sState.holdSpaces) {
+        XrSpaceLocation at = { XR_TYPE_SPACE_LOCATION };
+        if ((hand != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(hand, sState.localSpace, time, &at)) &&
+            (at.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+            facts["hands"].push_back({ at.pose.position.x, at.pose.position.y, at.pose.position.z });
+        }
+    }
+    sOutside.Save(std::move(pixels), std::move(facts));
+}
+#endif
+
+void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
+              std::chrono::steady_clock::time_point time) {
+#ifdef VR_STANDALONE
+    sLive.Listen(); // (the tablet may have moved since the step began)
+    const float share = sRoom.Share();
+    if (!Worn() || !sLive.Watching() || (sRoom.Showing() != Fast::VRShow::Miniature) || (share <= 0.0f)) {
+        sLive.Nothing();
+        return;
+    }
+    if (!sLive.Next() || !sLive.Ready()) {
+        return;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    XrView view = { XR_TYPE_VIEW };
+    view.pose = sOutside.InLocal(sLive.Camera());
+    view.fov = sLive.Fov();
+    const Fast::VREyeParams params = sRoom.Eye(view, true);
+    const int64_t when = std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
+
+    Fast::GfxRenderingAPI* const api = interpreter->GetCurrentRenderingAPI();
+    if (sLive.pictures == 0) {
+        sLive.pictures = api->CreateFramebuffer();
+        sLive.picturesResolved = api->CreateFramebuffer();
+    }
+    const auto useItsOwn = [&] {
+        std::swap(interpreter->mVrGameFb, sLive.pictures);
+        std::swap(interpreter->mVrGameFbMsaaResolved, sLive.picturesResolved);
+    };
+    const auto savedViewport = interpreter->mGameWindowViewport;
+    const auto savedDimensions = interpreter->mCurDimensions;
+    useItsOwn();
+    interpreter->SetVREye(&params);
+    interpreter->mGameWindowViewport = { 0, 0, 1, 1 };
+    interpreter->mCurDimensions.width = sLive.Width();
+    interpreter->mCurDimensions.height = sLive.Height();
+    interpreter->mCurDimensions.internal_mul = 1.0f;
+    interpreter->StartFrame();
+    interpreter->Run(commands, mtxReplacements);
+    sLive.Mark(when);
+#ifdef __ANDROID__
+    if (!sLive.Video().Picture((uint32_t)interpreter->mGfxFrameBuffer, share, when)) {
+        sLive.LeftOut();
+    }
+#else
+    sLive.Video().Pixels(sState.gfx.ReadPicture(interpreter->mGfxFrameBuffer, sLive.Width(), sLive.Height()), share, when);
+#endif
+    interpreter->SetVREye(nullptr);
+    useItsOwn();
+    interpreter->mGameWindowViewport = savedViewport;
+    interpreter->mCurDimensions = savedDimensions;
+    api->EndFrame();
+    sLive.Count(std::chrono::steady_clock::now() - began);
+#endif
+}
+
+std::string LiveText() {
+#ifdef VR_STANDALONE
+    return sLive.Text(sEyes.Now(), sOutside.Ready());
+#else
+    return "";
+#endif
+}
+
 bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
     PollEvents();
 
@@ -1318,6 +1560,7 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
         } else {
             Ship::Context::GetInstance()->GetWindow()->GetGui()->ClosePanel();
 #ifdef VR_STANDALONE
+            sOutside.MenuClosed();
             // While the button mapping's window waits for a button it keeps the controls from the game. It gives them back
             // when it's drawn again, and that doesn't happen here until the menu opens the next time
             constexpr int32_t kInputEditorBlock = 95237929; // (InputEditorWindow.cpp)
@@ -1335,6 +1578,8 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
         sRoom.Picture(Between(sState.views[0].pose, sState.views[1].pose));
     }
     show = sRoom.Showing();
+    sEyes.Step(sOutside.Stage(), frameState.predictedDisplayTime,
+               [](const nlohmann::json& seen) { sLive.Seen(seen); });
 #endif
 
     std::array<XrCompositionLayerProjectionView, kEyeCount> projectionViews;
@@ -1377,7 +1622,7 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
                                       (int)interpreter->mCurDimensions.height, sc.width, sc.height)) {
 #ifdef VR_STANDALONE
                 if (show != VRShow::Around) {
-                    sState.gfx.PlaceEye(parts[eye], show == VRShow::Miniature, sRoom.Share());
+                    sState.gfx.PlaceEye(parts[eye], show == VRShow::Miniature, sRoom.PlayersShare());
                 }
 #endif
                 DrawToSwapchain(sc, [](Graphics::Image& image) { sState.gfx.CopyEye(image); });
@@ -1402,6 +1647,11 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
             projectionViews[eye].subImage.imageRect = { { 0, 0 }, { sc.width, sc.height } };
             TimePart((eye == 0) ? Part::LeftEye : Part::RightEye);
         }
+#ifdef VR_STANDALONE
+        if (sOutside.Due()) {
+            DrawFromOutside(interpreter, commands, mtxReplacements, frameState.predictedDisplayTime);
+        }
+#endif
         interpreter->mGameWindowViewport = savedViewport;
         interpreter->mCurDimensions = savedDimensions;
         if (sState.menuOpen) {
@@ -1517,6 +1767,23 @@ extern "C" bool VR_MenuOpen(void) {
     return VR::MenuOpen();
 }
 
+extern "C" bool VR_PhotoButton(void) {
+    return std::exchange(VR::sState.photoButton, false);
+}
+
+extern "C" bool VR_MiniatureCamera(float* x, float* y, float* z) {
+#ifdef VR_STANDALONE
+    if (VR::sLive.Watching()) {
+        const XrVector3f at = VR::sRoom.InMiniature(VR::sOutside.InLocal(VR::sLive.Camera()).position);
+        *x = at.x;
+        *y = at.y;
+        *z = at.z;
+        return true;
+    }
+#endif
+    return false;
+}
+
 extern "C" int32_t VR_Showing(void) {
 #ifdef VR_STANDALONE
     return (int32_t)VR::sRoom.Showing();
@@ -1534,7 +1801,8 @@ extern "C" void VR_SetMiniatureShare(float share) {
 extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
     XrVector3f at = {};
 #ifdef VR_STANDALONE
-    at = VR::sRoom.Viewer();
+    // (while a picture from outside is drawn, that's what everything faces)
+    at = VR::sOutside.SeenByCamera() ? VR::sRoom.InMiniature(VR::sOutside.View().pose.position) : VR::sRoom.Viewer();
 #endif
     *x = at.x;
     *y = at.y;
@@ -1562,11 +1830,19 @@ extern "C" bool VR_MenuOpen(void) {
     return false;
 }
 
+extern "C" bool VR_PhotoButton(void) {
+    return false;
+}
+
 extern "C" int32_t VR_Showing(void) {
     return VR_SHOWS_AROUND;
 }
 
 extern "C" void VR_SetMiniatureShare(float) {
+}
+
+extern "C" bool VR_MiniatureCamera(float*, float*, float*) {
+    return false;
 }
 
 extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
@@ -1594,6 +1870,8 @@ void TimePart(Part) {
 }
 bool RenderFrame(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&) {
     return false;
+}
+void DrawLive(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&, std::chrono::steady_clock::time_point) {
 }
 void EndGameFrame() {
 }

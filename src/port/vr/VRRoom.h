@@ -3,14 +3,19 @@
 // @ar: AR, in the app for the headset itself: the player sees their own room, and the game is in it: behind a window that
 // hangs there (menus, map, cutscenes and most levels), or as a miniature that stands there (a flight through a level that
 // is made for it, see VR_ARMode in fox_vrstate.c). Both keep their places in the room; while the game is paused or the
-// headset's menu is open, the grips move them. VRManager.cpp includes this.
+// headset's menu is open, the grips move them. In the photo pause the player can hide the miniature for a while, to see
+// what's behind it: a tablet with the live view (VRLive.h), which goes on showing it. VRManager.cpp includes this.
 
 #include "VRPassthrough.h"
 
-// What the game would like now: 0 the window, 1 the miniature, 2 one that shows more of the level
+#include <nlohmann/json.hpp>
+
+// What the game would like now: 0 the window, 1 the miniature, 2 one that shows more of the level, 3 one in space
 extern "C" int32_t VR_ARMode(void);
-// The game is paused
+// The game is paused, or stands still for pictures
 extern "C" int32_t VR_Paused(void);
+extern "C" bool VR_PhotoPause(void);
+extern "C" bool VR_InLevel(void);
 
 namespace VR {
 namespace {
@@ -46,20 +51,29 @@ constexpr float kWindowWidth = 2.1f;
 constexpr float kWindowHeight = kWindowWidth * 3.0f / 4.0f;
 
 // The miniature: game units per meter, and where it ends, as seen from its origin (the ground under the ship): to both
-// sides, behind, ahead and above, and how wide its soft edges are there
+// sides, behind, ahead, above and below, and how wide its soft edges are there. And how close things may come to the
+// player's face, in meters (0: as they like)
 struct Extent {
     float unitsPerMeter;
     float side, sideSoft;
     float behind, behindSoft;
     float ahead, aheadSoft;
     float above, aboveSoft;
+    float below, belowSoft;
+    float face;
 };
 // On rails it's 1 m wide and 2 m long, and an Arwing about 6 cm wide. (The ships fly up to 1100 to both sides, and what the
 // level brings appears from 5000 ahead on)
-constexpr Extent kOnRails = { 2500.0f, 1250.0f, 200.0f, 450.0f, 150.0f, 4700.0f, 1200.0f, 1900.0f, 400.0f };
+constexpr Extent kOnRails = { 2500.0f, 1250.0f, 200.0f, 450.0f, 150.0f, 4700.0f, 1200.0f, 1900.0f, 400.0f,
+                              // (the ground lies at -18 to 6: explosions shake it)
+                              45.0f, 15.0f, 0.0f };
 // Where the ship flies in every direction it shows more of the level: it's 1.6 m wide, and everything is a third smaller
-constexpr Extent kInTheOpen = { 3750.0f, 3000.0f, 450.0f, 675.0f, 225.0f, 7050.0f, 1800.0f, 2850.0f, 600.0f };
-constexpr float kBelow = 45.0f, kBelowSoft = 15.0f; // (the ground lies at -18 to 6: explosions shake it)
+constexpr Extent kInTheOpen = { 3750.0f, 3000.0f, 450.0f, 675.0f, 225.0f, 7050.0f, 1800.0f, 2850.0f, 600.0f,
+                                45.0f, 15.0f, 0.0f };
+// In space it's as large as that. There the ship flies almost twice as high and low as over land, and what the level
+// brings appears from 7000 ahead on, at every height: also at that of the player's eyes
+constexpr Extent kInSpace = { 3750.0f, 3000.0f, 450.0f, 675.0f, 225.0f, 7050.0f, 1800.0f, 3600.0f, 600.0f,
+                              1000.0f, 500.0f, 0.15f };
 // The panel at its far end with the shields, the score and the radio: how high its middle is above the ground, how far
 // away it is, and half its height (meters)
 constexpr float kPanelUp = 0.68f, kPanelAhead = 1.84f, kPanelHalfHeight = 0.66f;
@@ -133,7 +147,12 @@ class Room {
     void Step() {
         const int32_t mode = VR_ARMode();
         const VRShow wanted = Wanted(mode);
-        inTheOpen = (mode == 2);
+        const Extent* const extent = (mode == 3) ? &kInSpace : (mode == 2) ? &kInTheOpen : &kOnRails;
+        if ((mode != 0) && (extent != becomes)) {
+            was = ExtentNow();
+            becomes = extent;
+            extended = 0.0f;
+        }
         // (The headset may show nothing now)
         const bool away = std::chrono::steady_clock::now() - lastPicture > std::chrono::milliseconds(200);
         // The game stays around the player until the headset's cameras are on: else they'd be in the dark for a moment
@@ -166,17 +185,30 @@ class Room {
         } else if (Ready()) {
             open = (std::min)(open + passed / kOpenTime, 1.0f);
         }
+        seen = (std::clamp)(seen + (hidden ? -passed : passed) / kOpenTime, 0.0f, 1.0f);
         if ((show != VRShow::Miniature) || (open <= passed / kOpenTime)) {
-            extended = inTheOpen ? 1.0f : 0.0f; // (nobody sees it yet)
+            extended = 1.0f; // (nobody sees it yet)
         } else {
-            extended = (std::clamp)(extended + (inTheOpen ? passed : -passed) / kExtentTime, 0.0f, 1.0f);
+            extended = (std::min)(extended + passed / kExtentTime, 1.0f);
         }
     }
 
+    // Whether the miniature is hidden from the player, who sees it on a tablet then
+    void Hide(bool on) {
+        if ((on != hidden) && (!on || (show == VRShow::Miniature))) {
+            hidden = on;
+            VR_LOG_INFO("AR: the miniature is %s", on ? "hidden from the player" : "there again");
+        }
+    }
+    bool Hidden() const {
+        return hidden;
+    }
+
     // While the game is paused or the menu is open the grips move the window or the miniature: with one hand it's held,
-    // with both it's also made larger or smaller. (A grip that was squeezed before, to boost or brake, has to let go first)
+    // with both it's also made larger or smaller. (A grip that was squeezed before, to boost or brake, has to let go first.
+    // And while it's hidden, the hands are for the tablet)
     void Move(XrSpace localSpace, XrTime time, const std::array<XrSpace, 2>& spaces, const float grips[2], bool allowed) {
-        if ((show == VRShow::Around) || leaving) {
+        if ((show == VRShow::Around) || leaving || hidden) {
             allowed = false;
         }
         std::array<bool, 2> holds = {};
@@ -237,8 +269,8 @@ class Room {
         Write(setting, to);
     }
 
-    // What an eye sees
-    Fast::VREyeParams Eye(const XrView& view) const {
+    // What an eye sees. Or, outside, a camera somewhere in the room (VROutside.h): it's only about the miniature then
+    Fast::VREyeParams Eye(const XrView& view, bool outside = false) const {
         const Place place = Read(Setting());
         const XrQuaternionf back = Conjugate(Turned(place.turn * kPi / 180.0f));
         // The eye as seen from the window or the miniature
@@ -259,12 +291,14 @@ class Room {
         const Extent extent = ExtentNow();
         const float unitsPerMeter = extent.unitsPerMeter / place.size;
         PoseToViewMatrix(eye, unitsPerMeter, params.anchorView);
+        const float lean = outside ? 0.0f : Lean(extent, unitsPerMeter);
+        const float leanY = sinf(lean) / extent.behindSoft, leanZ = cosf(lean) / extent.behindSoft;
         const float edges[6][4] = {
             { 1.0f / extent.sideSoft, 0.0f, 0.0f, extent.side / extent.sideSoft },
             { -1.0f / extent.sideSoft, 0.0f, 0.0f, extent.side / extent.sideSoft },
-            { 0.0f, 0.0f, -1.0f / extent.behindSoft, extent.behind / extent.behindSoft },
+            { 0.0f, -leanY, -leanZ, extent.behind * leanZ },
             { 0.0f, 0.0f, 1.0f / extent.aheadSoft, extent.ahead / extent.aheadSoft },
-            { 0.0f, 1.0f / kBelowSoft, 0.0f, kBelow / kBelowSoft },
+            { 0.0f, 1.0f / extent.belowSoft, 0.0f, extent.below / extent.belowSoft },
             { 0.0f, -1.0f / extent.aboveSoft, 0.0f, extent.above / extent.aboveSoft },
         };
         memcpy(params.edges, edges, sizeof(edges));
@@ -272,7 +306,7 @@ class Room {
         const XrVector3f at = { eye.position.x * unitsPerMeter, eye.position.y * unitsPerMeter,
                                 eye.position.z * unitsPerMeter };
         const float x = fabsf(at.x) + extent.side;
-        const float y = (std::max)(at.y + kBelow, extent.above - at.y);
+        const float y = (std::max)(at.y + extent.below, extent.above - at.y);
         const float z = (std::max)(at.z + extent.ahead, extent.behind - at.z);
         params.farthest = sqrtf(x * x + y * y + z * z) * 1.25f;
         params.view[0][0] = params.view[1][1] = params.view[2][2] = params.view[3][3] = 1.0f; // (until the game tells it)
@@ -283,23 +317,41 @@ class Room {
         const XrPosef panel = { eye.orientation,
                                 Minus(eye.position, { 0.0f, kPanelUp * place.size, -kPanelAhead * place.size }) };
         PoseToViewMatrix(panel, 1.0f, params.screenView);
+        if (outside) {
+            params.screenView[3][2] = 1000.0f; // (behind the camera: the panel only faces the player)
+        }
         params.screenHalfHeight = kPanelHalfHeight * place.size;
         params.screenHalfWidth = params.screenHalfHeight * 4.0f / 3.0f;
         params.screenDepth = 0.02f;
         return params;
     }
 
-    // Where the player's eyes are, in the miniature (game units, from its origin)
-    XrVector3f Viewer() const {
+    // Where something in the room is, in the miniature (game units, from its origin)
+    XrVector3f InMiniature(const XrVector3f& there) const {
         const Place place = Read(kMiniaturePlace);
-        const XrVector3f at = Rotate(Conjugate(Turned(place.turn * kPi / 180.0f)), Minus(head, { place.x, place.y, place.z }));
+        const XrVector3f at = Rotate(Conjugate(Turned(place.turn * kPi / 180.0f)),
+                                     Minus(there, { place.x, place.y, place.z }));
         const float unitsPerMeter = ExtentNow().unitsPerMeter / place.size;
         return { at.x * unitsPerMeter, at.y * unitsPerMeter, at.z * unitsPerMeter };
+    }
+    // And the player's eyes
+    XrVector3f Viewer() const {
+        return InMiniature(head);
+    }
+    // Where it stands in the room, for the pictures from outside
+    nlohmann::json Facts() const {
+        const Place place = Read(kMiniaturePlace);
+        return { { "place", { place.x, place.y, place.z } }, { "turn", place.turn }, { "size", place.size },
+                 { "unitsPerMeter", ExtentNow().unitsPerMeter / place.size } };
     }
 
     // How much of the miniature is there (its pictures are faded with it)
     float Share() const {
         return Eased() * (std::clamp)(gameShare, 0.0f, 1.0f);
+    }
+    // And for the player's own eyes
+    float PlayersShare() const {
+        return (show == VRShow::Miniature) ? Share() * Smooth(seen) : Share();
     }
     void SetGameShare(float share) {
         gameShare = share;
@@ -370,19 +422,35 @@ class Room {
             CVarSetFloat(s.names[i], values[i]);
         }
     }
+    static float Smooth(float share) {
+        return share * share * (3.0f - 2.0f * share);
+    }
     float Eased() const {
-        return open * open * (3.0f - 2.0f * open);
+        return Smooth(open);
     }
     // How much of the level the miniature shows now
     Extent ExtentNow() const {
-        const float share = extended * extended * (3.0f - 2.0f * extended);
+        const float share = Smooth(extended);
         const auto between = [share](float a, float b) { return a + (b - a) * share; };
-        const Extent &a = kOnRails, &b = kInTheOpen;
+        const Extent &a = was, &b = *becomes;
         return { between(a.unitsPerMeter, b.unitsPerMeter),
                  between(a.side, b.side), between(a.sideSoft, b.sideSoft),
                  between(a.behind, b.behind), between(a.behindSoft, b.behindSoft),
                  between(a.ahead, b.ahead), between(a.aheadSoft, b.aheadSoft),
-                 between(a.above, b.above), between(a.aboveSoft, b.aboveSoft) };
+                 between(a.above, b.above), between(a.aboveSoft, b.aboveSoft),
+                 between(a.below, b.below), between(a.belowSoft, b.belowSoft),
+                 between(a.face, b.face) };
+    }
+    // The miniature's near end leans over to the front (radians) when the player's face would be too close to it, or in
+    // it. So what comes at the face fades away before, and lower down, where the ship is, everything can still be seen
+    float Lean(const Extent& extent, float unitsPerMeter) const {
+        const XrVector3f eyes = Viewer();
+        const float past = eyes.z - extent.behind, clear = extent.face * unitsPerMeter;
+        if ((extent.face <= 0.0f) || (past >= clear) || (eyes.y <= 0.0f)) {
+            return 0.0f;
+        }
+        const float away = (std::max)(sqrtf(past * past + eyes.y * eyes.y), clear);
+        return (std::clamp)(atan2f(eyes.y, past) - acosf(clear / away), 0.0f, kPi / 3.0f);
     }
 
     bool offersRoom = false;
@@ -392,10 +460,13 @@ class Room {
     VRShow show = VRShow::Around;
     bool starting = false; // the room is about to come into view
     bool leaving = false;
+    bool hidden = false;    // the player doesn't want to see the miniature just now
+    float seen = 1.0f;      // how much of it they see
     float open = 0.0f;      // how far the window is open, or how much of the miniature is there
     float gameShare = 1.0f; // the miniature: how much of it the game's own fades leave
-    bool inTheOpen = false; // the miniature shows more of the level, or is about to
-    float extended = 0.0f;  // how far it's on the way there (1)
+    Extent was = kOnRails; // how much of the level the miniature showed before, and what it shows now or soon
+    const Extent* becomes = &kOnRails;
+    float extended = 1.0f; // how far it's on the way there (1)
     XrVector3f head = {};   // the middle between the player's eyes
     std::chrono::steady_clock::time_point lastPicture = {};
     // Moving: which hands may take it, which ones hold it, where they and it were when they took it

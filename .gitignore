@@ -65,6 +65,8 @@ dist/
 # The Quest app: its project files are kept, what a build makes isn't
 !/android/build.gradle
 !/android/app/build.gradle
+!/android/view/build.gradle
+!/android/view/src/debug/
 /android/.gradle/
 /android/local.properties
 /android/app/.cxx/

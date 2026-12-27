@@ -9,6 +9,13 @@
 
 std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
 
+// @ar: OtherCamera.cpp: the matrices of what faces the viewer, as the other camera needs them, and what it's told for that
+const std::unordered_map<Mtx*, MtxF>& FrameInterpolation_OtherCamera();
+void OtherCamera_NewStep();
+void OtherCamera_Rotate(const Matrix* matrix, u32 coord, f32 value);
+void OtherCamera_Pop(const Matrix* top);
+void OtherCamera_Finished(const MtxF* matrix, Mtx* to);
+
 extern "C" {
 
 #endif
@@ -51,6 +58,11 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 
 // The matrix recorded last belongs to a star in a sky that goes round: what leaves it at one side comes in at the other.
 // Its place there, as a part of the sky's width and height
+// @ar: For a second camera beside the player's eyes (the live view, VRLive.h): what always faces the viewer is turned by
+// these angles now (radians, as in Matrix_RotateY(-yaw) and Matrix_RotateX(pitch); rounded: the same, after they have been
+// degrees in between), and would be turned by those for the other one. WatchOther: whether there is one in this step
+void FrameInterpolation_Facing(f32 yaw, f32 pitch, f32 roundedYaw, f32 roundedPitch, f32 otherYaw, f32 otherPitch);
+void FrameInterpolation_WatchOther(bool on);
 void FrameInterpolation_RecordPlaceInSky(f32 x, f32 y);
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);

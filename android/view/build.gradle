@@ -1,0 +1,58 @@
+// Starship Live View: a tablet or phone beside the table shows the player, their room and the game's miniature in one
+// picture, live (see ../README.md). Nothing of the game is in this app
+plugins {
+    id 'com.android.application'
+}
+
+// The same version as the game: both belong together
+def coopVersion = (file('../../include/coop_version.h').text =~ /(?m)^#define COOP_VERSION "([\d.]+)"/)[0][1]
+def coopVersionCode = (coopVersion.tokenize('.')*.toInteger() + [0, 0, 0]).take(3).inject(0) { code, part -> code * 100 + part }
+
+android {
+    namespace 'io.github.ariamokr.starship.view'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.ariamokr.starship.view'
+        minSdk 29
+        targetSdk 33
+        versionCode coopVersionCode
+        versionName coopVersion
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += '../markers/java' // (finding the markers: the game's app on the headset does that too)
+        }
+    }
+
+    buildTypes {
+        debug {
+            // For tests without a camera (src/debug). Android runs it as fast as the real one if it's not for a debugger
+            debuggable false
+        }
+        release {
+            minifyEnabled false
+            // For installing it over USB, as the game (../app/build.gradle)
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        // (it's meant for landscape only, and installed over USB)
+        disable 'LockedOrientationActivity', 'SourceLockedOrientationActivity', 'ExpiredTargetSdkVersion', 'OldTargetApi',
+                'SetTextI18n', 'HardcodedText'
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Google's AR service, for devices that have it: it follows them through the room (ArFeed). (The library only needs the
+    // other one that it names while it's compiled itself)
+    implementation('com.google.ar:core:1.58.0') { transitive = false }
+}

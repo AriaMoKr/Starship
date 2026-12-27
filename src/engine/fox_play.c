@@ -4180,7 +4180,8 @@ f32 Coop_CullEyeZ(void) {
     f32 z = sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
 
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
-        z = MAX(z, 500.0f); // @ar: beyond the miniature's near end, wherever the camera is
+        // @ar: beyond the miniature's near end, wherever the camera is
+        z = MAX(z, (gLevelType == LEVELTYPE_SPACE) ? 850.0f : 500.0f);
     }
     return z;
 }
@@ -8210,7 +8211,8 @@ void Play_Main(void) {
                 Versus_Main();
             }
 
-            if ((VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) && gPauseEnabled) {
+            if ((VR_PhotoPauses() || VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) &&
+                gPauseEnabled) {
                 Audio_PlayPauseSfx(1);
                 gPlayState = PLAY_PAUSE;
                 D_ctx_80177868 = 4;
@@ -8241,7 +8243,7 @@ void Play_Main(void) {
                 }
             }
 
-            if ((VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) &&
+            if ((VR_PhotoPauses() || VR_MenuPauses() || (gControllerPress[gMainController].button & START_BUTTON)) &&
                 (D_ctx_80177868 == 4) && gPauseEnabled) {
                 Audio_PlayPauseSfx(0);
                 gPlayState = PLAY_UPDATE;

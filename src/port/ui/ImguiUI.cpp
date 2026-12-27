@@ -813,7 +813,7 @@ void DrawVRMenu() {
         ImGui::TextDisabled("A: laser   B: bomb   Triggers: roll left / right");
         ImGui::TextDisabled("Right grip: boost   Left grip: brake   Right stick click: cockpit view");
 #ifdef VR_STANDALONE
-        ImGui::TextDisabled("X or Y: call ROB");
+        ImGui::TextDisabled("X: call ROB   Y: everything stands still, for a picture, and goes on");
 #else
         ImGui::TextDisabled("D-pad right (X or Y on controllers without a D-pad): call ROB");
 #endif
@@ -829,8 +829,9 @@ void DrawVRMenu() {
 void DrawARMenu() {
     if (UIWidgets::BeginMenu("AR")) {
         UIWidgets::CVarCheckbox("Play in my room (AR)", "gVR.AR", {
-            .tooltip = "You see your own room, and the game is in it: the flight through Corneria as a miniature at the "
-                       "height of a table, everything else behind a window. Off: the game is all around you (VR)",
+            .tooltip = "You see your own room, and the game is in it: the flights through Corneria and Meteo as "
+                       "miniatures at the height of a table, everything else behind a window. Off: the game is all "
+                       "around you (VR)",
             .disabled = !VR::HasRoom(),
             .disabledTooltip = "This headset can't show the room",
         });
@@ -846,6 +847,28 @@ void DrawARMenu() {
             .format = "%.2f",
             .step = 0.05f,
         });
+        UIWidgets::CVarCheckbox("Live view on a tablet", "gVR.ARLive", {
+            .tooltip = "A tablet shows you and your room with the miniature in it, while you play. It needs the app "
+                       "\"Starship Live View\", to be in the same Wi-Fi, and the four printed markers on the table. The "
+                       "headset asks whether the game may use its cameras: they only look for the markers. While this is "
+                       "on, other devices in the Wi-Fi can see the miniature, too (never your room)",
+            .disabled = !VR::HasRoom(),
+            .disabledTooltip = "This headset can't show the room",
+        });
+        ImGui::TextDisabled("%s", VR::LiveText().c_str());
+        // (the live view doesn't need this while the headset's cameras find the markers)
+        if (VR::OutsideUseful()) {
+            if (UIWidgets::Button(VR::OutsideReady() ? "Pictures from outside: set up again"
+                                                     : "Pictures from outside: set up", {
+                .tooltip = "A phone or tablet beside the table takes the photo, the game draws the miniature as seen from "
+                           "there, and a tool on a PC puts the two together. For that you show where both are",
+                .disabled = !VR::HasRoom(),
+                .disabledTooltip = "This headset can't show the room",
+            })) {
+                VR::SetUpOutside();
+            }
+            ImGui::TextDisabled("%s", VR::OutsideText());
+        }
         if (UIWidgets::Button("Put both back", { .tooltip = "To where they are at first, in front of you: ahead is where "
                                                             "you looked when you last held the Meta button" })) {
             VR::PutRoomBack();

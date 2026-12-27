@@ -60,7 +60,9 @@ adb pull /sdcard/Android/data/io.github.ariamokr.starship/files/default.sav
 
 ## Controls
 
-As in the PC version's VR, see the [main README](../README.md#controls). Hold the left stick down for half a second to
+As in the PC version's VR, see the [main README](../README.md#controls), with one difference: X alone answers ROB and radio
+calls. Y stops the game exactly as it is, with nothing in front of it, so that you can look around or take a picture, and
+lets it go on. Hold the left stick down for half a second to
 open the menu, and click it to close it again; the game pauses meanwhile. It also pauses when you open the headset's own
 menu or take the headset off; then the menu button on the left controller goes on.
 
@@ -76,20 +78,108 @@ In the menu, under AR, "Play in my room (AR)" shows your own room with the game 
   6 cm wide.
 - When its boss Granga comes, the miniature gets 1.6 m wide and shows more of the land, so an Arwing is about 4 cm wide
   there. The land turns under your ship, which always flies away from you.
-- Everything else is behind a window in the room, in 3D: the menus, the map, the other levels, cutscenes, and the view from
-  the cockpit. A click on the right stick changes between miniature and window, in the fight with Granga too.
+- Meteo is as large as that fight. It has no ground: asteroids float above the table, below it and to both sides, and its
+  boss flies in over your head. What would come closer to your eyes than 15 cm fades away before.
+- Everything else is behind a window in the room, in 3D: the menus, the map, the other levels, Meteo's warp zone, cutscenes,
+  and the view from the cockpit. A click on the right stick changes between miniature and window, in the fight with Granga
+  too.
 
 To move the miniature or the window, pause the game or open the menu, then hold a grip and move your hand. With both grips
 you change its size. "Put both back" puts them in front of you again: ahead is where you looked when you last held the Meta
 button.
 
-The headset itself puts its cameras' pictures behind the game. The app never gets them, so it doesn't need a permission for
-that. The miniature always covers your hands and the furniture: it doesn't know where they are.
+The headset itself puts its cameras' pictures behind the game. The app doesn't get them for that, so it needs no permission.
+(It only asks for one for the live view on a tablet, see below.) The miniature always covers your hands and the furniture: it
+doesn't know where they are.
 
 This needs a headset that shows the room to apps: with `XR_FB_passthrough` like the Quest 3, or with OpenXR's blend mode
 `ALPHA_BLEND` like the Steam Frame. On others the switch in the menu can't be used and says so. The second way has only
 been tried with a simulated headset. In flights through Corneria on a Quest 3 the game kept 90 pictures a second, in the
-fight with Granga too, apart from some late ones in the miniature's first seconds.
+fight with Granga and in Meteo too, apart from some late ones in the miniature's first seconds.
+
+## Pictures from outside
+
+The headset's own pictures show what the player sees. For one with the player and their room in it, a phone or tablet
+beside the table takes the photo, and at the same moment the game draws the miniature as seen from there. A tool on a PC
+puts both together:
+
+1. Put the phone or tablet beside the table, so that its camera sees you and all four corners of the table. It has to
+   stand still. In its camera app, switch the self-timer off. Connect it and the headset to the PC by USB, with USB
+   debugging allowed on both. Without cables: while a device is plugged in, `adb -s <its serial number> tcpip 5555`,
+   then `adb connect <its Wi-Fi address>:5555`, and unplug it. That lasts until the device is started anew.
+2. On the PC, start `python android/outside_pictures.py`. It needs Python with numpy and Pillow, and Android's
+   platform-tools. With `--show` the finished pictures also appear on the phone's screen; with its front camera, that
+   faces you.
+3. In the headset's menu, under AR, press "Pictures from outside: set up". Then touch the camera with the front of the
+   right controller and pull the trigger, and do the same at the table's four corners, one after the other. Each time a
+   short buzz tells you that it has been noted. Close the menu. (The button isn't there while the live view, see below, finds
+   everything by itself.)
+4. While the miniature is there, click the left stick shortly. The controllers buzz three times, and at the long buzz
+   the picture is taken, so hold still for a moment. To choose the scene, stop the game with Y before.
+5. At the first picture a window with the photo opens on the PC: click the table's corners there, best in the same
+   order. (The headset may fall asleep meanwhile. The pictures are on the PC by then.)
+
+The finished picture is in the folder `outside`, beside the photo and the game's picture. The latter is a PNG file with
+a transparent background, for whoever wants to put them together in another program, or with another room. The miniature
+always covers the photo, even where your hand is nearer to the camera. Setting up again is only needed after the game or
+the phone has been moved or started anew.
+
+## A live view on a tablet
+
+While you play, somebody else can look at your table through a tablet or phone, and sees you, your room and the miniature in
+one picture. They can carry it around, take photos and record videos. It has its own small app, "Starship Live View", and
+needs neither a PC nor the tool above. This is new, and has only been tried with a Quest 3 and a Galaxy Tab S7 yet.
+
+1. The tablet needs Android 10 or newer. `gradlew :view:assembleRelease` makes the app (what that needs is said under
+   [Building](#building)), and `adb install android/view/build/outputs/apk/release/view-release.apk` brings it to the
+   tablet.
+2. `python android/make_markers.py` makes `markers.pdf`: four markers to print, at their real size. Put them on the table where
+   the miniature is going to be, about 70 x 50 cm apart: they may lie under it. Then the tablet nearly always sees some of
+   them. They may be cut out along the black square, or stand (each sheet can be folded to a stand).
+3. In the headset's menu, under AR, switch on "Live view on a tablet", and start the app on the tablet. Both have to be in
+   the same Wi-Fi. They find each other.
+4. The first time, the headset asks whether the game may use its cameras (perhaps in two questions). It needs them to find
+   the markers. After a "no" by mistake, switch the live view off and on: then it asks again.
+5. Look at the markers with the headset, from close by, and point the tablet at the table. The tablet says what's still
+   missing. It needs two of the markers in its picture, or one from close by.
+
+After that the miniature is in the tablet's picture whenever it's on your table. The markers aren't: the app paints them over
+with the colors around them. The headset has to be worn: it doesn't draw anything while it lies on the table.
+
+If the tablet has "Google Play Services for AR" (ARCore; most newer ones do, or get it from the Play Store), that also follows
+how the tablet moves through the room, with its main camera. Then the miniature stays where it is while no marker is in the
+picture, and the markers only have to be seen at first and now and then. "Other camera" goes on to the same camera without
+that, and to the others, which only have the markers. Should Google's service bring the app down twice in a row, the app
+leaves it out until you choose it again there.
+
+The miniature comes over the Wi-Fi as a video. That takes as much as the network has room for, up to 14 million bits a second.
+When nothing gets through for a moment, the miniature stands still where it is, and the tablet says why. The 2.4 GHz band is
+often crowded: if your router has a 5 GHz one, connect both to that.
+
+"Photo" and "Video" save what the tablet shows in its gallery, the video without sound. The volume keys take a photo, too, and
+so do small remote controls for cameras, which press one of these. "Timer" makes both wait for 3 or 10 seconds: the tablet
+counts and beeps, and the controllers buzz in the last three. A short click on the left stick takes a photo as well, three
+seconds later. The miniature needs a fraction of a second to arrive. Photos and videos wait for it, so that both belong to the
+same moment. The screen doesn't: it always shows the camera's newest picture, with the last miniature moved to its place there.
+
+For pictures, stop the game with Y. While it stands still, the grips move the miniature as in a pause, and X hides it in the
+headset, so that you see the tablet in your hands. The tablet goes on showing it. It stays hidden when the game goes on with
+Y, for videos. X brings it back at any time. It also comes back when the level is over, or when no tablet has been connected
+for ten seconds.
+
+Headsets that don't let apps use their cameras need more help, and so does the Quest 3 if you say no in step 4: press
+"Pictures from outside: set up" in the same menu. Then touch the lens of the tablet's camera with the front of the right
+controller and pull the trigger, and do the same at the point in the middle of each marker, while the tablet stands still and
+sees all four. That also works without markers: touch any four points of the table, and tap them in the app ("Set by hand").
+Then the tablet has to stand still all the time.
+
+Neither the app nor the game sends the pictures of your room anywhere. The game only looks for the markers in the headset's
+pictures, and only while the live view is on and a tablet is connected; it keeps and sends none of them. What goes through
+your home network, not encrypted, is where the markers and the tablet are, and the miniature, to the first tablet that asks
+for it. Google Play Services for AR runs on the tablet itself and is Google's (the app says so at the start, and names
+Google's privacy policy). The app keeps notes of its last starts in
+`Android/data/io.github.ariamokr.starship.view/files/logs`: how well it knew its place, how late the miniature was. No
+pictures.
 
 ## How it's built
 
@@ -100,6 +190,20 @@ fight with Granga too, apart from some late ones in the miniature's first second
   `VRPassthrough.h` (asks the headset to show the room). `patches/libultraship-ar.patch` draws for them: the picture behind
   a window, or a scene seen from outside, with soft edges and nothing around it. `VR_ARMode` in `src/engine/fox_vrstate.c`
   decides what is shown as a miniature, and `VR_MiniaturePlace` where in the level it stands.
+- `src/port/vr/VROutside.h` takes the pictures from outside, together with `outside_pictures.py` on the PC.
+- The live view: `src/port/vr/VRLive.h` draws the miniature once more for each picture of the tablet's camera, `LiveVideo.h` makes
+  a video of it with the headset's encoder, `LivePace.h` decides how much data that may be, and `LiveLink.h` describes how both
+  talk to each other.
+  `src/port/interpolation/OtherCamera.cpp` turns what faces the player's eyes to the tablet's camera there. The tablet's app is
+  in `view`: `CameraFeed.java` has the camera, `ArFeed.java` shares it with Google's AR service, `Whereabouts.java` knows where
+  the tablet is, `Rims.java` how far the paper of a marker goes, and `Painter.java` puts both pictures together, with `Shift.java`
+  for a miniature that was drawn for an earlier one. Its version for tests (`:view:assembleDebug`) can take files in place of
+  the camera, and imitate the AR service (`TestFeed.java`).
+- `src/port/vr/VREyes.h` and the game's `Eyes.java` find the markers with the headset's left camera: Java looks for them, and C++
+  knows where the head was at that moment. On the PC, `TEST_EYES=<file>` names the markers' corners in the room instead.
+- `markers` is for both apps: `Markers.java` finds the markers in a picture, `Table.java` works out where they are in the room
+  from the headset's and the tablet's views together, and `Tracker.java` follows the tablet's movement, with the AR service as
+  its guide if there is one.
 - `patches/libultraship-quest.patch` brings the library to Android, gives OpenGL ES the lights and the fade that Direct3D
   has, and makes the drawing code quicker, on the PC too.
 - The headset's way of drawing can be tested on a Windows PC with an OpenXR runtime that takes OpenGL: configure a separate

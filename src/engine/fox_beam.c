@@ -2505,6 +2505,7 @@ void PlayerShot_DrawAll(void) {
         gPlayerShots[i].index = i;
         if (gPlayerShots[i].obj.status != SHOT_FREE) {
             if (!((gReflectY < 0) && (gPlayerShots[i].obj.rot.x < -10.0f))) {
+                Display_FaceEyes(&gPlayerShots[i].obj.pos); // @ar
                 Matrix_Push(&gGfxMatrix);
                 PlayerShot_Draw(&gPlayerShots[i]);
                 Matrix_Pop(&gGfxMatrix);
@@ -2514,6 +2515,7 @@ void PlayerShot_DrawAll(void) {
             }
         }
     }
+    Display_FaceEyes(NULL);
     Pfx_BloomTag(PFX_BLOOM_AUTO);
     Pfx_GlowEnd();
 }

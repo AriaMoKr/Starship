@@ -29,13 +29,16 @@ s32 VR_InCutscene(void) {
     }
 }
 
-// @ar: AR: how the game would like to be in the player's own room now: 0 behind the window, 1 as a miniature, 2 as one that
-// shows more of the level, because the ship flies in every direction. (It's asked once in each step)
+// @ar: AR: how the game would like to be in the player's own room now: 0 behind the window, 1 as a miniature, 2 as one
+// that shows more of the level, because the ship flies in every direction, 3 as one in space: it has no ground, and
+// things come from above and below, too. (It's asked once in each step)
 s32 VR_ARMode(void) {
     static s32 sMode = 0;
 
-    // One level is made for it so far: Corneria, on rails and in the open, where its boss Granga is
-    if ((gGameState != GSTATE_PLAY) || (gPlayer == NULL) || gVersusMode || (gCurrentLevel != LEVEL_CORNERIA)) {
+    // Two levels are made for it so far: Corneria, on rails and in the open, where its boss Granga is, and Meteo. (Not
+    // its warp zone: that's all about the strange sky there, which only the window shows)
+    if ((gGameState != GSTATE_PLAY) || (gPlayer == NULL) || gVersusMode ||
+        ((gCurrentLevel != LEVEL_CORNERIA) && ((gCurrentLevel != LEVEL_METEO) || (gLevelPhase != 0)))) {
         sMode = 0;
     } else if ((gPlayState == PLAY_UPDATE) || (gPlayState == PLAY_PAUSE)) { // (before that gPlayer can hold garbage)
         switch (gPlayer[0].state) {
@@ -45,11 +48,18 @@ s32 VR_ARMode(void) {
             case PLAYERSTATE_U_TURN:
                 // (Inside the cockpit there would be nothing to see of it. In the open there is no cockpit, but the button
                 // for it still changes over to the window)
-                sMode = gPlayer[0].alternateView ? 0 : (gLevelMode == LEVELMODE_ALL_RANGE) ? 2 : 1;
+                sMode = gPlayer[0].alternateView              ? 0
+                        : (gLevelMode == LEVELMODE_ALL_RANGE) ? 2
+                        : (gLevelType == LEVELTYPE_SPACE)     ? 3
+                                                              : 1;
                 break;
             case PLAYERSTATE_LEVEL_COMPLETE:
-                // Granga's end still belongs to the fight. The window opens when the scene turns to the ships flying off
-                sMode = ((sMode == 2) && (gPlayer[0].csState < 2)) ? 2 : 0;
+                // The boss's end still belongs to the fight: Granga's, and that of Meteo's boss, whose explosion lasts
+                // until csTimer is over. The window opens when the scene turns to the ships flying off
+                if ((sMode == 1) || (gPlayer[0].csState > ((gCurrentLevel == LEVEL_METEO) ? 2 : 1)) ||
+                    ((gPlayer[0].csState == 2) && (gPlayer[0].csTimer == 0))) {
+                    sMode = 0;
+                }
                 break;
             case PLAYERSTATE_INIT:
             case PLAYERSTATE_NEXT: // as it was: the ship was shot down, or the level is over
@@ -63,6 +73,7 @@ s32 VR_ARMode(void) {
 }
 
 // @ar: Where the miniature stands in the level: which place on the ground is its origin, and how far it's turned (radians).
+// In space, where the ship flies up to 612 above the middle of its way and 544 below, the origin is a bit below that.
 // On rails that's the middle of the way. In the open it follows the ship, a little behind, and turns with it, so that the
 // ship always flies away from the player; when the boss is beaten, it stops at him. True: it's in the open
 bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
@@ -79,7 +90,8 @@ bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
         sTurn = 0.0f;
         sStep = gGameFrameCount;
         origin->x = player->xPath;
-        origin->y = origin->z = 0.0f;
+        origin->y = (gLevelType == LEVELTYPE_SPACE) ? player->yPath - 560.0f : 0.0f;
+        origin->z = 0.0f;
         *turn = 0.0f;
         return false;
     }
@@ -120,8 +132,33 @@ bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
     return true;
 }
 
+// @ar: The photo pause: the game stands still exactly as it is, to look around or to take pictures. There's no pause screen,
+// nothing disappears, and the miniature stays where it is. The headset's button for it (VR_PhotoButton) starts and ends it
+static bool sPhotoPause = false;
+
+// Play_Main asks in every step: whether the game stops now, or goes on
+bool VR_PhotoPauses(void) {
+    const bool pressed = VR_PhotoButton();
+
+    if (gPlayState != PLAY_PAUSE) {
+        sPhotoPause = pressed && (gPlayState == PLAY_UPDATE) && gPauseEnabled && !gCoopMode && !gVersusMode;
+        return sPhotoPause;
+    }
+    return sPhotoPause && pressed;
+}
+
+bool VR_PhotoPause(void) {
+    return sPhotoPause && (gPlayState == PLAY_PAUSE);
+}
+
+// @ar: Whether a level is being flown. (Also when the ship was shot down, and it begins once more)
+bool VR_InLevel(void) {
+    return gGameState == GSTATE_PLAY;
+}
+
+// The normal pause, with its screen
 s32 VR_Paused(void) {
-    return (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_PAUSE);
+    return (gGameState == GSTATE_PLAY) && (gPlayState == PLAY_PAUSE) && !sPhotoPause;
 }
 
 // @ar: AR, behind the window: what's drawn next is about things this far away from the camera. They sit right at the window

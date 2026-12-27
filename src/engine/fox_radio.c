@@ -546,19 +546,21 @@ void Radio_Draw(void) {
     u32 ret;
     s32 fakeTemp;
 
-    if ((gPlayState == PLAY_PAUSE) && (gGameState != GSTATE_ENDING)) {
+    const bool still = VR_PhotoPause(); // @ar: it stays, and stands still
+
+    if ((gPlayState == PLAY_PAUSE) && (gGameState != GSTATE_ENDING) && !still) {
         return;
     }
 
-    if (gRadioStateTimer > 0) {
+    if ((gRadioStateTimer > 0) && !still) {
         gRadioStateTimer--;
     }
 
-    if (gRadioMouthTimer > 0) {
+    if ((gRadioMouthTimer > 0) && !still) {
         gRadioMouthTimer--;
     }
 
-    switch (gRadioState) {
+    switch (still ? 0 : gRadioState) {
         case 100:
             D_radio_80178748 = 1;
             gCurrentRadioPortrait = RCID_1000;

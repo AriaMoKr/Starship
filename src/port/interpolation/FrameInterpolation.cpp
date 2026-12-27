@@ -437,6 +437,7 @@ void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
 }
 
 void FrameInterpolation_StartRecord(void) {
+    OtherCamera_NewStep(); // @ar
     previous_recording = move(current_recording);
     current_recording = {};
     current_path.clear();
@@ -544,6 +545,9 @@ void FrameInterpolation_RecordMarker(const char* file, int line) {
 }
 
 void FrameInterpolation_RecordMatrixPop(Matrix** matrix) {
+    if (matrix == &gGfxMatrix) { // @ar
+        OtherCamera_Pop(*matrix - 1);
+    }
     if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixPop).matrix_ptr = { matrix };
@@ -586,12 +590,14 @@ void FrameInterpolation_RecordMatrixMultVec3f(Matrix* matrix, Vec3f src, Vec3f d
 }
 
 void FrameInterpolation_RecordMatrixRotate1Coord(Matrix* matrix, u32 coord, f32 value, u8 mode) {
+    OtherCamera_Rotate(matrix, coord, value); // @ar
     if (!is_recording || !kRecordSteps)
         return;
     append(Op::MatrixRotate1Coord).matrix_rotate_1_coord = { matrix, coord, value, mode };
 }
 
 void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
+    OtherCamera_Finished(src, dest); // @ar
     if (!is_recording)
         return;
     append(Op::MatrixMtxFToMtx).matrix_mtxf_to_mtx = { *src, dest, 0.0f, 0.0f };

@@ -37,6 +37,41 @@ public class StarshipActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
     }
 
+    // The headset's cameras, for the live view on a tablet. The game's thread tells what it wants of them (VREyes.h)
+    private Eyes eyes;
+
+    public void eyes(int wish) {
+        runOnUiThread(() -> {
+            eyes = (eyes == null) ? new Eyes(this) : eyes;
+            eyes.want(wish);
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (eyes != null) {
+            eyes.paused(true);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (eyes != null) {
+            eyes.paused(false);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != Eyes.REQUEST) {
+            super.onRequestPermissionsResult(request, permissions, results);
+        } else if (eyes != null) {
+            eyes.answered();
+        }
+    }
+
     // Every start of the game gets a new process. Android would keep the old one and start the game a second time in
     // it, with the variables of the first run still set: it crashes then. So the process ends with the game, in both
     // ways that the game can end:

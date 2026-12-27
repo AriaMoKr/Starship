@@ -1463,6 +1463,9 @@ void HUD_PauseScreen_Update(void) {
 
     player = &gPlayer[gPlayerNum];
 
+    if (VR_PhotoPause()) { // @ar: no pause screen
+        return;
+    }
     if ((gPlayState == PLAY_PAUSE) && (gLevelStartStatusScreenTimer == 0) && !gVersusMode) {
         switch (sPauseScreenIwork[0]) {
             case 0:
@@ -2768,7 +2771,7 @@ void HUD_RadioDamage_DrawShared(void) {
     s32 b = 255;
     s32 alpha = 0;
 
-    if ((gPlayState == PLAY_PAUSE) || (gRadioState == 0) || (gRadioPortraitDrawnH < 1.0f)) {
+    if (((gPlayState == PLAY_PAUSE) && !VR_PhotoPause()) || (gRadioState == 0) || (gRadioPortraitDrawnH < 1.0f)) {
         return;
     }
     if (D_8016178C != 0) {

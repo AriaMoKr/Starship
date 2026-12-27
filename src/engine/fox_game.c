@@ -2079,11 +2079,10 @@ void Game_Update(void) {
         if (VR_Showing() != VR_SHOWS_AROUND) {
             gSPVRScreen(gMasterDisp++, 0);
         }
-        // @ar: around a miniature is no picture that could be filled. When the game fades to or from black or white, the
-        // miniature itself comes or goes; a flash of light (a boss's explosion too) and the red of a hit don't show
-        VR_SetMiniatureShare(((gScreenFlashTimer == 0) && (gFillScreenRed < gFillScreenGreen + 128) &&
-                              !((gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
-                                (gPlayer[0].state == PLAYERSTATE_LEVEL_COMPLETE)))
+        // @ar: around a miniature is no picture that could be filled. When the game fades to or from black, the
+        // miniature itself comes or goes. Flashes of light (bombs, a boss's explosion or its beam) and the red of a hit
+        // don't show
+        VR_SetMiniatureShare(((gFillScreenRed | gFillScreenGreen | gFillScreenBlue) == 0)
                                  ? 1.0f - CLAMP(gFillScreenAlpha, 0, 255) / 255.0f
                                  : 1.0f);
 

@@ -745,6 +745,7 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
     const auto monitorDuration = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / (std::max)(30u, GameEngine::Instance->GetInterpolationFPS())));
     bool monitorDrawn = false;
+    bool first = true;
 
     const int parts = (int)GameEngine::GetInterpolationFrameCount();
     do {
@@ -763,6 +764,12 @@ static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
             sHeadsetFrames++;
         } else {
             sHeadsetAway = true;
+        }
+        if (first) { // @ar: (the live view shows the end of the step)
+            interpreter->mInterpolationIndex = parts - 1;
+            VR::DrawLive(interpreter, commands, FrameInterpolation_OtherCamera(), tickEnd);
+            interpreter->mInterpolationIndex = part;
+            first = false;
         }
         if (Clock::now() - sLastMonitor >= monitorDuration * 0.9) {
             sLastMonitor = Clock::now();
