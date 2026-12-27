@@ -1,6 +1,6 @@
-**Star Fox 64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players on one PC. New: an app for the Quest 3 itself, which also puts the game into your own room (AR).**
+**Star Fox 64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players on one PC. There's also an app for the Quest 3 itself, which puts the game into your own room (AR). New: a tablet can show that live.**
 
-This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 with many fixes and a few new things. It isn't a release of RionRage or HarbourMasters.
+This is RionRage's Co-op Unleashed v1.0 with many fixes and some new things. It isn't a release of RionRage or HarbourMasters.
 
 > **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included.
 
@@ -11,10 +11,19 @@ This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 wit
 | Windows 10/11 | `…-Windows.zip` | 1 to 4 players, one of them in VR if you like |
 | Linux | `…-Linux.tar.gz` | 1 to 4 players, without VR |
 | Quest 3, without a PC | `…-Quest3.apk` | 1 player, in VR or in your own room |
+| Optional: an Android tablet or phone | `Starship-Live-View-…-Android.apk`, and `Starship-Live-View-markers.pdf` to print | An extra for the Quest 3: shows your table with the miniature live, and takes photos and videos |
 
-## New compared with v1.0
+## New in v1.2
 
-- **An app for the Quest 3**, without a PC. In your own room you fly through Corneria as a miniature on your table, the fight with its boss included; everything else plays in a 3D window.
+- **Starship Live View, an optional app for a tablet:** while you play in your own room, others see your table through the tablet, with the miniature on it, and can carry it around. It takes photos and videos of you, your room and the game in one picture.
+- **Meteo as a miniature:** its asteroids float all around your table, and its boss flies in over your head.
+- **Stopping for a picture:** on the Quest 3, Y stops the game exactly as it is, without a pause screen. X then hides the miniature from you, so that you can see the tablet.
+- **Pictures from outside** also work without the app: a phone beside the table takes the photo, and a tool on a PC adds the miniature.
+- **In VR the ground's pattern** no longer shakes or flickers at more than 60 pictures a second.
+
+## New compared with RionRage's v1.0
+
+- **An app for the Quest 3**, without a PC. In your own room, Corneria with its boss and Meteo are miniatures on your table; everything else plays in a 3D window.
 - **Enemies and hazards hit every player**, not only Player 1, and every player's final hits and extra lives count.
 - **Two crashes are fixed:** at Macbeth's boss, and a rare one in split screen.
 - **VR starts without SteamVR too**, for example with a Quest over Link, and the menus in the headset work. Hold the left stick down for half a second to open the menu.
@@ -29,12 +38,16 @@ This is the first release of this fork. It's RionRage's Co-op Unleashed v1.0 wit
 
 **Linux:** Unpack the archive, start `start.sh` and choose your ROM. It needs a system with glibc 2.39 or newer, such as Ubuntu 24.04, Debian 13 or later ones.
 
-**Quest 3:** The headset needs developer mode. Install the app with `adb install -r Starship-Co-op-v1.1-Quest3.apk`, start it once, and copy `sf64.o2r` to it. The PC version makes that file from your ROM. The steps are in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing).
+**Quest 3:** The headset needs developer mode. Install the app with `adb install -r Starship-Co-op-v1.2-Quest3.apk`, start it once, and copy `sf64.o2r` to it. The PC version makes that file from your ROM. The steps are in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing).
+
+**Tablet (optional):** Open `Starship-Live-View-v1.2-Android.apk` on it and allow the installation. It needs Android 10 or newer, the same Wi-Fi as the headset (5 GHz is best), and the four printed markers on your table. In the headset's menu, under AR, switch on "Live view on a tablet". The rest is in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#a-live-view-on-a-tablet).
 
 **Updating later:** unpack the new version over the old one. Settings, saves and game data stay.
 
 ## Good to know
 
-- Tested on Windows 11 and on a Quest 3, there also with the PC version over Link. Other headsets haven't been tried.
+- Tested on Windows 11 and on a Quest 3, there also with the PC version over Link, and the tablet's app on a Galaxy Tab S7. Other headsets and tablets haven't been tried.
+- The tablet's app is new. It draws the miniature over your hands, too, and its videos have no sound yet. If the device has Google Play Services for AR, the app uses that to follow its movement.
+- For the live view the headset asks whether the game may use its cameras. It only looks for the printed markers there, and only while the live view is on. Neither app sends a picture of your room anywhere.
 - The Linux version is new. So far it has only run on a test system without a real graphics card, so please say how it goes on yours.
 - The game writes a log into the `logs` folder beside it. It helps to find out what went wrong.

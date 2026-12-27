@@ -1,17 +1,18 @@
 # Changelog
 
-## Next version
+## v1.2 - AriaMoKr's fork (December 2026)
 
 - **AR on the Quest 3: Meteo is a miniature, too.** Its asteroids float all around your table, and its boss flies in over
   your head. The warp zone plays in the window.
 - **In the miniatures,** explosions and flames face your eyes, wherever they are beside you.
 - **Pictures from outside:** you, your room and the miniature in one picture. A phone or tablet beside the table takes the
   photo, and a tool on a PC adds the miniature as seen from there. See [android/README.md](android/README.md).
-- **A live view on a tablet:** while you play in AR, somebody else can look at your table through a tablet, carry it around, and
-  sees you, your room and the miniature in one picture, for photos and videos too. It's a small app of its own, for Android 10
-  and newer. The headset and the tablet find each other's place by four printed markers on the table, with their cameras. If
-  the tablet has Google Play Services for AR, that follows it through the room, and the miniature stays while no marker is to be
-  seen. See [android/README.md](android/README.md).
+- **A live view on a tablet, as an extra download (Starship Live View):** while you play in AR, somebody else can look
+  at your table through a tablet, carry it around, and sees you, your room and the miniature in one picture, for photos
+  and videos too. It's a small app of its own, for Android 10 and newer. The headset and the tablet find each other's
+  place by four printed markers on the table, with their cameras. If the tablet has Google Play Services for AR, that
+  follows it through the room, and the miniature stays while no marker is to be seen. See
+  [android/README.md](android/README.md).
 - **Stopping for a picture:** in the app for the Quest 3, Y stops the game exactly as it is, without the pause screen, and
   lets it go on. Meanwhile the grips move the miniature, and X hides it, to see the tablet with the live view. It stays hidden
   when the game goes on, until you press X again. ROB and the radio calls are on X alone there.
@@ -20,7 +21,7 @@
 
 ## v1.1 - AriaMoKr's fork (December 2026)
 
-The first release of this fork: RionRage's v1.0 with everything listed below. The versions before it, down to v0.9.0, are
+The first version of this fork: RionRage's v1.0 with everything listed below. The versions before it, down to v0.9.0, are
 RionRage's.
 
 ### New

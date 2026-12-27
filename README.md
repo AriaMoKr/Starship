@@ -53,6 +53,9 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
   players.
 - **It also runs on a Quest 3 itself**, without a PC: the same game as an app for the headset, for one player, in VR or in
   your own room (AR). See [android/README.md](android/README.md).
+- **Others can watch on a tablet.** While you play in AR, a tablet or phone shows your table with the miniature, live, and
+  takes photos and videos of you, your room and the game in one picture. See
+  [A live view on a tablet](android/README.md#a-live-view-on-a-tablet).
 
 ## VR and split screen at the same time
 
@@ -82,6 +85,7 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 | **Windows 10/11** | `Starship-Co-op-…-Windows.zip` | 1 to 4 players, one of them in VR if you like |
 | **Linux** | `Starship-Co-op-…-Linux.tar.gz` | 1 to 4 players, without VR. Hardly tried yet |
 | **Quest 3**, without a PC | `Starship-Co-op-…-Quest3.apk` | 1 player, in VR or in your own room (AR). [How to install it](android/README.md#installing) |
+| **Android tablet**, if you like | `Starship-Live-View-…-Android.apk` | An extra for the Quest 3: your table with the miniature, live. [How it works](android/README.md#a-live-view-on-a-tablet) |
 
 You can also [build it from source](#building-from-source).
 

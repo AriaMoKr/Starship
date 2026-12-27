@@ -174,8 +174,8 @@ jobs:
             gamecontrollerdb.txt
 
   # On a release branch only: packs the downloads and puts them into a draft on the Releases page. Only the owner sees that,
-  # until they press "Publish release" there; then GitHub also makes the tag. The app for the Quest is added to the draft by
-  # hand: headsets take an update only when it's signed with the same key, and that key isn't on GitHub.
+  # until they press "Publish release" there; then GitHub also makes the tag. The app for the Quest and the one for the tablet
+  # are added to the draft by hand: devices take an update only when it's signed with the same key, and that key isn't on GitHub.
   draft-release:
     if: startsWith(github.ref, 'refs/heads/release')
     needs: [ build-windows, build-linux ]
@@ -192,6 +192,7 @@ jobs:
         run: |
           python3 packaging/make_downloads.py windows built/starship-windows dist
           python3 packaging/make_downloads.py linux built/Starship-linux dist
+          python3 android/make_markers.py dist/Starship-Live-View-markers.pdf
       - name: Make or update the draft
         env:
           GH_TOKEN: ${{ github.token }}

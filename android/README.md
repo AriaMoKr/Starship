@@ -33,7 +33,7 @@ or the one you've built. The headset needs developer mode. Connect it with a USB
 headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r Starship-Co-op-v1.1-Quest3.apk
+adb install -r Starship-Co-op-v1.2-Quest3.apk
 ```
 
 The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
@@ -130,12 +130,15 @@ While you play, somebody else can look at your table through a tablet or phone, 
 one picture. They can carry it around, take photos and record videos. It has its own small app, "Starship Live View", and
 needs neither a PC nor the tool above. This is new, and has only been tried with a Quest 3 and a Galaxy Tab S7 yet.
 
-1. The tablet needs Android 10 or newer. `gradlew :view:assembleRelease` makes the app (what that needs is said under
-   [Building](#building)), and `adb install android/view/build/outputs/apk/release/view-release.apk` brings it to the
-   tablet.
-2. `python android/make_markers.py` makes `markers.pdf`: four markers to print, at their real size. Put them on the table where
-   the miniature is going to be, about 70 x 50 cm apart: they may lie under it. Then the tablet nearly always sees some of
-   them. They may be cut out along the black square, or stand (each sheet can be folded to a stand).
+1. The tablet needs Android 10 or newer. Take the app from the
+   [releases page](https://github.com/AriaMoKr/Starship/releases/latest) (`Starship-Live-View-…-Android.apk`), of the same
+   version as the one on the headset. Open it on the tablet and allow the installation, or connect the tablet by USB and use
+   `adb install -r`. `gradlew :view:assembleRelease` makes it from the source (what that needs is said under
+   [Building](#building)).
+2. Print the four markers at their real size: `Starship-Live-View-markers.pdf` from the same page, or
+   `python android/make_markers.py`. Put them on the table where the miniature is going to be, about 70 x 50 cm apart: they
+   may lie under it. Then the tablet nearly always sees some of them. They may be cut out along the black square, or stand
+   (each sheet can be folded to a stand).
 3. In the headset's menu, under AR, switch on "Live view on a tablet", and start the app on the tablet. Both have to be in
    the same Wi-Fi. They find each other.
 4. The first time, the headset asks whether the game may use its cameras (perhaps in two questions). It needs them to find
