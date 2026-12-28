@@ -2,6 +2,9 @@
 
   make_downloads.py windows <folder> <out folder>   the folder with Starship.exe -> Starship-Co-op-v<version>-Windows.zip
   make_downloads.py linux <folder> <out folder>     the folder with starship.appimage -> Starship-Co-op-v<version>-Linux.tar.gz
+  make_downloads.py android <folder> <out folder>   the folder android after its build -> the apps for the Quest and the tablet,
+                                                    looked through and named for a release. Needs Android's build tools
+                                                    (ANDROID_HOME) and Java
   make_downloads.py licenses <build folder>         writes packaging/THIRD-PARTY-LICENSES.txt again (needs a Windows build
                                                     folder; only when a library was added or updated)
 
@@ -20,6 +23,13 @@ import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = "Starship-Co-op"
+
+# Module of the Android project: its ID, and what's behind the version in the download's name
+APPS = {"app": ("io.github.ariamokr.starship", NAME, "Quest3"), "view": ("io.github.ariamokr.starship.view", "Starship-Live-View", "Android")}
+# The certificate (SHA-256) of the key that these apps are signed with. It isn't a secret, every one of them has it inside. A device
+# takes an update only from the same key: signed with another one, a release could never update anybody's app. Whoever makes
+# their own version needs an own key and an own ID, and puts them here
+APPS_KEY = "fc6703c4e99657ce91c4eef8a956226a1ed4a9bea06737c50734c55718f554e2"
 
 
 def read(*path):
@@ -40,6 +50,13 @@ def when():
         return int(time.time())
 
 
+def port_files(data):
+    """Stops if this starship.o2r isn't the port's own"""
+    inside = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    if not any(n.startswith("shaders/") for n in inside) or len(inside) > 50:
+        sys.exit(f"starship.o2r isn't the port's own file ({len(inside)} files in it)")
+
+
 def collect(folder, program):
     """Everything that belongs into a download: {name: contents}"""
     files = {n: read(folder, n) for n in (program, "config.yml", "gamecontrollerdb.txt", "starship.o2r")
@@ -49,9 +66,7 @@ def collect(folder, program):
             p = os.path.join(d, n)
             files[os.path.relpath(p, folder).replace("\\", "/")] = read(p)
     if "starship.o2r" in files:
-        inside = zipfile.ZipFile(io.BytesIO(files["starship.o2r"])).namelist()
-        if not any(n.startswith("shaders/") for n in inside) or len(inside) > 50:
-            sys.exit(f"starship.o2r isn't the port's own file ({len(inside)} files in it)")
+        port_files(files["starship.o2r"])
     for n in files:
         if n.startswith("assets/") and not n.endswith((".yaml", ".yml")):
             sys.exit(f"{n}: only the recipes for reading a ROM belong into assets")
@@ -91,6 +106,44 @@ def linux(folder, out):
     say(path, len(files))
 
 
+def tool(*command):
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        sys.exit(f"{os.path.basename(command[0])}: {(done.stderr or done.stdout).strip()[:1000]}")
+    return done.stdout
+
+
+def android(folder, out):
+    tools = sorted(os.listdir(os.path.join(os.environ["ANDROID_HOME"], "build-tools")))
+    tools = os.path.join(os.environ["ANDROID_HOME"], "build-tools", "34.0.0" if "34.0.0" in tools else tools[-1])
+    java = os.path.join(os.environ["JAVA_HOME"], "bin", "java") if os.environ.get("JAVA_HOME") else "java"
+    ready = []
+    for module, (ident, name, kind) in APPS.items():
+        path = os.path.join(folder, module, "build", "outputs", "apk", "release", f"{module}-release.apk")
+        about = tool(os.path.join(tools, "aapt2"), "dump", "badging", path)
+        is_it = re.search(r"^package: name='([^']*)' versionCode='\d+' versionName='([^']*)'", about, re.M)
+        if not is_it or is_it.groups() != (ident, version()):
+            sys.exit(f"{path}: {is_it and is_it.groups()} instead of {(ident, version())}")
+        if "application-debuggable" in about:
+            sys.exit(f"{path} is a debugging version")
+        signed = re.findall(r"certificate SHA-256 digest: (\w+)",
+                            tool(java, "-jar", os.path.join(tools, "lib", "apksigner.jar"), "verify", "--print-certs", path))
+        if set(signed) != {APPS_KEY}:
+            sys.exit(f"{path} is signed with another key than the apps that people have ({', '.join(signed)})")
+        with zipfile.ZipFile(path) as z:
+            strange = [n for n in z.namelist() if re.search(r"sf64|\.(z64|n64|v64|sav|ra0)$|\.cfg\.json$", n, re.I)]
+            if strange:
+                sys.exit(f"{path}: this doesn't belong into a download: {strange}")
+            if module == "app":
+                port_files(z.read("assets/starship.o2r"))
+            count = len(z.namelist())
+        ready.append((path, os.path.join(out, f"{name}-v{version()}-{kind}.apk"), count))
+    for path, to, count in ready:  # (all of them or none)
+        with open(to, "wb") as f:
+            f.write(read(path))
+        say(to, count)
+
+
 def licenses(build):
     share, deps = os.path.join(build, "vcpkg", "installed", "x64-windows-static", "share"), os.path.join(build, "_deps")
     found = [("libultraship", os.path.join(REPO, "libultraship", "LICENSE")),
@@ -119,9 +172,9 @@ def licenses(build):
 
 
 if __name__ == "__main__":
-    what = {"windows": windows, "linux": linux, "licenses": licenses}.get((sys.argv + [""])[1])
-    if what is None or len(sys.argv) != (4 if what in (windows, linux) else 3):
+    what = {"windows": windows, "linux": linux, "android": android, "licenses": licenses}.get((sys.argv + [""])[1])
+    if what is None or len(sys.argv) != (3 if what is licenses else 4):
         sys.exit(__doc__)
-    if what in (windows, linux):
+    if what is not licenses:
         os.makedirs(sys.argv[3], exist_ok=True)
     what(*sys.argv[2:])

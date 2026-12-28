@@ -266,10 +266,11 @@ The version is in `include/coop_version.h`. The in-game update check reads this 
 (`COOP_GITHUB_REPO` in that file) and offers only a release tagged newer than `v` + `COOP_VERSION`.
 
 **Making a release:** raise `COOP_VERSION`, write [CHANGELOG.md](CHANGELOG.md) and `packaging/RELEASE-NOTES.md`, and push a
-branch named `release/<version>`. GitHub then builds the downloads for Windows and Linux and puts them into a draft on the
-Releases page, which only the owner sees until they publish it. The Quest app is built on the PC that has its key and is
-added to the draft by hand. `packaging/make_downloads.py` packs the downloads; `packaging/make-release.ps1` and the
-installer in that folder are Co-op Unleashed's and aren't used here.
+branch named `release/<version>`. GitHub then builds the downloads for Windows and Linux and the apps for the Quest and the
+tablet, and puts them into a draft on the Releases page, which only the owner sees until they publish it. For the apps it needs
+their key, as the repository's secret `ANDROID_KEYSTORE` (see [android/README.md](android/README.md#building)).
+`packaging/make_downloads.py` packs the downloads; `packaging/make-release.ps1` and the installer in that folder are Co-op
+Unleashed's and aren't used here.
 
 ## Credits
 

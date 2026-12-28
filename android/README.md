@@ -23,8 +23,15 @@ picker, the choice of renderer, save states and the update check.
    The app is then `app/build/outputs/apk/release/app-release.apk`. CMake applies the patches to libultraship as on the PC,
    and downloads the libraries that a PC takes from its system or from vcpkg.
 
-The app is signed with the debug key of the computer that builds it (`~/.android/debug.keystore`). Keep that file: the
-headset accepts an update only from the same key, and removing the app first deletes its saves.
+The app is signed with the debug key of the computer that builds it (`~/.android/debug.keystore`). Keep that file, and keep it
+to yourself: the headset accepts an update only from the same key, and removing the app first deletes its saves.
+
+GitHub builds the apps, too, with `.github/workflows/main.yml` and without a cable or an SDK of your own. For apps that can
+update yours it needs the same key: `base64 -w0 ~/.android/debug.keystore` turns the file into text, which becomes the
+repository's secret `ANDROID_KEYSTORE` (Settings, Secrets and variables, Actions). A machine that does nothing else signs the
+apps with it, so the build itself never sees the key. Without that secret, the apps have a key that was made for that run only,
+and a release goes without them. A fork of this repository also needs IDs of its own, and names them and its key's certificate
+in `packaging/make_downloads.py`.
 
 ## Installing
 
