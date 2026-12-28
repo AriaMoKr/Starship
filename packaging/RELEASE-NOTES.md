@@ -1,4 +1,4 @@
-**Star Fox 64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players on one PC. There's also an app for the Quest 3 itself, which puts the game into your own room (AR). New: a tablet can show that live.**
+**Star Fox 64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players on one PC. There's also an app for the Quest 3 itself, which puts the game into your own room (AR), and a tablet can show that live.**
 
 This is RionRage's Co-op Unleashed v1.0 with many fixes and some new things. It isn't a release of RionRage or HarbourMasters.
 
@@ -12,6 +12,17 @@ This is RionRage's Co-op Unleashed v1.0 with many fixes and some new things. It 
 | Linux | `…-Linux.tar.gz` | 1 to 4 players, without VR |
 | Quest 3, without a PC | `…-Quest3.apk` | 1 player, in VR or in your own room |
 | Optional: an Android tablet or phone | `Starship-Live-View-…-Android.apk`, and `Starship-Live-View-markers.pdf` to print | An extra for the Quest 3: shows your table with the miniature live, and takes photos and videos |
+
+## New in v1.3
+
+This is for the Quest 3 with a tablet beside it. The game on the PC plays as in v1.2.
+
+- **Hold an Arwing between your fingers:** a hand in front of the miniature now stays in front of it in the tablet's picture.
+- **Videos have the game's sound.**
+- **Smoother, and freer:** the tablet's picture has more pictures a second, and it may stand in the middle of the level's way. Rocks and buildings no longer block its lens.
+- **Photos and videos are upright** when you hold the tablet upright.
+
+The two apps belong together: update the one on the Quest and the one on the tablet.
 
 ## New in v1.2
 
@@ -38,16 +49,18 @@ This is RionRage's Co-op Unleashed v1.0 with many fixes and some new things. It 
 
 **Linux:** Unpack the archive, start `start.sh` and choose your ROM. It needs a system with glibc 2.39 or newer, such as Ubuntu 24.04, Debian 13 or later ones.
 
-**Quest 3:** The headset needs developer mode. Install the app with `adb install -r Starship-Co-op-v1.2-Quest3.apk`, start it once, and copy `sf64.o2r` to it. The PC version makes that file from your ROM. The steps are in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing).
+**Quest 3:** The headset needs developer mode. Install the app with `adb install -r Starship-Co-op-v1.3-Quest3.apk`, start it once, and copy `sf64.o2r` to it. The PC version makes that file from your ROM. The steps are in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing).
 
-**Tablet (optional):** Open `Starship-Live-View-v1.2-Android.apk` on it and allow the installation. It needs Android 10 or newer, the same Wi-Fi as the headset (5 GHz is best), and the four printed markers on your table. In the headset's menu, under AR, switch on "Live view on a tablet". The rest is in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#a-live-view-on-a-tablet).
+**Tablet (optional):** Open `Starship-Live-View-v1.3-Android.apk` on it and allow the installation. It needs Android 10 or newer, the same Wi-Fi as the headset (5 GHz is best), and the four printed markers on your table. In the headset's menu, under AR, switch on "Live view on a tablet". The rest is in [android/README.md](https://github.com/AriaMoKr/Starship/blob/main/android/README.md#a-live-view-on-a-tablet).
 
 **Updating later:** unpack the new version over the old one. Settings, saves and game data stay.
 
 ## Good to know
 
 - Tested on Windows 11 and on a Quest 3, there also with the PC version over Link, and the tablet's app on a Galaxy Tab S7. Other headsets and tablets haven't been tried.
-- The tablet's app is new. It draws the miniature over your hands, too, and its videos have no sound yet. If the device has Google Play Services for AR, the app uses that to follow its movement.
+- The tablet finds bare hands by itself, with a model from Google that's part of the app. That's why it has 22 MB now. Sleeves and most other things are still covered by the miniature. The button "Hands" switches it off.
+- If the tablet has Google Play Services for AR, the app uses that to follow its movement. On a weak 2.4 GHz Wi-Fi the miniature can stand still or vanish for a moment.
+- While the game is paused, it's silent, and so is a video that you record then.
 - For the live view the headset asks whether the game may use its cameras. It only looks for the printed markers there, and only while the live view is on. Neither app sends a picture of your room anywhere.
 - The Linux version is new. So far it has only run on a test system without a real graphics card, so please say how it goes on yours.
 - The game writes a log into the `logs` folder beside it. It helps to find out what went wrong.
