@@ -91,7 +91,9 @@ final class ArFeed extends CameraFeed {
     }
 
     ArFeed(Context context, int displayTurn, Listener listener) throws CameraAccessException {
-        super(context, 0, displayTurn, listener);
+        // The service has pictures of its own beside the app's. Those are 16:9, and only with such ones for both the camera gives
+        // all 30 pictures a second. With 4:3 for the app a Galaxy Tab S7's gave 25
+        super(context, 0, displayTurn, true, listener);
         this.context = context.getApplicationContext();
         guided = true;
         gaveUp = true; // (its own exposure)

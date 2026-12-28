@@ -8,6 +8,25 @@ plugins {
 def coopVersion = (file('../../include/coop_version.h').text =~ /(?m)^#define COOP_VERSION "([\d.]+)"/)[0][1]
 def coopVersionCode = (coopVersion.tokenize('.')*.toInteger() + [0, 0, 0]).take(3).inject(0) { code, part -> code * 100 + part }
 
+// The model that finds hands in the camera's pictures (Hands.java): MediaPipe's "selfie multiclass", Google's, under the Apache
+// License 2.0. It has 16 MB, so it isn't in the repository: the first build gets it
+def model = file('models/selfie_multiclass_256x256.tflite')
+tasks.register('getModel') {
+    def from = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/' + model.name
+    def sum = 'c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0'
+    onlyIf { !model.exists() }
+    doLast {
+        def bytes = new URL(from).bytes
+        def its = java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        if (its != sum) {
+            throw new GradleException("${from} isn't the file that it was: ${its}")
+        }
+        model.parentFile.mkdirs()
+        model.bytes = bytes
+    }
+}
+preBuild.dependsOn 'getModel'
+
 android {
     namespace 'io.github.ariamokr.starship.view'
     compileSdk 35
@@ -23,6 +42,17 @@ android {
     sourceSets {
         main {
             java.srcDirs += '../markers/java' // (finding the markers: the game's app on the headset does that too)
+            assets.srcDirs += 'models'
+        }
+    }
+
+    androidResources {
+        noCompress 'tflite' // (it's read where it lies)
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true // (packed: that makes the download a third smaller)
         }
     }
 
@@ -30,11 +60,17 @@ android {
         debug {
             // For tests without a camera (src/debug). Android runs it as fast as the real one if it's not for a debugger
             debuggable false
+            ndk {
+                abiFilters 'arm64-v8a', 'x86_64' // (an emulator, too)
+            }
         }
         release {
             minifyEnabled false
             // For installing it over USB, as the game (../app/build.gradle)
             signingConfig signingConfigs.debug
+            ndk {
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
+            }
         }
     }
 
@@ -55,4 +91,9 @@ dependencies {
     // Google's AR service, for devices that have it: it follows them through the room (ArFeed). (The library only needs the
     // other one that it names while it's compiled itself)
     implementation('com.google.ar:core:1.58.0') { transitive = false }
+
+    // Google's LiteRT (once TensorFlow Lite) runs the model that finds hands. Not MediaPipe itself: that sends usage statistics
+    for (part in ['litert', 'litert-api', 'litert-gpu', 'litert-gpu-api']) {
+        implementation("com.google.ai.edge.litert:${part}:1.4.2") { transitive = false }
+    }
 }

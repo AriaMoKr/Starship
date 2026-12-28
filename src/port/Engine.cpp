@@ -631,6 +631,9 @@ void GameEngine::HandleAudioThread() {
 #endif
         AudioPlayerPlayFrame((u8*) audio_buffer,
                              num_audio_samples * (sizeof(int16_t) * num_audio_channels * AUDIO_FRAMES_PER_UPDATE));
+#ifdef VR_STANDALONE
+        VR::GameSound(audio_buffer, num_audio_samples * AUDIO_FRAMES_PER_UPDATE, num_audio_channels); // @ar
+#endif
         
         audio.processing = false;
         audio.cv_from_thread.notify_one();

@@ -34,8 +34,8 @@ final class Headset {
          * thread, as all of these) */
         void onSeen(Table.View view);
 
-        /** fits: the game there is new enough for this app */
-        void onVersion(boolean fits);
+        /** What the game there can do (LiveLink.h): this app needs 2, and the sound for a video comes from 4 on */
+        void onVersion(int version);
 
         /** worn: the player wears it, with the game in front of them. eyes: whether the game may use its cameras: "on", "off",
          * "asking", "denied", "none". miniature: there's one to be seen. photo: the game stands still for pictures. hidden: the
@@ -52,6 +52,12 @@ final class Headset {
 
         /** There's no miniature to be seen now */
         void onNothing();
+
+        /** The next part of the game's sound (FilmSound), after sendHear */
+        void onSound(byte[] data);
+
+        /** Where the player's ship, the headset and both controllers are in the room (null: it doesn't know) */
+        void onBody(double[] ship, double[] head, double[] left, double[] right);
 
         /** The player takes a picture (a click on the left stick). time: of that moment, by this tablet's clock */
         void onSnap(long time);
@@ -180,7 +186,7 @@ final class Headset {
             have = pictures = 0;
             bytes = lastPicture = longestWait = since = 0;
             outbox.clear();
-            send("HELO", new JSONObject().put("version", 3).put("name", name).toString());
+            send("HELO", new JSONObject().put("version", 4).put("name", name).toString());
             connected = true;
             settings.edit().putString("host", there.getAddress().getHostAddress()).putInt("port", there.getPort()).apply();
             listener.onConnected(true);
@@ -226,7 +232,7 @@ final class Headset {
         final ByteBuffer bytes = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         switch (type) {
             case "HELO":
-                listener.onVersion(new JSONObject(new String(data, StandardCharsets.UTF_8)).optInt("version", 1) >= 2);
+                listener.onVersion(new JSONObject(new String(data, StandardCharsets.UTF_8)).optInt("version", 1));
                 break;
             case "SEEN":
                 listener.onSeen(view(new JSONObject(new String(data, StandardCharsets.UTF_8))));
@@ -272,6 +278,14 @@ final class Headset {
                 lastPicture = 0;
                 listener.onNothing();
                 break;
+            case "SOUN":
+                listener.onSound(data);
+                break;
+            case "BODY": {
+                final JSONObject body = new JSONObject(new String(data, StandardCharsets.UTF_8));
+                listener.onBody(place(body, "ship"), place(body, "head"), place(body, "left"), place(body, "right"));
+                break;
+            }
             case "SNAP":
                 if (data.length >= 8) {
                     listener.onSnap(here(bytes.getLong(0)));
@@ -290,6 +304,10 @@ final class Headset {
             default: // (a newer game may say more)
                 break;
         }
+    }
+
+    private static double[] place(JSONObject body, String of) throws JSONException {
+        return body.isNull(of) ? null : numbers(body.getJSONArray(of), 3);
     }
 
     /** How the video comes, for the log */
@@ -396,6 +414,11 @@ final class Headset {
     /** The video's decoder needs a picture that's complete in itself */
     void sendLost() {
         say("LOST", "{}", false);
+    }
+
+    /** Whether the game's sound is needed */
+    void sendHear(boolean on) {
+        say("HEAR", "{\"on\": " + on + "}", false);
     }
 
     /** This device takes a photo in so many milliseconds (0: it doesn't any more) */

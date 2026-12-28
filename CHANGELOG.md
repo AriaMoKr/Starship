@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.3 - AriaMoKr's fork (December 2026)
+
+All of this is about the app for the Quest 3 and the one for the tablet, which belong together: update both. The game on the PC
+plays as in v1.2.
+
+- **Live view on a tablet: videos have the game's sound,** in time with the picture. (In a pause the game is silent.)
+- **Live view: a hand in front of the miniature stays in front of it,** so somebody can touch a ship for a photo. The tablet
+  finds bare hands in its camera's pictures by itself. "Hands" switches that off.
+- **Live view: smoother.** Beside Google's AR service the camera of a Galaxy Tab S7 now gives 28 to 30 pictures a second, where it
+  gave 25. For that they are 16:9 there. "Other camera" still has the taller ones.
+- **Live view:** the tablet may stand in the middle of the level's way. Cliffs and buildings between it and the ship are
+  lowered there, so that they no longer fill its picture.
+- **Live view:** the green aiming frames are only for the player now, and the patch over a marker no longer covers a hand that
+  lies on it, or slips off when the marker is seen from the side.
+- **Live view:** photos and videos are upright when the tablet is held upright.
+- **For whoever builds it:** GitHub builds both apps for a release, too, and signs them with the repository's own key. See
+  [android/README.md](android/README.md#building).
+
 ## v1.2 - AriaMoKr's fork (December 2026)
 
 - **AR on the Quest 3: Meteo is a miniature, too.** Its asteroids float all around your table, and its boss flies in over

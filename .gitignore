@@ -70,3 +70,4 @@ dist/
 /android/.gradle/
 /android/local.properties
 /android/app/.cxx/
+/android/view/models/

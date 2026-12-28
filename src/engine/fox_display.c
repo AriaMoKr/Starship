@@ -2341,7 +2341,9 @@ void Display_Update(void) {
     Stereo_Mark(STEREO_SCENE);
 
     Display_ActorMarks();
+    FrameInterpolation_OnlyForPlayer(true); // @ar: (who watches on a tablet doesn't aim)
     Display_LockOnIndicator();
+    FrameInterpolation_OnlyForPlayer(false);
 
     if (sDrawCockpit) {
         Stereo_Mark(STEREO_FLAT); // (so close to the eye that it would tear apart in 3D)
@@ -2353,7 +2355,9 @@ void Display_Update(void) {
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         if (sPlayersVisible[i]) {
             if (gShowReticles[i]) {
+                FrameInterpolation_OnlyForPlayer(true); // @ar
                 Display_Reticle(player);
+                FrameInterpolation_OnlyForPlayer(false);
             }
             if (player->form == FORM_LANDMASTER) {
                 Display_LandmasterMuzzleFlash(player);

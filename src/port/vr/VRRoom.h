@@ -16,6 +16,8 @@ extern "C" int32_t VR_ARMode(void);
 extern "C" int32_t VR_Paused(void);
 extern "C" bool VR_PhotoPause(void);
 extern "C" bool VR_InLevel(void);
+// Where the player's ship is in the miniature: game units, from its origin
+extern "C" void VR_MiniatureShip(float* x, float* y, float* z);
 
 namespace VR {
 namespace {
@@ -89,6 +91,10 @@ XrQuaternionf Multiply(const XrQuaternionf& a, const XrQuaternionf& b) {
 
 XrVector3f Minus(const XrVector3f& a, const XrVector3f& b) {
     return { a.x - b.x, a.y - b.y, a.z - b.z };
+}
+
+float Dot(const XrVector3f& a, const XrVector3f& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 XrVector3f Between(const XrPosef& a, const XrPosef& b) {
@@ -302,6 +308,9 @@ class Room {
             { 0.0f, -1.0f / extent.aboveSoft, 0.0f, extent.above / extent.aboveSoft },
         };
         memcpy(params.edges, edges, sizeof(edges));
+        if (outside) {
+            KeepLensFree(eye, view.fov, extent, unitsPerMeter, params.edges[5]);
+        }
         // How far away its farthest corner is, and a bit more for what flies beyond the edges
         const XrVector3f at = { eye.position.x * unitsPerMeter, eye.position.y * unitsPerMeter,
                                 eye.position.z * unitsPerMeter };
@@ -326,6 +335,54 @@ class Room {
         return params;
     }
 
+    // A camera can stand in the middle of the miniature. Then cliffs and buildings come right by its lens, and there'd be
+    // nothing else to see for seconds. So what's between it and the ship ends at a slope, which takes the place of the upper
+    // edge (nothing that's close to it reaches up there): the slope begins on the ground where the picture does, and leaves
+    // the picture just before the ship. What's farther away than that is as high as it is. From beside the miniature only
+    // what comes closer than a hand's width or two is cut off
+    void KeepLensFree(const XrPosef& lens, const XrFovf& fov, const Extent& extent, float unitsPerMeter,
+                      float edge[4]) const {
+        constexpr float kClosest = 0.2f, kSoft = 0.025f, kShip = 0.05f; // (meters)
+        const XrVector3f &at = lens.position, ahead = Rotate(lens.orientation, { 0.0f, 0.0f, -1.0f });
+        const float inside = (std::min)({ extent.side / unitsPerMeter - fabsf(at.x), extent.behind / unitsPerMeter - at.z,
+                                          extent.ahead / unitsPerMeter + at.z, extent.above / unitsPerMeter - at.y });
+        if (inside < -kClosest) {
+            return; // (nothing comes so close)
+        }
+        XrVector3f ship;
+        VR_MiniatureShip(&ship.x, &ship.y, &ship.z);
+        ship = Minus({ ship.x / unitsPerMeter, ship.y / unitsPerMeter, ship.z / unitsPerMeter }, at);
+        const bool sees = Dot(ahead, ship) > kShip;
+        XrVector3f across = ahead; // (the slope's own direction: away from the lens)
+        float away = kClosest;
+        if (extent.below < 500.0f) { // (in space there's no ground that would have to stay)
+            const float level = sqrtf(ahead.x * ahead.x + ahead.z * ahead.z);
+            if ((level < 0.3f) || (at.y < 0.03f)) {
+                return; // (it looks down from above, where nothing gets in its way; or it lies on the table)
+            }
+            const XrVector3f heading = { ahead.x / level, 0.0f, ahead.z / level };
+            const float down = atan2f(-ahead.y, level), lowest = down - fov.angleDown, highest = fov.angleUp - down;
+            // Along the ground, from below the lens
+            const float end = (std::min)(kClosest + 2.0f * (std::max)(inside, 0.0f),
+                                         sees ? Dot(heading, ship) - kShip : 0.35f);
+            const float begin = (std::min)(at.y / tanf((std::clamp)(lowest, 0.1f, 1.5f)) - kSoft * 1.4f, end - 0.05f);
+            const float high = (std::max)(at.y + end * tanf((std::clamp)(highest, -1.2f, 1.2f)), 0.05f);
+            const float steep = atan2f(high, end - begin);
+            across = { sinf(steep) * heading.x, -cosf(steep), sinf(steep) * heading.z };
+            away = sinf(steep) * begin + cosf(steep) * at.y;
+        }
+        if (sees) {
+            away = (std::min)(away, Dot(across, ship) - kShip);
+        }
+        if (away < 0.02f) {
+            return;
+        }
+        edge[0] = across.x / (kSoft * unitsPerMeter);
+        edge[1] = across.y / (kSoft * unitsPerMeter);
+        edge[2] = across.z / (kSoft * unitsPerMeter);
+        edge[3] = -(Dot(across, at) + away) / kSoft;
+    }
+
     // Where something in the room is, in the miniature (game units, from its origin)
     XrVector3f InMiniature(const XrVector3f& there) const {
         const Place place = Read(kMiniaturePlace);
@@ -333,6 +390,16 @@ class Room {
                                      Minus(there, { place.x, place.y, place.z }));
         const float unitsPerMeter = ExtentNow().unitsPerMeter / place.size;
         return { at.x * unitsPerMeter, at.y * unitsPerMeter, at.z * unitsPerMeter };
+    }
+    // Where the player's ship is, seen as part of the miniature: in the space that everything is drawn in
+    XrVector3f Ship() const {
+        const Place place = Read(kMiniaturePlace);
+        const float unitsPerMeter = ExtentNow().unitsPerMeter / place.size;
+        XrVector3f ship;
+        VR_MiniatureShip(&ship.x, &ship.y, &ship.z);
+        const XrVector3f at = Rotate(Turned(place.turn * kPi / 180.0f),
+                                     { ship.x / unitsPerMeter, ship.y / unitsPerMeter, ship.z / unitsPerMeter });
+        return { place.x + at.x, place.y + at.y, place.z + at.z };
     }
     // And the player's eyes
     XrVector3f Viewer() const {

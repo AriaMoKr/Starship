@@ -58,6 +58,7 @@ static void VrLog(bool error, const char* format, ...) {
 #include <Fast3D/interpreter.h>
 #include <Context.h>
 #include <window/gui/Gui.h>
+#include "port/interpolation/FrameInterpolation.h"
 #include <libultraship/bridge.h>
 
 namespace VR {
@@ -653,6 +654,26 @@ void Buzz(XrDuration duration) {
         xrApplyHapticFeedback(sState.session, &info, (XrHapticBaseHeader*)&vibration);
     }
 }
+
+// @ar: Where the player's hands are, for the live view: some belong in front of the miniature there
+void TellBody(XrTime time) {
+    if ((sRoom.Showing() != Fast::VRShow::Miniature) || !sLive.WantsBody()) {
+        return;
+    }
+    std::array<XrVector3f, 2> hands = {};
+    std::array<const XrVector3f*, 2> known = {};
+    for (int i = 0; i < 2; i++) {
+        XrSpaceLocation at = { XR_TYPE_SPACE_LOCATION };
+        if ((sState.holdSpaces[i] != XR_NULL_HANDLE) &&
+            XR_SUCCEEDED(xrLocateSpace(sState.holdSpaces[i], sState.localSpace, time, &at)) &&
+            ((at.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0)) {
+            hands[i] = sOutside.InRoom(at.pose.position);
+            known[i] = &hands[i];
+        }
+    }
+    sLive.Body(sOutside.InRoom(sRoom.Ship()), sOutside.InRoom(Between(sState.views[0].pose, sState.views[1].pose)), known[0],
+               known[1]);
+}
 #endif
 
 void UpdateInput(XrTime time) {
@@ -694,6 +715,7 @@ void UpdateInput(XrTime time) {
     sOutside.Locate(sState.localSpace, time);
     const float grips[2] = { GetFloat(sState.gripAction, left), GetFloat(sState.gripAction, right) };
     sRoom.Move(sState.localSpace, time, sState.holdSpaces, grips, sState.menuOpen || VR_Paused() || VR_PhotoPause());
+    TellBody(time);
 #endif
 
     if (sState.menuOpen) {
@@ -1413,7 +1435,9 @@ static void DrawFromOutside(Fast::Interpreter* interpreter, Gfx* commands,
     // of memory)
     interpreter->SetMsaaLevel(1);
     interpreter->StartFrame();
-    interpreter->Run(commands, mtxReplacements);
+    std::unordered_map<Mtx*, MtxF> matrices = mtxReplacements;
+    FrameInterpolation_LeaveOut(matrices);
+    interpreter->Run(commands, matrices);
     std::vector<uint8_t> pixels =
         sState.gfx.ReadPicture(interpreter->mGfxFrameBuffer, Outside::kWidth, Outside::kHeight);
     interpreter->SetVREye(nullptr);
@@ -1433,6 +1457,12 @@ static void DrawFromOutside(Fast::Interpreter* interpreter, Gfx* commands,
     sOutside.Save(std::move(pixels), std::move(facts));
 }
 #endif
+
+void GameSound(const int16_t* samples, int frames, int channels) {
+#ifdef VR_STANDALONE
+    sLive.Sound(samples, frames, channels);
+#endif
+}
 
 void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
               std::chrono::steady_clock::time_point time) {

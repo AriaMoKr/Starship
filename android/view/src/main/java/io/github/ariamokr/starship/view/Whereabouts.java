@@ -455,7 +455,7 @@ final class Whereabouts {
         }
         outlines = all;
         seenHere = here;
-        marks = marks(tracker.seen(), known, camera, picture);
+        marks = marks(tracker.seen(), known, camera, picture, fast(turned));
 
         // Does this tell something new about the markers?
         final Table.View view = tracker.view();
@@ -480,8 +480,8 @@ final class Whereabouts {
         return (turned == null) || (Algebra.length(turned) > 0.012);
     }
 
-    /** Those that are seen, and those that must be there */
-    private List<double[]> marks(Markers.Found[] seen, Table.Marker[] known, Camera camera, Picture picture) {
+    /** Those that are found, and those that must be there and can be seen: not those under a hand */
+    private List<double[]> marks(Markers.Found[] seen, Table.Marker[] known, Camera camera, Picture picture, boolean fast) {
         final List<double[]> all = new ArrayList<>();
         for (int i = 0; i < COUNT; i++) {
             double[] corners = null;
@@ -489,13 +489,24 @@ final class Whereabouts {
             if (seen[i] != null) {
                 corners = seen[i].corners.clone();
                 size = seen[i].size;
+                rims.shown(i);
             } else if ((camera != null) && (known[i] != null)) {
                 corners = new double[8];
                 final double[][] real = known[i].corners();
+                boolean inside = false;
                 for (int k = 0; (corners != null) && (k < 4); k++) {
                     corners = camera.pixel(real[k], corners, 2 * k) ? corners : null;
+                    inside |= (corners != null) && (corners[2 * k] > 0) && (corners[2 * k] < picture.width) &&
+                              (corners[2 * k + 1] > 0) && (corners[2 * k + 1] < picture.height);
                 }
                 size = known[i].size * camera.focal / Math.max(Algebra.far(known[i].place, camera.place), 0.1);
+                if (!inside) {
+                    rims.shown(i);
+                } else if (!fast && (corners != null)) {
+                    corners = rims.there(picture.gray, picture.width, picture.height, picture.row, i, corners);
+                } else if (!rims.isShown(i)) { // (a smeared picture tells nothing: it's as it was)
+                    corners = null;
+                }
             }
             for (int k = 0; (corners != null) && (k < 8); k++) {
                 corners[k] /= (k % 2 == 0) ? picture.width : picture.height;

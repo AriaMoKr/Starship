@@ -47,7 +47,7 @@ final class Painter {
     // For so long a miniature stands still when no other one comes
     private static final long OLDEST = 5000 * MILLISECOND;
     // For so long a picture for a video or a photo waits for its own one. (The camera's last 24 are kept: 0.8 seconds)
-    private static final long PATIENCE = 600 * MILLISECOND;
+    private static final long PATIENCE = 600 * MILLISECOND, HANDS_PATIENCE = 400 * MILLISECOND;
     // When it's only not known for so long from where the pictures were taken, they are left out: else the miniature would flicker
     private static final long BLINK = 250 * MILLISECOND;
 
@@ -110,12 +110,16 @@ final class Painter {
     private volatile long arrived; // the last miniature, by the clock
 
     private int compose, copy;
+    private InFront inFront; // the hands
+    private int inFrontTurn = -1;
     private long drawnPicture = Long.MIN_VALUE, drawnMiniature = Long.MIN_VALUE, drawnSince; // on the screen
     private long filmedMiniature = Long.MIN_VALUE; // the time of the last picture in the video that had a miniature
     // For the log: how it goes
     private int countPictures, countMiniatures, countFilmed, countExact;
     private final AtomicInteger missed = new AtomicInteger(); // the camera's pictures that nobody had time for
-    private long countSince, sumLate, sumApart, mostApart, sumWork, mostWork;
+    private long countSince, sumLate, sumApart, mostApart, sumWork, mostWork, sumHand;
+    private int countHands;
+    private boolean handShown; // in the picture drawn last
     private PictureTaker taker;
     private boolean takerWantsMiniature;
     private long takerTime, takerSince;
@@ -253,6 +257,17 @@ final class Painter {
                                                                                          0.7 * known.turn[2][2] });
             }
             draw();
+        });
+    }
+
+    /** Where a hand is in front of the miniature (Hands.Listener) */
+    void hands(Hands.Answer its) {
+        handler.post(() -> {
+            final CameraPicture picture = pictureAt(its.time);
+            if ((picture != null) && (picture.time == its.time)) {
+                inFront.add(its, picture.textures, sensor());
+                draw();
+            }
         });
     }
 
@@ -457,6 +472,7 @@ final class Painter {
             + "vec3 code(vec3 c) {\n"
             + "    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));\n"
             + "}\n"
+            + InFront.SHARP
             + "vec3 seen(vec2 from) {\n"
             + "    float bright = textureLod(y, from, 0.0).r;\n"
             + "    vec2 uv = vec2(textureLod(u, from, 0.0).r, textureLod(v, from, 0.0).r) - 128.0 / 255.0;\n"
@@ -498,6 +514,9 @@ final class Painter {
             + "    vec2 on = its.xy / max(its.z, 0.0001), rest = min(on, 1.0 - on);\n"
             + "    vec4 m = texture(miniature, on);\n"
             + "    float cover = m.a * strength * step(0.0, its.z) * smoothstep(0.0, 0.01, min(rest.x, rest.y));\n"
+            + "    if (cover > 0.0) {\n"
+            + "        cover *= 1.0 - inFront(at, vec3(textureLod(y, from, 0.0).r, textureLod(u, from, 0.0).r, textureLod(v, from, 0.0).r));\n"
+            + "    }\n"
             + "    vec3 there = clamp(m.rgb / max(m.a, 0.004), 0.0, 1.0);\n"
             + "    color = vec4((cover > 0.0) ? code(mix(light(room), light(there), cover)) : room, 1.0);\n"
             + "}\n");
@@ -509,6 +528,7 @@ final class Painter {
         final int[] vertices = new int[1];
         GLES30.glGenVertexArrays(1, vertices, 0);
         GLES30.glBindVertexArray(vertices[0]);
+        inFront = new InFront(text -> program(corners, text));
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
         check("start");
     }
@@ -624,8 +644,14 @@ final class Painter {
             System.arraycopy(from.pixel, 0, cameraPixel, 0, 3);
             check("textures for the camera");
             Log.i(TAG, "the camera's colors: " + from.pixel[1] + " bytes apart");
+            inFrontTurn = -1;
         }
         turn = from.turn;
+        if (turn != inFrontTurn) {
+            inFrontTurn = turn;
+            final boolean across = (turn % 180) == 0;
+            inFront.begin(across ? w : h, across ? h : w);
+        }
         final CameraPicture to = pictures[nextPicture];
         nextPicture = (nextPicture + 1) % CAMERA_PICTURES;
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
@@ -819,7 +845,8 @@ final class Painter {
                 return;
             }
             final boolean late = all || (now - next.time > PATIENCE);
-            if (!next.looked && !late) {
+            // (where the hands are is only worth to wait for while its own miniature is still there)
+            if ((!next.looked || (show && inFront.isComing(next.time) && (now - next.time < HANDS_PATIENCE))) && !late) {
                 return;
             }
             Miniature miniature = show ? exact(next) : null;
@@ -855,7 +882,7 @@ final class Painter {
         CameraPicture picture = null;
         Miniature miniature = null;
         if (show && takerWantsMiniature) {
-            if (!late && (lastMiniature < takerTime - EXACT)) { // (it's still on its way)
+            if (!late && ((lastMiniature < takerTime - EXACT) || inFront.isComing(takerTime))) { // (it's still on its way)
                 return;
             }
             for (CameraPicture one : pictures) {
@@ -888,7 +915,7 @@ final class Painter {
         if ((miniature == null) || (now - countSince > 20000 * MILLISECOND)) { // (it begins again)
             countPictures = countMiniatures = countFilmed = countExact = 0;
             countSince = now;
-            sumLate = sumApart = mostApart = sumWork = mostWork = 0;
+            sumLate = sumApart = mostApart = sumWork = mostWork = sumHand = countHands = 0;
             missed.set(0);
             return;
         }
@@ -898,25 +925,41 @@ final class Painter {
         sumApart += apart;
         mostApart = Math.max(mostApart, apart);
         sumWork += now - began;
+        sumHand += handShown ? inFront.apart : 0;
+        countHands += handShown ? 1 : 0;
         mostWork = Math.max(mostWork, now - began);
         if (now - countSince > 10000 * MILLISECOND) {
             final double seconds = (now - countSince) * 1e-9, each = 1e-6 / countPictures;
             Log.i(TAG, String.format(Locale.US, "Live: %.1f pictures a second, %.1f of the miniature; shown %.0f ms after it happened, "
                                                     + "the miniature %.0f ms older (%.0f at most); %.1f ms of work each (%.0f at most), "
-                                                    + "%d left out%s",
+                                                    + "%d left out%s%s",
                                      countPictures / seconds, countMiniatures / seconds, sumLate * each, sumApart * each,
                                      mostApart * 1e-6, sumWork * each, mostWork * 1e-6, missed.getAndSet(0),
                                      (countFilmed == 0) ? ""
                                                         : String.format(Locale.US, "; in the video %.1f a second, %d of %d with their own "
-                                                                                       + "miniature", countFilmed / seconds, countExact, countFilmed)));
+                                                                                       + "miniature", countFilmed / seconds, countExact, countFilmed),
+                                     (countHands == 0) ? ""
+                                                       : String.format(Locale.US, "; a hand in front in %d of %d, its outline %.0f ms apart",
+                                                                       countHands, countPictures, sumHand * 1e-6 / countHands)));
             check("live");
             countPictures = countMiniatures = countFilmed = countExact = 0;
             countSince = now;
-            sumLate = sumApart = mostApart = sumWork = mostWork = 0;
+            sumLate = sumApart = mostApart = sumWork = mostWork = sumHand = countHands = 0;
         }
     }
 
+    /** From the upright picture to the camera's own, as OpenGL wants it: column by column */
+    private float[] sensor() {
+        final float[] o = Upright.toSensor(turn, 0, 0), x = Upright.toSensor(turn, 1, 0), y = Upright.toSensor(turn, 0, 1);
+        return new float[] { x[0] - o[0], x[1] - o[1], 0, y[0] - o[0], y[1] - o[1], 0, o[0], o[1], 1 };
+    }
+
     private void draw(CameraPicture picture, Miniature miniature, int width, int height, float up) {
+        // (first of all: it draws somewhere else)
+        final int[] target = new int[1];
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, target, 0);
+        final boolean hand = handShown = (miniature != null) && inFront.find(picture.time, picture.textures, sensor());
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0]);
         final boolean across = (turn % 180) == 0;
         final int w = across ? cameraWidth : cameraHeight, h = across ? cameraHeight : cameraWidth;
         final double scale = Math.min((double) width / w, (double) height / h);
@@ -931,16 +974,8 @@ final class Painter {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,
                                  (k < 3) ? picture.textures[k] : (miniature == null) ? 0 : miniature.texture);
         }
-        final float[] way = new float[9];
-        final float[] o = Upright.toSensor(turn, 0, 0), x = Upright.toSensor(turn, 1, 0), y = Upright.toSensor(turn, 0, 1);
-        way[0] = x[0] - o[0];
-        way[1] = x[1] - o[1];
-        way[3] = y[0] - o[0];
-        way[4] = y[1] - o[1];
-        way[6] = o[0];
-        way[7] = o[1];
-        way[8] = 1;
-        GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(compose, "sensor"), 1, false, way, 0);
+        inFront.tell(compose, hand);
+        GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(compose, "sensor"), 1, false, sensor(), 0);
         paintOver((picture.marks != null) ? picture.marks : lastMarks, picture.marks != null);
         final float[] shift = (miniature == null) ? null : shift(picture, miniature);
         if (shift != null) {

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.hardware.camera2.CameraAccessException;
@@ -57,7 +58,7 @@ import java.util.Locale;
  * sends it over the home network.
  */
 public final class MainActivity extends Activity
-    implements Headset.Listener, Feed.Listener, Whereabouts.Listener, SurfaceHolder.Callback {
+    implements Headset.Listener, Feed.Listener, Whereabouts.Listener, Hands.Listener, SurfaceHolder.Callback {
     private static final String TAG = "StarshipView";
     private static final int ASK_CAMERA = 1;
     private static final long MILLISECOND = 1000000L;
@@ -66,7 +67,7 @@ public final class MainActivity extends Activity
     private SharedPreferences settings;
     private Overlay overlay;
     private LinearLayout usual, handButtons;
-    private Button filmButton, timerButton, done;
+    private Button filmButton, timerButton, handsButton, done;
     private TextView notice;
     private long started;
 
@@ -83,12 +84,16 @@ public final class MainActivity extends Activity
     private static final int MOST_FALLS = 2;
     private static boolean looked; // in this process
     private volatile String problem;
+    // Hands in front of the miniature. The model that finds them is Google's code, too: the same for it
+    private volatile Hands hands;
+    private boolean handsFailed;
+    private static final String HANDS = "hands", HANDS_RUN = "handsRun", HAND_FALLS = "handFalls";
     private WifiManager.MulticastLock hears;
     private WifiManager.WifiLock quick;
 
     // The connection
     private Headset headset;
-    private volatile boolean connected, hasPlaces, tooOld;
+    private volatile boolean connected, hasPlaces, tooOld, hasSound; // (hasSound: the game there can send it)
     private volatile boolean worn, miniature;   // the headset, and whether there's a miniature to be seen
     private volatile boolean photo, hidden;     // the game stands still for pictures; and the player has hidden the miniature
     private volatile long photoSince;           // since one of both has changed, by the clock
@@ -113,7 +118,7 @@ public final class MainActivity extends Activity
     private Camera handCamera;      // where it is by those, as long as it stands still
     private boolean aimed;          // the markers' places are known by that already
 
-    private Films.Film film;
+    private volatile Films.Film film; // (the headset's thread brings its sound)
     private boolean filmStarting;
     private long filmSince;
 
@@ -140,6 +145,7 @@ public final class MainActivity extends Activity
         button(usual, "Photo", v -> shoot());
         timerButton = button(usual, "", v -> nextTimer());
         filmButton = button(usual, "Video", v -> toggleFilm());
+        handsButton = button(usual, "", v -> toggleHands());
         button(usual, "Set by\nhand", v -> beginByHand());
         button(usual, "Other\ncamera", v -> nextCamera());
         handButtons = bar(root);
@@ -155,7 +161,11 @@ public final class MainActivity extends Activity
         Journal.begin(this);
         if (!looked) {
             looked = true;
-            if (settings.getBoolean(RUNS, false)) {
+            if (settings.getBoolean(HANDS_RUN, false)) { // (it begins later than the service, so that isn't it)
+                final int falls = settings.getInt(HAND_FALLS, 0) + 1;
+                settings.edit().putBoolean(RUNS, false).putBoolean(HANDS_RUN, false).putInt(HAND_FALLS, falls).apply();
+                Log.w(TAG, "the app ended suddenly while it was looking for hands, " + falls + " times in a row");
+            } else if (settings.getBoolean(RUNS, false)) {
                 final int falls = settings.getInt(FALLS, 0) + 1;
                 settings.edit().putBoolean(RUNS, false).putInt(FALLS, falls).apply();
                 Log.w(TAG, "the app ended suddenly while the AR service was running, " + falls + " times in a row");
@@ -166,6 +176,12 @@ public final class MainActivity extends Activity
             final String text = "Google's AR service has ended this app twice. It goes on without it. \"Other camera\" tries it again";
             Toast.makeText(this, text, Toast.LENGTH_LONG).show();
         }
+        if (settings.getInt(HAND_FALLS, 0) >= MOST_FALLS) {
+            handsFailed = true;
+            final String text = "Looking for hands has ended this app twice. It goes on without that. \"Hands\" tries it again";
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+        }
+        tellHands();
 
         getSystemService(DisplayManager.class).registerDisplayListener(turned, main);
     }
@@ -210,9 +226,9 @@ public final class MainActivity extends Activity
     }
 
     private Button button(LinearLayout bar, String text, View.OnClickListener click) {
-        // (five of them have to fit above each other, on a phone too)
+        // (six of them have to fit above each other, on a phone too)
         final int gap = (getResources().getConfiguration().screenHeightDp < 540) ? 3 : 9;
-        final int size = Math.min(84, (getResources().getConfiguration().screenHeightDp - 8) / 5 - 2 * gap);
+        final int size = Math.min(84, (getResources().getConfiguration().screenHeightDp - 8) / 6 - 2 * gap);
         final Button button = new Button(this);
         button.setText(text);
         button.setAllCaps(false);
@@ -265,6 +281,7 @@ public final class MainActivity extends Activity
         }
         motion = new Motion(this);
         whereabouts = new Whereabouts(motion, this);
+        startHands();
         startFeed();
         final WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
         hears = wifi.createMulticastLock(TAG); // (else a tablet may not listen to calls to everybody)
@@ -297,6 +314,7 @@ public final class MainActivity extends Activity
         headset = null;
         closeFeed();
         feed = null;
+        stopHands();
         whereabouts.stop();
         whereabouts = null;
         motion.stop();
@@ -431,7 +449,7 @@ public final class MainActivity extends Activity
             } else {
                 source = chosen(sources());
                 feed = (source == GUIDED) ? new ArFeed(this, feedDisplayTurn, this)
-                                          : new CameraFeed(this, source, feedDisplayTurn, this);
+                                          : new CameraFeed(this, source, feedDisplayTurn, false, this);
                 if (source == GUIDED) {
                     settings.edit().putBoolean(RUNS, true).commit(); // (at once: afterwards it may be too late)
                 }
@@ -566,6 +584,10 @@ public final class MainActivity extends Activity
         if ((from != null) && (to != null) && (where != null)) {
             to.cameraPicture(image, time, from.turn);
             where.picture(image, time);
+            final Hands finder = hands;
+            if (finder != null) {
+                finder.picture(image, time, from.turn);
+            }
         }
         image.close();
     }
@@ -583,6 +605,70 @@ public final class MainActivity extends Activity
         problem = newProblem;
         Log.w(TAG, newProblem);
         main.post(this::tell);
+    }
+
+    // ---- hands in front of the miniature
+
+    private void startHands() {
+        if (!handsFailed && settings.getBoolean(HANDS, true)) {
+            hands = new Hands(this, this);
+        }
+    }
+
+    private void stopHands() {
+        final Hands finder = hands;
+        hands = null;
+        if (finder != null) {
+            finder.stop();
+            settings.edit().putBoolean(HANDS_RUN, false).putInt(HAND_FALLS, 0).apply(); // (it has got this far: all is well)
+        }
+    }
+
+    private void toggleHands() {
+        final boolean on = !settings.getBoolean(HANDS, true) || handsFailed;
+        settings.edit().putBoolean(HANDS, on).putInt(HAND_FALLS, 0).apply();
+        handsFailed = false;
+        if (painter != null) {
+            stopHands();
+            startHands();
+        }
+        tellHands();
+        Toast.makeText(this, on ? "Hands in front of the miniature are shown there" : "The miniature is drawn over everything",
+                       Toast.LENGTH_SHORT).show();
+    }
+
+    private void tellHands() {
+        handsButton.setText((settings.getBoolean(HANDS, true) && !handsFailed) ? "Hands\non" : "Hands\noff");
+    }
+
+    @Override
+    public void onHandsBegin() {
+        settings.edit().putBoolean(HANDS_RUN, true).commit(); // (at once: afterwards it may be too late)
+    }
+
+    @Override
+    public void onHands(Hands.Answer its) {
+        final Painter to = painter;
+        if (to != null) {
+            to.hands(its);
+        }
+    }
+
+    @Override
+    public void onHandsLost(String why) {
+        main.post(() -> {
+            handsFailed = true; // (until the app is started again)
+            stopHands();
+            tellHands();
+        });
+    }
+
+    @Override
+    public void onBody(double[] ship, double[] head, double[] left, double[] right) {
+        final Hands finder = hands;
+        if (finder != null) {
+            finder.body(ship, head, left, right);
+        }
     }
 
     // ---- where this tablet is, in the thread that works it out
@@ -614,6 +700,11 @@ public final class MainActivity extends Activity
         final Painter picture = painter;
         if (picture != null) {
             picture.place(time, camera, where.middle());
+        }
+        final Hands finder = hands;
+        if (finder != null) {
+            finder.place(camera, time);
+            finder.want((camera != null) && (lastVideo != 0));
         }
         if (!connected || (camera == null)) {
             return;
@@ -673,7 +764,7 @@ public final class MainActivity extends Activity
         askedOften = null;
         said = "";
         room = NO_ROOM;
-        tooOld = false;
+        tooOld = hasSound = false;
         final Whereabouts where = whereabouts;
         if (!on) {
             hasPlaces = worn = miniature = photo = hidden = false;
@@ -696,9 +787,23 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onVersion(boolean fits) {
-        tooOld = !fits;
-        main.post(this::tell);
+    public void onVersion(int version) {
+        tooOld = version < 2;
+        hasSound = version >= 4;
+        main.post(() -> {
+            if ((film != null) && (film.sound != null) && (headset != null)) {
+                headset.sendHear(true); // (it's there again: the video goes on)
+            }
+            tell();
+        });
+    }
+
+    @Override
+    public void onSound(byte[] data) {
+        final Films.Film one = film;
+        if ((one != null) && (one.sound != null)) {
+            one.sound.add(data, System.nanoTime());
+        }
     }
 
     @Override
@@ -1110,16 +1215,36 @@ public final class MainActivity extends Activity
         }
     }
 
+    /** How far a picture of this time has to be turned to the right so that what's up in the room is up in it: the screen stays
+     * across when somebody holds this device upright */
+    private int uprightAt(long time) {
+        final Feed from = feed;
+        final Motion moved = motion;
+        final double[] up = ((from == null) || (from.axes == null) || (moved == null)) ? null : moved.up(time, from.axes);
+        if (up == null) {
+            return 0;
+        }
+        final double a = Math.toRadians(from.turn), x = up[0] * Math.cos(a) + up[1] * Math.sin(a),
+                     y = up[1] * Math.cos(a) - up[0] * Math.sin(a);
+        // (looking straight down there's nothing to go by)
+        return ((Math.hypot(x, y) < 0.35) || (Math.abs(x) < 1.4 * Math.abs(y))) ? 0 : (x > 0) ? 270 : 90;
+    }
+
     /** time: as the picture was then (0: now) */
     private void takePhoto(long time) {
         if (painter == null) {
             return;
         }
         final Context context = getApplicationContext();
+        final int turn = uprightAt(time);
         painter.takePicture(true, time, picture -> new Thread(() -> {
             String text;
             try {
-                text = "Saved in the gallery: " + Films.savePhoto(context, picture);
+                final Matrix way = new Matrix();
+                way.setRotate(turn);
+                final Bitmap upright = (turn == 0) ? picture
+                                                   : Bitmap.createBitmap(picture, 0, 0, picture.getWidth(), picture.getHeight(), way, true);
+                text = "Saved in the gallery: " + Films.savePhoto(context, upright);
             } catch (IOException e) {
                 Log.e(TAG, "photo", e);
                 text = "The photo could not be saved";
@@ -1141,12 +1266,18 @@ public final class MainActivity extends Activity
         final Painter from = painter;
         final boolean across = (feed.turn % 180) == 0;
         final int width = across ? feed.width : feed.height, height = across ? feed.height : feed.width;
+        final int turn = uprightAt(0);
+        final boolean withSound = hasSound;
+        if (withSound) {
+            headset.sendHear(true);
+        }
         new Thread(() -> {
             Films.Film started = null;
             for (int most : new int[] { 1920, 1440, 960 }) { // (not every device records the largest)
                 final double scale = Math.min(1, (double) most / Math.max(width, height));
                 try {
-                    started = new Films.Film(this, (int) (width * scale) & ~15, (int) (height * scale) & ~7);
+                    started = new Films.Film(this, (int) (width * scale) & ~15, (int) (height * scale) & ~7,
+                                                 turn, withSound);
                     break;
                 } catch (IOException e) {
                     Log.w(TAG, "no video with " + most, e);
@@ -1164,6 +1295,7 @@ public final class MainActivity extends Activity
                     filmSince = System.nanoTime();
                     painter.setFilm(film.surface, film.width, film.height);
                 }
+                noSound();
             });
         }, "film").start();
     }
@@ -1180,8 +1312,18 @@ public final class MainActivity extends Activity
         new Thread(() -> {
             final String text =
                 finished.stop() ? "Saved in the gallery: " + finished.name : "The video was too short to be saved";
-            main.post(() -> Toast.makeText(context, text, Toast.LENGTH_SHORT).show());
+            main.post(() -> {
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show();
+                noSound();
+            });
         }, "film").start();
+    }
+
+    /** The game needn't send its sound any more, if there's no video now */
+    private void noSound() {
+        if ((film == null) && !filmStarting && hasSound && (headset != null)) {
+            headset.sendHear(false);
+        }
     }
 
     private void beginByHand() {

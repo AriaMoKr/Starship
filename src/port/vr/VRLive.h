@@ -9,6 +9,7 @@
 
 #include "LiveLink.h"
 #include "LivePace.h"
+#include "LiveSound.h"
 #include "LiveVideo.h"
 
 #include <atomic>
@@ -102,13 +103,14 @@ class Live {
             soon = -1;
             sent = told = nullptr;
             version = 1;
+            hears = false;
             often = true;
             unable = false;
             fails = 0;
             StopVideo();
             pace = LivePace{};
             VR_LOG_INFO("Live: a tablet has called");
-            link.Send("HELO", nlohmann::json{ { "version", 3 }, { "name", "Star Fox" } }.dump());
+            link.Send("HELO", nlohmann::json{ { "version", 4 }, { "name", "Star Fox" } }.dump());
         }
         if (sent != places) {
             sent = places;
@@ -248,10 +250,46 @@ class Live {
         std::lock_guard<std::mutex> lock(idsLock);
         if (hasId) {
             ids[when / 1000] = id; // (a video counts in microseconds)
+            drawn = id;
+            drawnAt = made;
         }
         while (ids.size() > 64) {
             ids.erase(ids.begin());
         }
+    }
+    // The game has made the next part of its sound. (Its sound's thread says that: the step's picture has been drawn by then)
+    void Sound(const int16_t* samples, int frames, int channels) {
+        const int64_t first = made;
+        made = first + frames; // (nobody else changes it)
+        if (!hears || !link.Connected()) {
+            sound.Reset();
+            return;
+        }
+        int64_t last = 0, at = 0;
+        {
+            std::lock_guard<std::mutex> lock(idsLock);
+            last = drawn;
+            at = drawnAt;
+        }
+        link.Send("SOUN", sound.Pack(samples, frames, channels, first, last, at));
+    }
+    // Whether the tablet should hear once more where the player's hands are. (Then Body has to follow)
+    bool WantsBody() {
+        const auto now = std::chrono::steady_clock::now();
+        if ((version < 4) || !shown || !Watching() || (now - bodySince < std::chrono::milliseconds(60))) {
+            return false;
+        }
+        bodySince = now;
+        return true;
+    }
+    // In the room. nullptr: nobody knows
+    void Body(const XrVector3f& ship, const XrVector3f& head, const XrVector3f* left, const XrVector3f* right) {
+        const auto at = [](const XrVector3f* place) {
+            return (place == nullptr) ? nlohmann::json() : nlohmann::json{ place->x, place->y, place->z };
+        };
+        link.Send("BODY", nlohmann::json{
+                              { "ship", at(&ship) }, { "head", at(&head) }, { "left", at(left) }, { "right", at(right) } }
+                              .dump());
     }
     // The player takes a picture (a click on the left stick): the tablet keeps its own of this moment
     void Snap() {
@@ -361,7 +399,9 @@ class Live {
         videoWidth = videoHeight = wishedWidth = wishedHeight = 0;
         known = shown = hasId = false;
         views.clear();
+        std::lock_guard<std::mutex> lock(idsLock);
         ids.clear(); // (the encoder's thread has ended)
+        drawn = 0;
     }
 
     void Take(const LiveLink::Message& message) {
@@ -383,6 +423,10 @@ class Live {
         } else if (message.type == "LOOK") {
             const auto it = j.find("often");
             often = (it == j.end()) || !it->is_boolean() || it->get<bool>();
+        } else if (message.type == "HEAR") {
+            const auto it = j.find("on");
+            hears = (it != j.end()) && it->is_boolean() && it->get<bool>();
+            VR_LOG_INFO("Live: %s", hears ? "it wants the sound" : "it doesn't want the sound any more");
         } else if (message.type == "SOON") {
             const auto it = j.find("ms");
             soon = ((it != j.end()) && it->is_number_integer()) ? (std::clamp)(it->get<int>(), 0, 60000) : -1;
@@ -500,12 +544,16 @@ class Live {
     bool known = false; // the tablet has told where its camera is
     bool shown = false; // the last thing that it got was a picture
     static constexpr std::chrono::milliseconds kGood{ 300 };
-    std::chrono::steady_clock::time_point viewSince;
+    std::chrono::steady_clock::time_point viewSince, bodySince;
     std::deque<View> views; // places that haven't had their picture yet
     std::mutex idsLock;
     bool hasId = false; // its place is that of one of its pictures: this one
     int64_t id = 0;
     std::map<int64_t, int64_t> ids; // of the pictures that the encoder has: their time, and for which of the tablet's
+    int64_t drawn = 0, drawnAt = 0; // the last one of those (0: none), and how much of the sound had been made then
+    std::atomic<int64_t> made{ 0 };
+    std::atomic<bool> hears{ false }; // the tablet wants the sound
+    LiveSound sound;
     XrPosef camera = {};
     XrFovf fov = {};
     int width = 0, height = 0, videoWidth = 0, videoHeight = 0, wishedWidth = 0, wishedHeight = 0;

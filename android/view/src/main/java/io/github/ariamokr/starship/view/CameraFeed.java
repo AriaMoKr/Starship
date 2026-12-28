@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** This tablet's camera: its pictures as they come from the sensor, 4:3, about 30 a second. (ArFeed: with an AR service beside
+/** This tablet's camera: its pictures as they come from the sensor, 4:3, 30 a second. (ArFeed: 16:9, with an AR service beside
  * it) */
 class CameraFeed extends Feed {
     private final CameraManager manager;
@@ -76,8 +76,9 @@ class CameraFeed extends Feed {
         return back;
     }
 
-    /** number: which one of all(). displayTurn: how far the screen is turned from its natural position (0, 90, 180, 270) */
-    CameraFeed(Context context, int number, int displayTurn, Listener listener) throws CameraAccessException {
+    /** number: which one of all(). displayTurn: how far the screen is turned from its natural position (0, 90, 180, 270). wide:
+     * the pictures are to be 16:9 */
+    CameraFeed(Context context, int number, int displayTurn, boolean wide, Listener listener) throws CameraAccessException {
         this.listener = listener;
         manager = context.getSystemService(CameraManager.class);
         final List<String> all = all(context);
@@ -95,7 +96,8 @@ class CameraFeed extends Feed {
         final Integer source = c.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
         realTime = (source != null) && (source == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME);
 
-        final Size size = size(c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP));
+        final StreamConfigurationMap map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        final Size size = size(map, wide);
         width = size.getWidth();
         height = size.getHeight();
         focal = focal(c);
@@ -116,19 +118,20 @@ class CameraFeed extends Feed {
         turn = isFront ? (upright + displayTurn) % 360 : (upright - displayTurn + 360) % 360;
     }
 
-    /** The largest 4:3 one up to 1920 x 1440 */
-    private static Size size(StreamConfigurationMap map) {
+    /** The largest one of this shape up to 1920 x 1440, or 1920 x 1080 */
+    private static Size size(StreamConfigurationMap map, boolean wide) {
         Size best = null;
         if (map != null) {
             for (Size one : map.getOutputSizes(ImageFormat.YUV_420_888)) {
-                final boolean fits = (one.getWidth() * 3 == one.getHeight() * 4) && (one.getWidth() <= 1920) &&
+                final boolean fits = (one.getWidth() * (wide ? 9 : 3) == one.getHeight() * (wide ? 16 : 4)) &&
+                                     (one.getWidth() <= 1920) &&
                                      (map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, one) <= 34000000L);
                 if (fits && ((best == null) || (one.getWidth() > best.getWidth()))) {
                     best = one;
                 }
             }
         }
-        return (best == null) ? new Size(640, 480) : best;
+        return (best != null) ? best : wide ? size(map, false) : new Size(640, 480);
     }
 
     private double focal(CameraCharacteristics c) {

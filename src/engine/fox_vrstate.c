@@ -76,7 +76,7 @@ s32 VR_ARMode(void) {
 // In space, where the ship flies up to 612 above the middle of its way and 544 below, the origin is a bit below that.
 // On rails that's the middle of the way. In the open it follows the ship, a little behind, and turns with it, so that the
 // ship always flies away from the player; when the boss is beaten, it stops at him. True: it's in the open
-bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
+static bool VR_MiniaturePlaceNow(Vec3f* origin, f32* turn) {
     static Vec3f sBehind;   // how far it's behind the ship
     static f32 sTurn;       // degrees
     static s32 sStep = -10; // when it was asked last
@@ -130,6 +130,34 @@ bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
     origin->z = shipZ - sBehind.z;
     *turn = sTurn * M_DTOR;
     return true;
+}
+
+// (what it was last time)
+static Vec3f sMiniatureOrigin;
+static f32 sMiniatureTurn;
+
+bool VR_MiniaturePlace(Vec3f* origin, f32* turn) {
+    const bool open = VR_MiniaturePlaceNow(origin, turn);
+
+    sMiniatureOrigin = *origin;
+    sMiniatureTurn = *turn;
+    return open;
+}
+
+// @ar: Where the player's ship is in the miniature: from its origin, and turned as that is
+void VR_MiniatureShip(f32* x, f32* y, f32* z) {
+    f32 toX = 0.0f;
+    f32 toY = 300.0f;
+    f32 toZ = 0.0f;
+
+    if ((gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
+        toX = gPlayer[0].pos.x - sMiniatureOrigin.x;
+        toY = gPlayer[0].pos.y - sMiniatureOrigin.y;
+        toZ = gPlayer[0].trueZpos + gPlayer[0].zPath - sMiniatureOrigin.z;
+    }
+    *x = toX * cosf(sMiniatureTurn) - toZ * sinf(sMiniatureTurn);
+    *y = toY;
+    *z = toX * sinf(sMiniatureTurn) + toZ * cosf(sMiniatureTurn);
 }
 
 // @ar: The photo pause: the game stands still exactly as it is, to look around or to take pictures. There's no pause screen,

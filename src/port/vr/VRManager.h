@@ -47,6 +47,8 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
 // time). Once in each of the game's steps, after its first headset frame
 void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
               std::chrono::steady_clock::time_point time);
+// ... and the game's sound for it, as soon as it's made: so many frames, with so many samples in each of them (channels)
+void GameSound(const int16_t* samples, int frames, int channels);
 // Called once per game frame, after its headset frames
 void EndGameFrame();
 // The left eye's last picture (an ID3D11ShaderResourceView*) and its size, for the monitor (OpenGL: always nullptr)

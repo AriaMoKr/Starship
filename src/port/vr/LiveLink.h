@@ -18,6 +18,12 @@
 //   VIDE a picture of it: the id of the VIEW that it was drawn for (8 bytes; without one the time, see Now), whether it needs
 //        no earlier picture (1 byte), and the picture. NONE: there's nothing to see now. A tablet of version 3 gets pictures
 //        that need no earlier one only at the beginning and when it asks for one (LOST), and one of version 2 every 2 seconds
+//   SOUN (to version 4, while it wants to HEAR) the next part of the game's sound, see LiveSound.h: the count of its first
+//        frame, the id of the VIEW that was drawn last (0: none yet), and the count at that moment (8 bytes each); for the
+//        left ear and the right one: the sample before it (2 bytes), how large the steps are (1 byte) and a 0; and then a byte
+//        for each frame, the lower half of it for the left ear
+//   BODY {ship, head, left, right} (to version 4, 15 times a second): where the player's ship, the headset and both controllers
+//        are, or null. A hand that's nearer to the tablet than the ship belongs in front of the miniature
 //   SNAP the time (8 bytes): the player wants a photo of this moment
 //   TIME the answer to PING: what that said, and the time (8 bytes each)
 // From the tablet:
@@ -31,6 +37,7 @@
 //   LOOK {often}: how often the headset's cameras should look for markers: 5 times a second, or once in 2 seconds
 //   SAYS {text}: what the headset's menu should say. Empty: its own text
 //   SOON {ms}: its own timer has been started: in so many milliseconds it takes a photo (0: it has been stopped)
+//   HEAR {on}: (from version 4) whether it wants the game's sound: it records a video
 
 #include <atomic>
 #include <condition_variable>

@@ -11,6 +11,8 @@ std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
 
 // @ar: OtherCamera.cpp: the matrices of what faces the viewer, as the other camera needs them, and what it's told for that
 const std::unordered_map<Mtx*, MtxF>& FrameInterpolation_OtherCamera();
+// @ar: takes what's only for the player out of a picture: puts these matrices into those that it's drawn with
+void FrameInterpolation_LeaveOut(std::unordered_map<Mtx*, MtxF>& from);
 void OtherCamera_NewStep();
 void OtherCamera_Rotate(const Matrix* matrix, u32 coord, f32 value);
 void OtherCamera_Pop(const Matrix* top);
@@ -63,6 +65,8 @@ void FrameInterpolation_RecordMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 // degrees in between), and would be turned by those for the other one. WatchOther: whether there is one in this step
 void FrameInterpolation_Facing(f32 yaw, f32 pitch, f32 roundedYaw, f32 roundedPitch, f32 otherYaw, f32 otherPitch);
 void FrameInterpolation_WatchOther(bool on);
+// @ar: What's drawn until this is called with false is only for the player: other cameras in the room don't show it
+void FrameInterpolation_OnlyForPlayer(bool on);
 void FrameInterpolation_RecordPlaceInSky(f32 x, f32 y);
 
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char* file, s32 line);

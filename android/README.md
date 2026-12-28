@@ -40,7 +40,7 @@ or the one you've built. The headset needs developer mode. Connect it with a USB
 headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r Starship-Co-op-v1.2-Quest3.apk
+adb install -r Starship-Co-op-v1.3-Quest3.apk
 ```
 
 The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
@@ -154,23 +154,33 @@ needs neither a PC nor the tool above. This is new, and has only been tried with
    missing. It needs two of the markers in its picture, or one from close by.
 
 After that the miniature is in the tablet's picture whenever it's on your table. The markers aren't: the app paints them over
-with the colors around them. The headset has to be worn: it doesn't draw anything while it lies on the table.
+with the colors around them. The headset has to be worn: it doesn't draw anything while it lies on the table. The tablet may
+even stand in the middle of the level's way: cliffs and buildings that come between it and the ship are lowered there.
+
+A hand in front of the miniature stays in front of it there, so somebody can touch a ship for a photo. The tablet looks for
+bare hands in its camera's pictures, and the game tells it where the ship and the player's controllers are: a hand behind the
+ship is covered. Controllers that lie on the table don't count. Sleeves, controllers and other things aren't recognized, so
+the miniature still covers those. On the screen a fast hand may lose a bit of its edge; photos and videos wait until the
+tablet has found it. That takes some of the tablet's power: "Hands" switches it off and on.
 
 If the tablet has "Google Play Services for AR" (ARCore; most newer ones do, or get it from the Play Store), that also follows
 how the tablet moves through the room, with its main camera. Then the miniature stays where it is while no marker is in the
-picture, and the markers only have to be seen at first and now and then. "Other camera" goes on to the same camera without
-that, and to the others, which only have the markers. Should Google's service bring the app down twice in a row, the app
+picture, and the markers only have to be seen at first and now and then. Its pictures are 16:9 then: with taller ones the camera
+can't keep up beside the service. "Other camera" goes on to the same camera without that, and to the others, which only have the
+markers. Those pictures are 4:3, and show a bit more above and below. Should Google's service bring the app down twice in a row, the app
 leaves it out until you choose it again there.
 
 The miniature comes over the Wi-Fi as a video. That takes as much as the network has room for, up to 14 million bits a second.
 When nothing gets through for a moment, the miniature stands still where it is, and the tablet says why. The 2.4 GHz band is
 often crowded: if your router has a 5 GHz one, connect both to that.
 
-"Photo" and "Video" save what the tablet shows in its gallery, the video without sound. The volume keys take a photo, too, and
-so do small remote controls for cameras, which press one of these. "Timer" makes both wait for 3 or 10 seconds: the tablet
-counts and beeps, and the controllers buzz in the last three. A short click on the left stick takes a photo as well, three
-seconds later. The miniature needs a fraction of a second to arrive. Photos and videos wait for it, so that both belong to the
-same moment. The screen doesn't: it always shows the camera's newest picture, with the last miniature moved to its place there.
+"Photo" and "Video" save what the tablet shows in its gallery. A video has the game's sound, which the headset sends
+meanwhile; nothing is recorded with the tablet's microphone. Held upright, the tablet still makes upright photos and videos,
+although its buttons stay across. The volume keys take a photo, too, and so do small remote controls for cameras, which press
+one of these. "Timer" makes both wait for 3 or 10 seconds: the tablet counts and beeps, and the controllers buzz in the last
+three. A short click on the left stick takes a photo as well, three seconds later. The miniature needs a fraction of a second
+to arrive. Photos and videos wait for it, so that both belong to the same moment. The screen doesn't: it always shows the
+camera's newest picture, with the last miniature moved to its place there.
 
 For pictures, stop the game with Y. While it stands still, the grips move the miniature as in a pause, and X hides it in the
 headset, so that you see the tablet in your hands. The tablet goes on showing it. It stays hidden when the game goes on with
@@ -184,12 +194,12 @@ sees all four. That also works without markers: touch any four points of the tab
 Then the tablet has to stand still all the time.
 
 Neither the app nor the game sends the pictures of your room anywhere. The game only looks for the markers in the headset's
-pictures, and only while the live view is on and a tablet is connected; it keeps and sends none of them. What goes through
-your home network, not encrypted, is where the markers and the tablet are, and the miniature, to the first tablet that asks
-for it. Google Play Services for AR runs on the tablet itself and is Google's (the app says so at the start, and names
-Google's privacy policy). The app keeps notes of its last starts in
-`Android/data/io.github.ariamokr.starship.view/files/logs`: how well it knew its place, how late the miniature was. No
-pictures.
+pictures, and only while the live view is on and a tablet is connected; it keeps and sends none of them. The tablet finds hands
+by itself, too. What goes through your home network, not encrypted, is where the markers, the tablet, the ship, the player's head
+and the controllers are, the miniature, and the game's sound while a video is recorded, to the first tablet that asks for it.
+Google Play Services for AR runs on the tablet itself and is Google's (the app says so at the start, and names Google's privacy
+policy). The app keeps notes of its last starts in `Android/data/io.github.ariamokr.starship.view/files/logs`: how well it knew
+its place, how late the miniature was. No pictures.
 
 ## How it's built
 
@@ -201,14 +211,18 @@ pictures.
   a window, or a scene seen from outside, with soft edges and nothing around it. `VR_ARMode` in `src/engine/fox_vrstate.c`
   decides what is shown as a miniature, and `VR_MiniaturePlace` where in the level it stands.
 - `src/port/vr/VROutside.h` takes the pictures from outside, together with `outside_pictures.py` on the PC.
-- The live view: `src/port/vr/VRLive.h` draws the miniature once more for each picture of the tablet's camera, `LiveVideo.h` makes
-  a video of it with the headset's encoder, `LivePace.h` decides how much data that may be, and `LiveLink.h` describes how both
-  talk to each other.
-  `src/port/interpolation/OtherCamera.cpp` turns what faces the player's eyes to the tablet's camera there. The tablet's app is
-  in `view`: `CameraFeed.java` has the camera, `ArFeed.java` shares it with Google's AR service, `Whereabouts.java` knows where
-  the tablet is, `Rims.java` how far the paper of a marker goes, and `Painter.java` puts both pictures together, with `Shift.java`
-  for a miniature that was drawn for an earlier one. Its version for tests (`:view:assembleDebug`) can take files in place of
-  the camera, and imitate the AR service (`TestFeed.java`).
+- The live view: `src/port/vr/VRLive.h` draws the miniature once more for each picture of the tablet's camera, `LiveVideo.h`
+  makes a video of it with the headset's encoder, `LivePace.h` decides how much data that may be, `LiveSound.h` packs the
+  game's sound, and `LiveLink.h` describes how both talk to each other. `src/port/interpolation/OtherCamera.cpp` turns what
+  faces the player's eyes to the tablet's camera there. The tablet's app is in `view`: `CameraFeed.java` has the camera,
+  `ArFeed.java` shares it with Google's AR service, `Whereabouts.java` knows where the tablet is, `Rims.java` how far the
+  paper of a marker goes, and `Painter.java` puts both pictures together, with `Shift.java` for a miniature that was drawn
+  for an earlier one. `Films.java` writes photos and videos, and `FilmSound.java` finds the sound that belongs to a video's
+  pictures. `Hands.java` finds hands with a model for people from Google's MediaPipe ("selfie multiclass"), which Google's LiteRT
+  runs on the tablet's graphics chip or processor, and `InFront.java` carries their outline over to the pictures in between. Both
+  are under the [Apache License 2.0](view/src/main/assets/LICENSE-LiteRT.txt). The model (16 MB) isn't in the repository: the first
+  build gets it from Google and compares its checksum. Its version for tests (`:view:assembleDebug`) can take files in place of the camera, and imitate the AR service
+  (`TestFeed.java`).
 - `src/port/vr/VREyes.h` and the game's `Eyes.java` find the markers with the headset's left camera: Java looks for them, and C++
   knows where the head was at that moment. On the PC, `TEST_EYES=<file>` names the markers' corners in the room instead.
 - `markers` is for both apps: `Markers.java` finds the markers in a picture, `Table.java` works out where they are in the room

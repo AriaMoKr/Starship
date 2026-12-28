@@ -639,7 +639,8 @@ public final class Markers {
         return (spread < 36) ? 0 : (both / 36 - mean * part) / Math.sqrt(spread * part * (1 - part));
     }
 
-    private static boolean isWhite(int number, int row, int column) {
+    /** Its squares with the black frame around them: 6 x 6 */
+    public static boolean isWhite(int number, int row, int column) {
         return (row > 0) && (row < 5) && (column > 0) && (column < 5) &&
                ((CODES[number] >> (15 - 4 * (row - 1) - (column - 1))) & 1) != 0;
     }

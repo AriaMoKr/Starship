@@ -194,6 +194,10 @@ class Outside {
         return { Multiply(room.orientation, there.orientation),
                  Plus(Rotate(room.orientation, there.position), room.position) };
     }
+    // ... and the other way round
+    XrVector3f InRoom(const XrVector3f& here) const {
+        return Rotate(Conjugate(room.orientation), Minus(here, room.position));
+    }
     // The places as the player has shown them, for the live view (VRLive.h). In the room
     nlohmann::json Places() const {
         nlohmann::json shownThere = nlohmann::json::array();

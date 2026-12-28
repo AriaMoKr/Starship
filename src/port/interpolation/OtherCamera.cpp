@@ -1,7 +1,8 @@
 // @ar: The live view (src/port/vr/VRLive.h) shows the miniature as a tablet beside the table sees it, while the player sees
 // it with their own eyes. The game's commands are the same for both, except for one thing: what always faces the viewer
 // (flames, explosions, flat asteroids) is turned towards the player's eyes in them. From the side it would look squashed.
-// Here the matrices of all that are worked out once more, turned towards the tablet's camera.
+// Here the matrices of all that are worked out once more, turned towards the tablet's camera. And what only helps the player
+// to aim is left out there.
 
 #include "FrameInterpolation.h"
 
@@ -25,11 +26,11 @@ struct Faced {
     double change[3][3]; // turns whatever comes out of it, around that place
 };
 
-bool sWatching = false;
+bool sWatching = false, sOnlyForPlayer = false;
 Angles sEyes = {}, sOther = {};
 Angles sRounded = {}; // the first ones, as the game has them after they have been degrees in between
 std::vector<Faced> sFaced;
-std::unordered_map<Mtx*, MtxF> sMatrices;
+std::unordered_map<Mtx*, MtxF> sMatrices, sPlayers; // for the other camera; and what's only for the player
 
 void Multiply(const Matrix3 a, const Matrix3 b, Matrix3 to) {
     for (int i = 0; i < 3; i++) {
@@ -92,14 +93,25 @@ void FrameInterpolation_Facing(f32 yaw, f32 pitch, f32 roundedYaw, f32 roundedPi
     sOther = { otherYaw, otherPitch };
 }
 
+void FrameInterpolation_OnlyForPlayer(bool on) {
+    sOnlyForPlayer = on;
+}
+
 const std::unordered_map<Mtx*, MtxF>& FrameInterpolation_OtherCamera() {
     return sMatrices;
 }
 
+void FrameInterpolation_LeaveOut(std::unordered_map<Mtx*, MtxF>& from) {
+    for (const auto& [to, matrix] : sPlayers) {
+        from[to] = matrix;
+    }
+}
+
 void OtherCamera_NewStep() {
     sMatrices.clear();
+    sPlayers.clear();
     sFaced.clear();
-    sWatching = false;
+    sWatching = sOnlyForPlayer = false;
 }
 
 void OtherCamera_Rotate(const Matrix* matrix, u32 coord, f32 value) {
@@ -138,6 +150,20 @@ void OtherCamera_Pop(const Matrix* top) {
 }
 
 void OtherCamera_Finished(const MtxF* matrix, Mtx* to) {
+    if (sOnlyForPlayer) {
+        // (all of it in one point: then there's nothing to be seen)
+        MtxF& nothing = sPlayers[to];
+        nothing = *matrix;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                nothing.mf[i][j] = 0.0f;
+            }
+        }
+        if (sWatching) {
+            sMatrices[to] = nothing;
+        }
+        return;
+    }
     if (!sWatching || sFaced.empty()) {
         return;
     }
