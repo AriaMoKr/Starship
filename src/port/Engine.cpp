@@ -85,6 +85,13 @@ std::vector<uint8_t*> MemoryPool;
 GameEngine* GameEngine::Instance;
 
 GameEngine::GameEngine() {
+#ifdef _WIN32
+    // Xbox controllers and those like them: SDL 2 reads them as raw input data, but on a PC with Windows' new GameInput service
+    // nothing ever arrived that way: the controller was there, and silent. XInput works. (SDL 3 has it like this by default.
+    // An environment variable SDL_JOYSTICK_RAWINPUT=1 still brings the other way back)
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+#endif
+
     // Initialize context properties early to recognize paths properly for non-portable builds
     this->context = Ship::Context::CreateUninitializedInstance("Starship", "ship", "starship.cfg.json");
 
@@ -1190,6 +1197,18 @@ extern "C" void Coop_AssignGamepads(bool coop) {
     // Without co-op, the gamepads stay as they are: a new one drives Player 1, and in Versus mode the other players get
     // theirs in the controller settings
     if (!coop) {
+        // (a gamepad that doesn't work: the log tells whether the game knows of it)
+        static std::unordered_map<int32_t, std::string> sKnown;
+        if (auto names = manager->GetConnectedSDLGamepadNames(); names != sKnown) {
+            sKnown = std::move(names);
+            std::string list;
+            for (auto& [id, name] : sKnown) {
+                SDL_GameController* pad = SDL_GameControllerFromInstanceID(id);
+                const char* path = (pad != nullptr) ? SDL_GameControllerPath(pad) : nullptr;
+                list += " [" + std::to_string(id) + " \"" + name + "\", " + ((path != nullptr) ? path : "?") + "]";
+            }
+            SPDLOG_INFO("Gamepads:{}", sKnown.empty() ? " none" : list);
+        }
         if (sCoopHasPads) {
             // Co-op was just switched off: put back what it changed
             for (auto& [id, ignored] : sBeforeCoop) {

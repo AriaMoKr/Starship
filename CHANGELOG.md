@@ -8,6 +8,9 @@
   mixed. The host's settings, cheats and save file count for everybody. In a normal home network the buttons answer as quickly
   as when you play alone.
 - **A Quest 3 can play together with PCs,** without a PC of its own: whoever wears it is Player 1 and waits for the others.
+- **Windows: Xbox controllers that stayed silent work now.** On some PCs the game knew of the controller, but none of its
+  presses arrived. It asks for them in another way now (XInput). If a PlayStation or Switch gamepad is there as well, the Xbox
+  controller is Player 1 now. The log also names the gamepads that the game knows of.
 - **Macbeth:** when the train got past the end of its track, the game went on with numbers that nobody had set. Now the track
   goes on straight.
 - **Linux:** save states (F5 and F7) work there, too.
