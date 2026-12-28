@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version - AriaMoKr's fork
+## v1.4 - AriaMoKr's fork (December 2026)
 
 - **Play together in the home network,** everybody at a device of their own, with their own view on the whole screen and
   the sound as they hear it from their own ship: Co-op > Play over the network. One player waits for friends, the others find

@@ -40,7 +40,7 @@ or the one you've built. The headset needs developer mode. Connect it with a USB
 headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r Starship-Co-op-v1.3-Quest3.apk
+adb install -r Starship-Co-op-v1.4-Quest3.apk
 ```
 
 The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
