@@ -37,7 +37,7 @@ Vec3f sViewPos;
 // stay visible for a while after passing the camera
 #define VR_CULL_BEHIND 3000.0f
 static f32 Display_CullBehindZ(f32 z) {
-    return VR_IsActive() ? z + VR_CULL_BEHIND : z;
+    return CoopNet_SeesAround() ? z + VR_CULL_BEHIND : z;
 }
 bool sDrewActor;
 Matrix D_edisplay_801615F0;
@@ -1238,8 +1238,8 @@ void Actor_DrawAllRange(Actor* this) {
         // goto render;
 
         if ((Display_CullBehindZ(var_fv0) > sViewPos.z) && (sViewPos.z > var_fv1)) {
-            if (VR_IsActive() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * 0.5f) + 500.0f) * 2.6f) {
-                if (VR_IsActive() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * 0.5f) + 500.0f)) {
+            if (CoopNet_SeesAround() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * 0.5f) + 500.0f) * 2.6f) {
+                if (CoopNet_SeesAround() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * 0.5f) + 500.0f)) {
                     // render:
                     Matrix_RotateY(gCalcMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gCalcMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1276,8 +1276,8 @@ void Actor_DrawAllRange(Actor* this) {
         // goto render2;
 
         if ((Display_CullBehindZ(var_fv0) > sViewPos.z) && (sViewPos.z > var_fv1)) {
-            if (VR_IsActive() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * var_fa1) + var_ft5) * 2.6f) {
-                if (VR_IsActive() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * var_fa1) + var_ft5)) {
+            if (CoopNet_SeesAround() || fabsf(sViewPos.x) < (fabsf(sViewPos.z * var_fa1) + var_ft5) * 2.6f) {
+                if (CoopNet_SeesAround() || fabsf(sViewPos.y) < (fabsf(sViewPos.z * var_fa1) + var_ft5)) {
                 render2:
                     if (this->info.draw != NULL) {
                         Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
@@ -1379,9 +1379,9 @@ void Boss_Draw(Boss* this, s32 arg1) {
     // }
 
     if ((D_edisplay_801615D0.z < Display_CullBehindZ(var_fv0)) && (var_fv1 < D_edisplay_801615D0.z)) {
-        if (VR_IsActive() ||
+        if (CoopNet_SeesAround() ||
             fabsf(D_edisplay_801615D0.x) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1) * 1.77f) {
-            if (VR_IsActive() ||
+            if (CoopNet_SeesAround() ||
                 fabsf(D_edisplay_801615D0.y) < (fabsf(D_edisplay_801615D0.z * var_ft5) + var_fa1)) {
                 // render:
                 sp3C = 1.0f;
@@ -1462,8 +1462,8 @@ void Effect_DrawAllRange(Effect* this) {
 
     if ((dest.z < Display_CullBehindZ(0.0f)) && (minZ < dest.z)) {
         // @port: Extend draw distance up to 32/9
-        if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
-            if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
+        if (CoopNet_SeesAround() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
+            if (CoopNet_SeesAround() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
                 if (this->info.draw != NULL) {
                     Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gGfxMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1500,8 +1500,8 @@ void Item_Draw(Item* this, s32 arg1) {
 
     if ((dest.z < Display_CullBehindZ(0.0f)) && (dest.z > -12000.0f)) {
         // @port: Extend draw distance up to 32/9
-        if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
-            if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
+        if (CoopNet_SeesAround() || fabsf(dest.x) < (fabsf(dest.z * /* 0.5f */ 1.5f) + 500.0f)) {
+            if (CoopNet_SeesAround() || fabsf(dest.y) < (fabsf(dest.z * 0.5f) + 500.0f)) {
                 if (this->info.draw != NULL) {
                     Matrix_RotateY(gGfxMatrix, this->obj.rot.y * M_DTOR, MTXF_APPLY);
                     Matrix_RotateX(gGfxMatrix, this->obj.rot.x * M_DTOR, MTXF_APPLY);
@@ -1646,6 +1646,58 @@ void Object_SetSfxSourceToPos(f32* sfxSrc, Vec3f* pos) {
     Object_ClampSfxSource(sfxSrc);
 }
 
+// @lan: where this copy's own player hears the sounds from. An object's sfxSource is its place in the first view that shows
+// it, mostly Player 1's, and it's part of what is the same in every copy of a game together. So the places in the own view
+// are kept beside it, and only the sound uses them (audio_general.c)
+typedef struct {
+    const f32* source;
+    u32 frame; // when it was drawn
+    f32 pos[3];
+} OwnEar;
+static OwnEar sOwnEars[256];
+#define EAR_FRAMES 2 // so long a place counts
+
+static OwnEar* Coop_FindEar(const f32* source, bool make) {
+    const uintptr_t key = (uintptr_t) source;
+    u32 slot = (u32) ((key >> 2) ^ (key >> 10));
+    s32 i;
+
+    for (i = 0; i < 16; i++, slot++) {
+        OwnEar* ear = &sOwnEars[slot % ARRAY_COUNT(sOwnEars)];
+
+        if (ear->source == source) {
+            return (make || ((gSysFrameCount - ear->frame) <= EAR_FRAMES)) ? ear : NULL;
+        }
+        if (make && ((ear->source == NULL) || ((gSysFrameCount - ear->frame) > EAR_FRAMES))) {
+            return ear;
+        }
+    }
+    return NULL;
+}
+
+static void Coop_HearAt(const f32* source, const Vec3f* viewPos) {
+    OwnEar* ear;
+
+    if ((CoopNet_OwnPlayer() < 0) || (Coop_DrawingView() != CoopNet_OwnPlayer())) {
+        return;
+    }
+    ear = Coop_FindEar(source, true);
+    if (ear != NULL) {
+        ear->source = source;
+        ear->frame = gSysFrameCount;
+        ear->pos[0] = viewPos->x;
+        ear->pos[1] = viewPos->y;
+        ear->pos[2] = viewPos->z;
+        Object_ClampSfxSource(ear->pos);
+    }
+}
+
+const f32* Coop_HeardAt(const f32* source) {
+    const OwnEar* ear = (CoopNet_OwnPlayer() > 0) ? Coop_FindEar(source, false) : NULL;
+
+    return (ear != NULL) ? ear->pos : source;
+}
+
 void Object_UpdateSfxSource(f32* sfxSrc) {
     Vec3f src = { 0.0f, 0.0f, 0.0f };
     Vec3f dest;
@@ -1655,6 +1707,7 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
         sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
     } else {
         Matrix_MultVec3f(&D_edisplay_801615F0, &src, &dest);
+        Coop_HearAt(sfxSrc, &dest); // @lan
         sfxSrc[0] = dest.x;
         sfxSrc[1] = dest.y;
         sfxSrc[2] = dest.z;
@@ -1663,6 +1716,7 @@ void Object_UpdateSfxSource(f32* sfxSrc) {
 }
 
 void Object_SetSfxSourceToView(f32* sfxSrc, Vec3f* viewPos) {
+    Coop_HearAt(sfxSrc, viewPos); // @lan
     // @coop: each player's view places the sound again; keep the first view's (Player 1's, if they can see it)
     if (!Coop_FirstDraw(sfxSrc)) {
         return;
@@ -1725,8 +1779,8 @@ void Scenery360_Draw(Scenery360* this) {
 
     // check:
     if ((dest.z < Display_CullBehindZ(behindZdist)) && (frontZdist < dest.z)) {
-        if (VR_IsActive() || fabsf(dest.y) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds)) {
-            if (VR_IsActive() || fabsf(dest.x) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds) * 2.6f) {
+        if (CoopNet_SeesAround() || fabsf(dest.y) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds)) {
+            if (CoopNet_SeesAround() || fabsf(dest.x) < (fabsf(dest.z * xyObjDistBoundMod) + xyOffsetBounds) * 2.6f) {
                 // render:
                 Display_SetSecondLight(&this->obj.pos);
                 if (this->obj.id == OBJ_SCENERY_AND_PASSAGE) {

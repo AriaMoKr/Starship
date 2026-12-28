@@ -721,18 +721,21 @@ void Macbeth_8019A8C8(Actor* this, s16 arg1) {
                      22.0f, 5);
 
     for (i = 0; i < 10; i++) {
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
             this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z - 420.0f + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), arg1, RAND_FLOAT(0.8f) + 0.3f);
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
             this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), arg1, RAND_FLOAT(0.8f) + 0.3f);
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                                  this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                                  this->obj.pos.z + 420.0f + 100.0f + RAND_FLOAT(50.0f), RAND_FLOAT_CENTERED(10.0f),
@@ -751,18 +754,21 @@ void Macbeth_8019AF34(Actor* this) {
                      22.0f, 5);
 
     for (i = 0; i < 10; i++) {
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
             this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z - 420.0f + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT(30.0f) + 7.0f, RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 1, RAND_FLOAT(0.8f) + 0.3f);
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
             this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(45.0f), RAND_FLOAT(25.0f) + 7.0f, RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 1, 2.0f * (RAND_FLOAT(0.8f) + 0.3f));
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                                  this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                                  this->obj.pos.z + 420.0f + 100.0f + RAND_FLOAT(50.0f), RAND_FLOAT_CENTERED(40.0f),
@@ -779,18 +785,22 @@ void Macbeth_8019B580(Actor* this, s32* arg1) {
         return;
     }
     if ((gGameFrameCount % 32U) == 0) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.z - 420.0f + RAND_FLOAT(50.0f), 10.0f);
     } else if ((gGameFrameCount % 32U) == 8) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.z + RAND_FLOAT(50.0f), 10.0f);
     } else if ((gGameFrameCount % 32U) == 16) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              (this->obj.pos.z + 320.0f) + RAND_FLOAT(50.0f), 10.0f);
     } else if ((gGameFrameCount % 32U) == 24) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.z + RAND_FLOAT(50.0f), 10.0f);
@@ -803,18 +813,22 @@ void Macbeth_8019B580(Actor* this, s32* arg1) {
 
 void Macbeth_8019B8B0(Actor* this) {
     if ((gGameFrameCount % 4U) == 0) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.z - 420.0f + RAND_FLOAT(50.0f), 20.0f);
     } else if ((gGameFrameCount % 4U) == 1) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              RAND_FLOAT(50.0f) + this->obj.pos.z, 20.0f);
     } else if ((gGameFrameCount % 4U) == 2) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              RAND_FLOAT(50.0f) + (this->obj.pos.z + 420.0f), 20.0f);
     } else if ((gGameFrameCount % 4U) == 3) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
                              this->obj.pos.y + 280.0f + RAND_FLOAT_CENTERED(100.0f),
                              RAND_FLOAT(50.0f) + this->obj.pos.z, 20.0f);
@@ -827,14 +841,17 @@ void Macbeth_8019B8B0(Actor* this) {
 
 void Macbeth_8019BBEC(Actor* this) {
     if ((this->timer_0BC % 16U) == 0) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
                              RAND_FLOAT_CENTERED(100.0f) + (this->obj.pos.y + 100.0f),
                              RAND_FLOAT(50.0f) + (this->obj.pos.z - 400.0f), 3.0f);
     } else if ((this->timer_0BC % 16U) == 4) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
                              RAND_FLOAT_CENTERED(100.0f) + (this->obj.pos.y + 100.0f),
                              RAND_FLOAT(50.0f) + this->obj.pos.z, 3.0f);
     } else if ((this->timer_0BC % 16U) == 8) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                              RAND_FLOAT_CENTERED(100.0f) + (this->obj.pos.y + 100.0f),
                              RAND_FLOAT(50.0f) + (this->obj.pos.z + 450.0f), 3.0f);
@@ -853,18 +870,21 @@ void Macbeth_8019BE50(Actor* this) {
                      0.0f, 0.0f, 0.0f, 10.0f, 5);
 
     for (i = 0; i < 10; i++) {
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[21],
             this->obj.pos.y + 80.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z - 420.0f + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 0, RAND_FLOAT(0.8f) + 0.3f);
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(
             this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[25],
             this->obj.pos.y + 80.0f + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z + RAND_FLOAT(50.0f),
             RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(10.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
             RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
             RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 0, (RAND_FLOAT(0.8f) + 0.3f));
+        RAND_ORDER(14);
         Macbeth_Effect357_Spawn1(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f) + this->fwork[23],
                                  this->obj.pos.y + 80.0f + RAND_FLOAT_CENTERED(100.0f),
                                  this->obj.pos.z + 420.0f + 100.0f + RAND_FLOAT(50.0f), RAND_FLOAT_CENTERED(10.0f),
@@ -1335,6 +1355,7 @@ void Macbeth_8019D910(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
                              10.0f, 5);
 
             for (i = 0; i < 10; i++) {
+                RAND_ORDER(12);
                 Macbeth_Effect357_Spawn1(
                     this->obj.pos.x + arg4, this->obj.pos.y + 200.0f, this->obj.pos.z + arg5 + RAND_FLOAT(80.0f),
                     RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
@@ -1377,6 +1398,7 @@ void Macbeth_8019D910(Actor* this, s32* arg1, s32* arg2, s32 arg3, f32 arg4, f32
                              10.0f, 5);
             if ((this->obj.id != OBJ_ACTOR_MA_TRAIN_CAR_3) || (arg3 != 2)) {
                 for (i = 0; i < 15; i++) {
+                    RAND_ORDER(12);
                     Macbeth_Effect357_Spawn1(this->obj.pos.x + arg4, this->obj.pos.y + 200.0f,
                                              this->obj.pos.z + arg5 + RAND_FLOAT(20.0f), RAND_FLOAT_CENTERED(10.0f),
                                              RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(360.0f),
@@ -2048,10 +2070,12 @@ bool Macbeth_801A0308(Actor* this, f32 arg1, f32 arg2, u8 arg3) {
     f32 sp28;
     f32 sp24;
 
+    // @lan: past the end of the track, the last piece of it goes on straight. The original found no piece there and went on with
+    // variables that it hadn't set: whatever was left in them, which is something else in every version of the game
     switch (D_MA_801BE2F0[5]) {
         case 0:
             for (var_a0 = this->fwork[arg3 + 16]; D_i5_801B8E50[var_a0].unk_10 != 0; var_a0++) {
-                if (D_i5_801B8E50[var_a0].unk_00 < arg1) {
+                if ((D_i5_801B8E50[var_a0].unk_00 < arg1) || (D_i5_801B8E50[var_a0 + 1].unk_10 == 0)) {
                     if (var_a0 == 0) {
                         var_a0 = 1;
                     }
@@ -2092,7 +2116,7 @@ bool Macbeth_801A0308(Actor* this, f32 arg1, f32 arg2, u8 arg3) {
 
         case 1:
             for (var_a0 = this->fwork[arg3 + 16]; D_i5_801B9A80[var_a0].unk_10 != 0; var_a0++) {
-                if (D_i5_801B9A80[var_a0].unk_00 < arg1) {
+                if ((D_i5_801B9A80[var_a0].unk_00 < arg1) || (D_i5_801B9A80[var_a0 + 1].unk_10 == 0)) {
                     if (var_a0 == 0) {
                         var_a0 = 1;
                     }
@@ -2815,6 +2839,7 @@ void Macbeth_MaTrainStopBlock_Update(MaTrainStopBlock* this) {
             for (i = 0; i < 6; i++) {
                 func_effect_8007D2C8(this->obj.pos.x + D_i5_801BE6A0[i].x, this->obj.pos.y + D_i5_801BE6A0[i].y,
                                      this->obj.pos.z + D_i5_801BE6A0[i].z, 18.0f);
+                RAND_ORDER(7);
                 Macbeth_Effect357_Spawn1(
                     this->obj.pos.x + D_i5_801BE6A0[i].x, this->obj.pos.y + D_i5_801BE6A0[i].y,
                     this->obj.pos.z + D_i5_801BE6A0[i].z, RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT(30.0f) + 30.0f,
@@ -3750,6 +3775,7 @@ void Macbeth_MaBarrier_Update(MaBarrier* this) {
                     Effect386_Spawn1(this->obj.pos.x, this->obj.pos.y + 100.0f, this->obj.pos.z, 0.0f, 0.0f, 0.0f,
                                      14.0f, 5);
                     for (i = 0; i < 20; i++) {
+                        RAND_ORDER(13);
                         Macbeth_Effect357_Spawn1(
                             RAND_FLOAT_CENTERED(500.0f) + this->obj.pos.x, this->obj.pos.y + 100.0f,
                             RAND_FLOAT(150.0f) + this->obj.pos.z, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f,
@@ -4563,6 +4589,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
                     AUDIO_PLAY_SFX(NA_SE_EN_DOWN_IMPACT, this->sfxSource, 4);
                     Radio_PlayMessage(gMsg_ID_17450, RCID_BOSS_MACBETH);
                     func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 10.0f);
+                    RAND_ORDER(9);
                     Macbeth_Effect357_Spawn1(this->vwork[2].x, this->vwork[2].y, this->vwork[2].z,
                                              RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, -2.0f,
                                              RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT(360.0f),
@@ -4766,10 +4793,12 @@ void Macbeth_Actor207_Update(Actor207* this) {
             if (this->timer_0BC > 15) {
                 for (i = 0; i < 2; i++) {
                     D_i5_801BE368[23] = 3.0f;
+                    RAND_ORDER(2);
                     Macbeth_Effect379_Spawn(this->vwork[2].x + RAND_FLOAT_CENTERED(400.0f),
                                             this->vwork[2].y + RAND_FLOAT_CENTERED(400.0f), this->vwork[2].z + 50.0f,
                                             this->vwork[2].x - 200.0f, this->vwork[2].y, this->vwork[2].z);
                     D_i5_801BE368[23] = 4.0f;
+                    RAND_ORDER(2);
                     Macbeth_Effect379_Spawn(this->vwork[4].x + RAND_FLOAT_CENTERED(400.0f),
                                             this->vwork[4].y + RAND_FLOAT_CENTERED(400.0f), this->vwork[4].z + 50.0f,
                                             this->vwork[4].x + 200.0f, this->vwork[4].y, this->vwork[4].z);
@@ -4809,17 +4838,26 @@ void Macbeth_Actor207_Update(Actor207* this) {
                 spC6 = RAND_INT(5.0f);
 
                 for (i = 0; i < 10; i++) {
+                    RAND_ORDER(3);
                     Macbeth_MaSpear_Spawn(this->vwork[0].x, this->vwork[0].y + 100.0f, this->vwork[0].z,
                                           RAND_FLOAT_CENTERED(35.0f), RAND_FLOAT(80) + 90.0f, RAND_RANGE(-72.0f, 8.0f),
                                           spC6);
                 }
 
                 for (i = 0; i < 20; i++) {
-                    Macbeth_Effect357_Spawn1(
-                        this->vwork[0].x, this->vwork[0].y + 50.0f + RAND_FLOAT(50.0f), this->vwork[0].z,
-                        RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(5.0f), this->vel.z + 2.0f, RAND_FLOAT(360.0f),
-                        RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
-                        RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(25.0f) + 30.f), 10, RAND_FLOAT(1.0f));
+                    // @lan: ten numbers from the last to the first, and then one more: the order in which the Windows version
+                    // draws them. (Written out, because no two compilers do the same with this one)
+                    f32 r[10];
+                    s32 k;
+
+                    for (k = 9; k >= 0; k--) {
+                        r[k] = Rand_ZeroOne();
+                    }
+                    Macbeth_Effect357_Spawn1(this->vwork[0].x, this->vwork[0].y + 50.0f + r[0] * 50.0f,
+                                             this->vwork[0].z, (r[1] - 0.5f) * 10.0f, r[2] * 5.0f, this->vel.z + 2.0f,
+                                             r[3] * 360.0f, r[4] * 360.0f, r[5] * 360.0f, (r[6] - 0.5f) * 30.0f,
+                                             (r[7] - 0.5f) * 30.0f, (r[8] - 0.5f) * 30.0f, (s32) (r[9] * 25.0f + 30.f),
+                                             10, RAND_FLOAT(1.0f));
                 }
                 this->timer_0BC = 80;
                 this->state = 14;
@@ -5117,6 +5155,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
                 gHitCount += 51;
                 D_ctx_80177850 = 15;
                 func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 20.0f);
+                RAND_ORDER(9);
                 Macbeth_Effect357_Spawn1(this->vwork[2].x, this->vwork[2].y, this->vwork[2].z,
                                          RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, 2.0f, RAND_FLOAT(360.0f),
                                          RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(10.0f),
@@ -5146,6 +5185,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
 
             D_i5_801BE320[9] -= Coop_EnemyDmg(this->damage);
 
+            RAND_ORDER(11);
             Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y + 80, this->obj.pos.z + 50.0f,
                                      RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(5.0f), RAND_FLOAT_CENTERED(3.0f),
                                      RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT(360.0f),
@@ -5156,12 +5196,19 @@ void Macbeth_Actor207_Update(Actor207* this) {
                 AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_M, this->sfxSource, 4);
                 func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y + 80.0f, this->obj.pos.z + 50.0f, 5.0f);
                 for (i = 0; i < 2; i++) {
-                    Macbeth_Effect357_Spawn1(
-                        this->obj.pos.x, this->obj.pos.y + 80.0f, this->obj.pos.z + 50.0f, RAND_FLOAT_CENTERED(10.0f),
-                        RAND_FLOAT(5.0f), RAND_FLOAT_CENTERED(3.0f), RAND_FLOAT(360.0f), RAND_FLOAT(360.0f),
-                        RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
-                        RAND_FLOAT_CENTERED(30.f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 3, RAND_FLOAT(1.0f));
+                    f32 r[10]; // @lan: (as above)
+                    s32 k;
+
+                    for (k = 9; k >= 0; k--) {
+                        r[k] = Rand_ZeroOne();
+                    }
+                    Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y + 80.0f, this->obj.pos.z + 50.0f,
+                                             (r[0] - 0.5f) * 10.0f, r[1] * 5.0f, (r[2] - 0.5f) * 3.0f, r[3] * 360.0f,
+                                             r[4] * 360.0f, r[5] * 360.0f, (r[6] - 0.5f) * 30.0f,
+                                             (r[7] - 0.5f) * 30.0f, (r[8] - 0.5f) * 30.f, (s32) (r[9] * 50.0f + 70.0f),
+                                             3, RAND_FLOAT(1.0f));
                 }
+                RAND_ORDER(9);
                 Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y + 80.0f, this->obj.pos.z + 50.0f,
                                          RAND_FLOAT_CENTERED(3.0f), RAND_FLOAT(15.0f), -2.0f, RAND_FLOAT(360.0f),
                                          RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(10.0f),
@@ -5176,6 +5223,7 @@ void Macbeth_Actor207_Update(Actor207* this) {
 
             D_i5_801BE320[10] -= Coop_EnemyDmg(this->damage);
 
+            RAND_ORDER(11);
             Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z,
                                      RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(3.0f),
                                      RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT(360.0f),
@@ -5187,12 +5235,19 @@ void Macbeth_Actor207_Update(Actor207* this) {
                 func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z, 6.0f);
 
                 for (i = 0; i < 10; i++) {
-                    Macbeth_Effect357_Spawn1(
-                        this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z, RAND_FLOAT_CENTERED(10.0f),
-                        RAND_FLOAT(7.0f) + 7.0f, RAND_FLOAT_CENTERED(3.0f), RAND_FLOAT(360.0f), RAND_FLOAT(360.0f),
-                        RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(30.0f),
-                        RAND_FLOAT_CENTERED(30.0f), (s32) (RAND_FLOAT(50.0f) + 70.0f), 3, RAND_FLOAT(1.0f));
+                    f32 r[10]; // @lan: (as above)
+                    s32 k;
+
+                    for (k = 9; k >= 0; k--) {
+                        r[k] = Rand_ZeroOne();
+                    }
+                    Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z,
+                                             (r[0] - 0.5f) * 10.0f, r[1] * 7.0f + 7.0f, (r[2] - 0.5f) * 3.0f,
+                                             r[3] * 360.0f, r[4] * 360.0f, r[5] * 360.0f, (r[6] - 0.5f) * 30.0f,
+                                             (r[7] - 0.5f) * 30.0f, (r[8] - 0.5f) * 30.0f, (s32) (r[9] * 50.0f + 70.0f),
+                                             3, RAND_FLOAT(1.0f));
                 }
+                RAND_ORDER(9);
                 Macbeth_Effect357_Spawn1(this->obj.pos.x, this->obj.pos.y - 30.0f, this->obj.pos.z + 50.0f,
                                          RAND_FLOAT_CENTERED(3.0f), RAND_FLOAT(15.0f), -2.0f, RAND_FLOAT(360.0f),
                                          RAND_FLOAT(360.0f), RAND_FLOAT(360.0f), RAND_FLOAT_CENTERED(10.0f),
@@ -6834,36 +6889,43 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 700.0f, -137750.0f, 100.0f);
 
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 1300.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 700.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
 
                 gActors[58].scale = 0.8f;
 
+                RAND_ORDER(3);
                 func_effect_8007D0E0(gActors[D_i5_801BE314].obj.pos.x + 500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.y + 500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.z + 3000.0f + RAND_FLOAT_CENTERED(700.0f), 30.0f);
             }
             if ((gCsFrameCount > 710) && ((gGameFrameCount % 8) == 0)) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(gActors[D_i5_801BE314].obj.pos.x + 500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.y + 500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.z + 3000.0f + RAND_FLOAT_CENTERED(700.0f), 30.0f);
             }
             if ((gCsFrameCount > 725) && ((gGameFrameCount % 8) == 0)) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(gActors[D_i5_801BE314].obj.pos.x - 1500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.y + 1000.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.z + 1700.0f + RAND_FLOAT_CENTERED(700.0f), 30.0f);
             }
             if ((gCsFrameCount > 740) && ((gGameFrameCount % 8) == 0)) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(gActors[D_i5_801BE314].obj.pos.x - 3500.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.y + 600.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.z + 1200.0f + RAND_FLOAT_CENTERED(700.0f), 30.0f);
             }
             if ((gCsFrameCount > 755) && ((gGameFrameCount % 8) == 0)) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(gActors[D_i5_801BE314].obj.pos.x - 3000.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.y + 400.0f + RAND_FLOAT_CENTERED(700.0f),
                                      gActors[D_i5_801BE314].obj.pos.z + 1300.0f + RAND_FLOAT_CENTERED(700.0f), 30.0f);
@@ -6873,10 +6935,12 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 500.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 1600.0f, 10000.0f);
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x - 3000.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 700.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 1600.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -6885,10 +6949,12 @@ void Macbeth_LevelComplete2(Player* player) {
                 Effect_Effect383_Spawn(gActors[D_i5_801BE314].obj.pos.x, gActors[D_i5_801BE314].obj.pos.y + 500.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 3300.0f, 14000.0f);
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x + 500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 900.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 3300.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -6898,10 +6964,12 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 500.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 2000.0f, 80.0f);
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x - 1500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 1200.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 2000.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -6911,10 +6979,12 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 500.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 2800.0f, 10000.0f);
                 for (i = 0; i < 11; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x - 500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 900.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 2800.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -6924,10 +6994,12 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 500.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 2500.0f, 14000.0f);
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x - 3500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 900.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 1500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -6940,10 +7012,12 @@ void Macbeth_LevelComplete2(Player* player) {
                                        gActors[D_i5_801BE314].obj.pos.y + 700.0f,
                                        gActors[D_i5_801BE314].obj.pos.z + 3000.0f, 180.0f);
                 for (i = 0; i < 8; i++) {
+                    RAND_ORDER(2);
                     Effect_Effect357_Spawn50(gActors[D_i5_801BE314].obj.pos.x - 1500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              gActors[D_i5_801BE314].obj.pos.y + 1300.0f,
                                              gActors[D_i5_801BE314].obj.pos.z + 2500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                              6.0f);
+                    RAND_ORDER(2);
                     Macbeth_Effect357_Spawn2(RAND_FLOAT_CENTERED(650.0f) + 11250.0f, 300.0f,
                                              RAND_FLOAT(650.0f) + -139000.0f, 0.7f);
                 }
@@ -7009,8 +7083,10 @@ void Macbeth_LevelComplete2(Player* player) {
 
         case 7:
             if ((gGameFrameCount % 4) == 0) {
+                RAND_ORDER(2);
                 func_effect_8007D0E0(player->pos.x - 1750.0f + RAND_FLOAT_CENTERED(700.0f), 10.0f,
                                      player->pos.z + 5000.0f + RAND_FLOAT_CENTERED(700.0f), 5.0f);
+                RAND_ORDER(2);
                 Effect_Effect343_Spawn(player->pos.x - 1800.0f + RAND_FLOAT_CENTERED(40.0f), -100.0f,
                                        player->pos.z + 5000.0f + RAND_FLOAT_CENTERED(40.0f), 9.0f);
             }
@@ -7053,8 +7129,10 @@ void Macbeth_LevelComplete2(Player* player) {
                 Math_SmoothStepToF(&player->unk_170, 2.0f, 1.0f, 0.3f, 0.0f);
                 Math_SmoothStepToF(&player->unk_16C, 2.0f, 1.0f, 0.3f, 0.0f);
                 if ((gCsFrameCount >= 2165) && (gCsFrameCount <= 2180)) {
+                    RAND_ORDER(3);
                     Effect_Effect362_Spawn(player->pos.x + RAND_FLOAT_CENTERED(30.0f), 0.0f,
                                            RAND_FLOAT_CENTERED(30.0f) + player->trueZpos, RAND_FLOAT(2.0f) + 3.5f);
+                    RAND_ORDER(3);
                     Effect_Effect362_Spawn(player->pos.x - RAND_FLOAT_CENTERED(30.0f), 0.0f,
                                            RAND_FLOAT_CENTERED(30.0f) + player->trueZpos, RAND_FLOAT(2.0f) + 3.5f);
                 }

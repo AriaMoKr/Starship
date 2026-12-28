@@ -18,7 +18,45 @@ void Rand_Init(void) {
     sRandSeed3 = (s32) osGetTime() % 30000;
 }
 
+// @lan: the numbers for the next statement, drawn already (RAND_ORDER, see macros.h). They're given out backwards
+#define RAND_MOST 16
+static f32 sRandReady[RAND_MOST];
+static s32 sRandReadyCount;
+static f32 sSeededRandReady[RAND_MOST];
+static s32 sSeededRandReadyCount;
+
+void Rand_Order(s32 count) {
+    f32 drawn[RAND_MOST];
+    s32 i;
+
+    sRandReadyCount = 0;
+    for (i = 0; i < count; i++) {
+        drawn[i] = Rand_ZeroOne();
+    }
+    for (i = 0; i < count; i++) {
+        sRandReady[i] = drawn[i];
+    }
+    sRandReadyCount = count;
+}
+
+void Rand_OrderSeeded(s32 count) {
+    f32 drawn[RAND_MOST];
+    s32 i;
+
+    sSeededRandReadyCount = 0;
+    for (i = 0; i < count; i++) {
+        drawn[i] = Rand_ZeroOneSeeded();
+    }
+    for (i = 0; i < count; i++) {
+        sSeededRandReady[i] = drawn[i];
+    }
+    sSeededRandReadyCount = count;
+}
+
 f32 Rand_ZeroOne(void) {
+    if (sRandReadyCount > 0) {
+        return sRandReady[--sRandReadyCount];
+    }
     // LTODO: On these platforms, something corrupts the seeds, causing one of them to be 0.
     // This is a workaround to circumvent this issue, that needs to be fixed.
     // @vrcoop: that was Matrix_Pop writing below the frame smoothing's stack, which lies right behind the seeds in
@@ -43,6 +81,9 @@ void Rand_SetSeed(s32 seed1, s32 seed2, s32 seed3) {
 }
 
 f32 Rand_ZeroOneSeeded(void) {
+    if (sSeededRandReadyCount > 0) {
+        return sSeededRandReady[--sSeededRandReadyCount];
+    }
     sSeededRandSeed1 = (sSeededRandSeed1 * 171) % 30269;
     sSeededRandSeed2 = (sSeededRandSeed2 * 172) % 30307;
     sSeededRandSeed3 = (sSeededRandSeed3 * 170) % 30323;

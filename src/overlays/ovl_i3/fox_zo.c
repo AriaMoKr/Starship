@@ -608,6 +608,7 @@ void Zoness_ZoBird_Update(ZoBird* this) {
 
         case 1:
             for (i = 0; i < 11; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[i + 11], RAND_FLOAT_CENTERED(20.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(10.0f), 41, this->scale, 200, i);
             }
@@ -876,6 +877,7 @@ void Zoness_ZoFish_Update(ZoFish* this) {
 
         case 3:
             for (i = 0; i < 3; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[3 + i], RAND_FLOAT_CENTERED(20.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(10.0f), 42, this->scale, 200, i);
             }
@@ -1069,6 +1071,7 @@ void Zoness_ZoEnergyBall_Update(ZoEnergyBall* this) {
     Zoness_8018FF50(this);
 
     if ((gGameFrameCount % 2) == 0) {
+        RAND_ORDER(4);
         Effect_Effect389_Spawn(RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.x,
                                RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.y,
                                RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.z, this->vel.x, this->vel.y, this->vel.z,
@@ -1239,6 +1242,7 @@ void Zoness_ZoTroika_Update(ZoTroika* this) {
 
         case 4:
             for (i = 0; i < 6; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[i + 6], RAND_FLOAT_CENTERED(40.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(20.0f), 44, this->scale, 200, i);
             }
@@ -1347,6 +1351,7 @@ void Zoness_ZoShrimp_Update(ZoShrimp* this) {
 
         case 2:
             for (i = 0; i < 5; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[5 + i], RAND_FLOAT_CENTERED(20.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(10.0f), 43, this->scale, 200, i);
             }
@@ -1468,6 +1473,7 @@ void Zoness_ZoObnema_Update(ZoObnema* this) {
 
         case 3:
             for (i = 0; i < 9; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[9 + i], RAND_FLOAT_CENTERED(40.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(20.0f), 59, this->scale, 200, i);
             }
@@ -2557,6 +2563,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
                 spD8.y = Math_ModF(RAND_FLOAT_CENTERED(60.0f) + 360.0f, 360.0f);
                 spD8.z = this->obj.rot.z;
                 for (i = 0; i < 5; i++) {
+                    RAND_ORDER(4);
                     Zoness_ActorDebris_Spawn(&spE4, &spD8, RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT_CENTERED(20.0f),
                                              RAND_FLOAT_CENTERED(30.0f), 4, 1.0f,
                                              RAND_FLOAT(15.0f) + (this->scale * 10.0f), 0);
@@ -2573,6 +2580,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
 
             Effect_Effect390_Spawn(sZoFwork[ZO_BSF_55_X], sZoFwork[ZO_BSF_55_Y], sZoFwork[ZO_BSF_55_Z], this->vel.x,
                                    this->vel.y, this->vel.z, 0.2f, 10);
+            RAND_ORDER(2);
             func_effect_8007D0E0(sZoFwork[ZO_BSF_55_X] + RAND_FLOAT_CENTERED(200.0f),
                                  sZoFwork[ZO_BSF_55_Y] + RAND_RANGE(-160.0f, 640.0f), sZoFwork[ZO_BSF_55_Z], 10.0f);
 
@@ -2611,6 +2619,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
             D_ctx_801779A8[0] = 20;
             if (((gGameFrameCount % 8) == 0) &&
                 (Play_CheckDynaFloorCollision(&sp134, &sp130, this->obj.pos.x, -300.0f, this->obj.pos.z) != 0)) {
+                RAND_ORDER(2);
                 Effect_Effect391_Spawn(RAND_FLOAT_CENTERED(500.0f) + this->obj.pos.x, sp134 - 300.0f,
                                        RAND_FLOAT_CENTERED(3000.0f) + this->obj.pos.z, 5.0f, 2.0f);
             }
@@ -2831,6 +2840,7 @@ void Zoness_ZoSarumarine_Update(ZoSarumarine* this) {
     if ((sZoSwork[ZO_BSS_13] < 2) && (sZoLimbTimers[ZO_LIMB_5] != LIMB_DESTROYED)) {
         D_ctx_801779A8[0] = 20;
         if ((gGameFrameCount % 2) == 0) {
+            RAND_ORDER(3);
             func_effect_8007D0E0(sZoFwork[ZO_BSF_52_X] + RAND_FLOAT_CENTERED(200.0f),
                                  sZoFwork[ZO_BSF_52_Y] + RAND_FLOAT_CENTERED(200.0f),
                                  sZoFwork[ZO_BSF_52_Z] + RAND_FLOAT_CENTERED(100.0f), 5.0f);
@@ -3386,6 +3396,7 @@ void Zoness_80198F3C(ZoSarumarine* this, s32 arg1, s32 arg2) {
         sZoLimbTimers[ZO_LIMB_7 + 4 * arg1] = sZoLimbTimers[ZO_LIMB_21 + 2 * arg1] =
             sZoLimbTimers[ZO_LIMB_22 + 2 * arg1] = 15;
     }
+    RAND_ORDER(2);
     func_effect_8007D0E0(sZoFwork[ZO_BSF_0 + arg2] + RAND_FLOAT_CENTERED(400.0f),
                          sZoFwork[ZO_BSF_1 + arg2] + RAND_RANGE(-160.0f, 640.0f), sZoFwork[ZO_BSF_2 + arg2], 7.0f);
     if ((gGameFrameCount % 2) == 0) {
@@ -3513,6 +3524,7 @@ void Zoness_ZoBall_Update(ZoBall* this) {
         if (this->health <= 0) {
             this->health = 0;
             for (i = 0; i < 5; i++) {
+                RAND_ORDER(3);
                 func_effect_80079618(RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.x,
                                      RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.y,
                                      RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.z, 1.0f);
@@ -4182,16 +4194,19 @@ void Zoness_ZoContainer_Update(ZoContainer* this) {
 
         case 1:
             for (i = 0; i < 6; i++) {
+                RAND_ORDER(4);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[6 + i], RAND_FLOAT_CENTERED(50.0f),
                                          RAND_FLOAT(10.0f) + 20.0f, RAND_FLOAT_CENTERED(50.0f), 39, this->scale,
                                          RAND_FLOAT(15.0f) + (this->scale * 10.0f), i);
             }
             for (i = 0; i < 10; i++) {
+                RAND_ORDER(3);
                 func_effect_80079618(RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.x,
                                      RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.y,
                                      RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.z, 2.0f);
             }
             for (i = 0; i < 3; i++) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(this->obj.pos.x + RAND_FLOAT_CENTERED(50.0f),
                                      this->obj.pos.y + RAND_FLOAT_CENTERED(50.0f) + 20.0f,
                                      this->obj.pos.z + RAND_FLOAT_CENTERED(30.0f), 10.0f + 2 * i);

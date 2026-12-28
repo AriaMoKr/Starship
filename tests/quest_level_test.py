@@ -702,7 +702,7 @@ def main():
     parser.add_argument("--adb", metavar="PROGRAM", help="where adb is")
     parser.add_argument("--serial", help="which headset, if several are connected")
     options = parser.parse_args()
-    if not all(re.fullmatch(r"[A-Z_]+=\S+", switch) for switch in options.switch):
+    if not all(re.fullmatch(r"[A-Z0-9_]+=\S+", switch) for switch in options.switch):
         parser.error("a switch looks like TEST_OLD_DRAWS=1")
     if options.what in ("fetch", "report") and len(options.names) != 1:
         parser.error(f"{options.what} needs a folder")

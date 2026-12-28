@@ -661,6 +661,7 @@ void Area6_A6Gorgon_Update(A6Gorgon* this) {
         Math_SmoothStepToF(&this->fwork[A6_FWK_28], 5.0f, 0.1f, 0.2f, 0.0001f);
 
         for (i = 0; i < 10; i++) {
+            RAND_ORDER(4);
             func_effect_80079618(this->obj.pos.x + RAND_FLOAT_CENTERED(500.0f),
                                  this->obj.pos.y + RAND_FLOAT_CENTERED(500.0f),
                                  this->obj.pos.z + RAND_FLOAT_CENTERED(100.0f), RAND_FLOAT(4.0f) + 1.0f);

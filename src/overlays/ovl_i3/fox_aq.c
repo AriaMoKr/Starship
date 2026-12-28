@@ -1079,12 +1079,14 @@ void Aquas_BlueMarineMove(Player* player) {
 
         if (player->boostSpeed > 1.0f) {
             player->unk_178 -= 30.0f;
+            RAND_ORDER(3);
             Aquas_Effect366_Spawn(player->pos.x + RAND_FLOAT_CENTERED(10.0f) + sp80.x,
                                   player->pos.y + RAND_FLOAT_CENTERED(10.0f) + sp80.y,
                                   player->trueZpos + RAND_FLOAT_CENTERED(10.0f) + (sp80.z * -1.0f), 0.4f, 1);
         } else {
             player->unk_178 -= 10.0f;
             if ((gGameFrameCount % 8) == 0) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(player->pos.x + RAND_FLOAT_CENTERED(10.0f) + sp80.x,
                                       player->pos.y + RAND_FLOAT_CENTERED(10.0f) + sp80.y,
                                       player->trueZpos + RAND_FLOAT_CENTERED(20.0f) + sp80.z, 0.4f, 0);
@@ -1542,6 +1544,7 @@ void Aquas_BlueMarineBoost(Player* player) {
         sp54.z = 70.0f;
 
         Matrix_MultVec3fNoTranslate(gCalcMatrix, &sp54, &sp48);
+        RAND_ORDER(3);
         Aquas_Effect366_Spawn(player->pos.x + RAND_FLOAT_CENTERED(10.0f) + sp48.x,
                               player->pos.y + RAND_FLOAT_CENTERED(10.0f) + sp48.y,
                               player->trueZpos + RAND_FLOAT_CENTERED(10.0f) + (sp48.z * -1.0f), 0.4f, 1);
@@ -2081,6 +2084,7 @@ void Aquas_Actor256_Update(Actor256* this) {
                     if (D_i3_801C42A0[23] == 0) {
                         D_i3_801C4308[79] = -180.0f;
                         for (i = 0; i < 60; i++) {
+                            RAND_ORDER(3);
                             Aquas_Effect366_Spawn(gBosses[0].obj.pos.x + RAND_FLOAT_CENTERED(1800.0f),
                                                   gBosses[0].obj.pos.y + 400.0f + RAND_FLOAT_CENTERED(1000.0f),
                                                   gBosses[0].obj.pos.z + 700.0f + RAND_FLOAT_CENTERED(1000.0f), 7.0f,
@@ -2400,6 +2404,7 @@ void Aquas_Actor257_Update(Actor257* this) {
                 Math_SmoothStepToAngle(&this->obj.rot.x, 80.0f, 0.1f, 1.0f, 0.001f);
 
                 if (((gGameFrameCount % 2) == 0)) {
+                    RAND_ORDER(2);
                     Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(300.0f),
                                           this->obj.pos.y + RAND_FLOAT_CENTERED(200.0f), this->obj.pos.z, 4.0f, 2);
                 }
@@ -2568,6 +2573,7 @@ void Aquas_AqPearl_Update(AqPearl* this) {
     }
 
     if (((gGameFrameCount % 16) == 0)) {
+        RAND_ORDER(3);
         Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(10.0f),
                               this->obj.pos.y + RAND_FLOAT_CENTERED(10.0f),
                               this->obj.pos.z + RAND_FLOAT_CENTERED(10.0f), 2.0f, 1);
@@ -2746,6 +2752,7 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
             Aquas_801B0FCC(this);
             if (!(this->timer_056 & 1)) {
                 for (i3 = 0; i3 < 30; i3++) {
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(gBosses[0].obj.pos.x + RAND_FLOAT_CENTERED(1800.0f),
                                           gBosses[0].obj.pos.y + RAND_FLOAT_CENTERED(500.0f),
                                           gBosses[0].obj.pos.z + 700.0f + RAND_FLOAT_CENTERED(1000.0f), 7.0f, 2);
@@ -2894,10 +2901,12 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
                     D_i3_801C42A0[7] = 50;
             }
             if (((gGameFrameCount % 2) == 0)) {
+                RAND_ORDER(3);
                 Effect_Effect390_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(1200.0f),
                                        this->obj.pos.y + 400.0f + RAND_FLOAT_CENTERED(400.0f),
                                        this->obj.pos.z + 1000.0f + RAND_FLOAT_CENTERED(800.0f), this->vel.x,
                                        this->vel.y, this->vel.z, 0.5f, 10);
+                RAND_ORDER(3);
                 func_effect_8007D0E0(this->obj.pos.x + RAND_FLOAT_CENTERED(1200.0f),
                                      this->obj.pos.y + 200.0f + RAND_FLOAT_CENTERED(400.0f),
                                      this->obj.pos.z + 1000.0f + RAND_FLOAT_CENTERED(800.0f), 10.0f);
@@ -2906,6 +2915,7 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
             if (i3 && i3) {} //! FAKE
 
             for (i3 = 0; i3 < 3; i3++) {
+                RAND_ORDER(4);
                 func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT_CENTERED(1200.0f),
                                      this->obj.pos.y + 200.0f + RAND_FLOAT_CENTERED(200.0f),
                                      this->obj.pos.z + 1000.0f + RAND_FLOAT_CENTERED(800.0f), 3.0f + RAND_FLOAT(3.0f),
@@ -2948,6 +2958,7 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
             Math_SmoothStepToF(&this->fwork[AQ_FWK_10], 0.1f, 0.1f, 1.0f, 0.0f);
 
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(3);
                 Effect_Effect390_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(1200.0f),
                                        this->obj.pos.y + 400.0f + RAND_FLOAT_CENTERED(400.0f),
                                        this->obj.pos.z + 1000.0f + RAND_FLOAT_CENTERED(800.0f), this->vel.x,
@@ -2970,6 +2981,7 @@ void Aquas_AqBacoon_Update(AqBacoon* this) {
         case 18:
             if (this->timer_056 != 0) {
                 for (i3 = 0; i3 < 30; i3++) {
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(gBosses[0].obj.pos.x + RAND_FLOAT_CENTERED(1800.0f),
                                           gBosses[0].obj.pos.y + RAND_FLOAT_CENTERED(500.0f),
                                           gBosses[0].obj.pos.z + 700.0f + RAND_FLOAT_CENTERED(1000.0f), 7.0f, 2);
@@ -3928,6 +3940,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
 
     if ((this->health == 0) && (this->state != 0)) {
         for (i = 0; i < 5; i++) {
+            RAND_ORDER(4);
             func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT(i * 15.0f), this->obj.pos.y + RAND_FLOAT(i * 3.0f),
                                  this->obj.pos.z + RAND_FLOAT(i * 5.0f), 0.4f + RAND_FLOAT(0.4f), 7);
         }
@@ -3985,6 +3998,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
             }
 
             if ((gGameFrameCount % 8) == 0) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                       this->obj.pos.y + RAND_FLOAT_CENTERED(100.0f),
                                       this->obj.pos.z + RAND_FLOAT_CENTERED(100.0f), 1.0f, 1);
@@ -4024,6 +4038,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
             Math_SmoothStepToAngle(&this->obj.rot.y, this->fwork[2], 1.0f, 5.0f, 0);
 
             if ((gGameFrameCount % 4) == 0) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                       this->obj.pos.y + RAND_FLOAT_CENTERED(100.0f),
                                       this->obj.pos.z + RAND_FLOAT_CENTERED(100.0f), 1.0f, 1);
@@ -4032,6 +4047,7 @@ void Aquas_AqSculpin_Update(AqSculpin* this) {
 
         case 7:
             for (i = 0; i < 8; i++) {
+                RAND_ORDER(3);
                 Aquas_SpawnDebris(&this->vwork[i], &this->vwork[8 + i], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                                   RAND_FLOAT_CENTERED(10.0f), 49, this->scale, 200, i);
                 Effect_Effect362_Spawn(this->vwork[i].x, this->vwork[i].y, this->vwork[i].z + 100.0f, 6.0f);
@@ -4252,6 +4268,7 @@ void Aquas_AqAnglerFish_Update(AqAnglerFish* this) {
 
     if (this->health == 0) {
         for (i = 0; i < 9; i++) {
+            RAND_ORDER(3);
             Aquas_SpawnDebris(&this->vwork[i], &this->vwork[9 + i], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                               RAND_FLOAT_CENTERED(10.0f), 48, this->scale, 200, i);
             Effect_Effect362_Spawn(this->vwork[i].x, this->vwork[i].y, this->vwork[i].z, 10.0f);
@@ -4263,6 +4280,7 @@ void Aquas_AqAnglerFish_Update(AqAnglerFish* this) {
         func_effect_8007D0E0(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z + 150.0f, 10.0f);
 
         for (i = 0; i < 5; i++) {
+            RAND_ORDER(4);
             func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT(i * 15.0f), this->obj.pos.y + RAND_FLOAT(i * 3.0f),
                                  this->obj.pos.z + RAND_FLOAT(i * 5.0f), 1.0f + RAND_FLOAT(1.0f), 7);
         }
@@ -4454,6 +4472,7 @@ void Aquas_AqSpindlyFish_Update(AqSpindlyFish* this) {
         this->itemDrop = DROP_SILVER_RING_50p;
         Actor_Despawn(this);
         for (i = 0; i < 15; i++) {
+            RAND_ORDER(3);
             Aquas_SpawnDebris(&this->vwork[i], &this->vwork[15 + i], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                               RAND_FLOAT_CENTERED(10.0f), 51, this->scale, 200, i);
             func_effect_800815DC();
@@ -4536,6 +4555,7 @@ void Aquas_AqSpindlyFish_Update(AqSpindlyFish* this) {
 
     if ((gGameFrameCount % 4) == 0) {
         for (i = 0; i < 3; i++) {
+            RAND_ORDER(3);
             func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT_CENTERED(70.0f),
                                  this->obj.pos.y + RAND_FLOAT_CENTERED(70.0f),
                                  this->obj.pos.z + RAND_FLOAT_CENTERED(70.0f), 1.0f, 1);
@@ -4553,6 +4573,7 @@ void Aquas_AqSpindlyFish_Update(AqSpindlyFish* this) {
             this->timer_0C6 = 15;
             this->health -= Coop_EnemyDmg(this->damage);
             for (i = 0; i < 10; i++) {
+                RAND_ORDER(3);
                 func_effect_80081A8C(this->hitPos.x + RAND_FLOAT_CENTERED(70.0f),
                                      this->hitPos.y + RAND_FLOAT_CENTERED(70.0f),
                                      this->hitPos.z + RAND_FLOAT_CENTERED(70.0f), 1.0f, 1);
@@ -4712,11 +4733,13 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
 
     if (this->health == 0) {
         for (i = 0; i < 10; i++) {
+            RAND_ORDER(4);
             func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT(i * 15.0f), this->obj.pos.y + RAND_FLOAT(i * 3.0f),
                                  this->obj.pos.z + RAND_FLOAT(i * 5.0f), 1.0f + RAND_FLOAT(0.5f), 7);
         }
 
         for (i = 0; i < 10; i++) {
+            RAND_ORDER(3);
             Aquas_SpawnDebris(&this->vwork[0 + i], &this->vwork[10 + i], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                               RAND_FLOAT_CENTERED(10.0f), 52, this->scale, 200, i);
             Effect_Effect362_Spawn(this->vwork[0 + i].x, this->vwork[0 + i].y, this->vwork[0 + i].z + 100.0f, 6.0f);
@@ -4794,6 +4817,7 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
                 }
             }
             if ((gGameFrameCount % 4) == 0) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->vwork[7].x + RAND_FLOAT_CENTERED(120.0f),
                                       this->vwork[7].y + RAND_FLOAT_CENTERED(50.0f),
                                       this->vwork[7].z + 100.0f + RAND_FLOAT_CENTERED(100.0f), 1.0f, 0);
@@ -4811,6 +4835,7 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
                 }
 
                 for (i = 0; i < 10; i++) {
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(this->vwork[7].x + RAND_FLOAT_CENTERED(120.0f),
                                           this->vwork[7].y + RAND_FLOAT_CENTERED(50.0f),
                                           this->vwork[7].z + 100.0f + RAND_FLOAT_CENTERED(100.0f), 2.0f, 0);
@@ -4948,6 +4973,7 @@ void Aquas_AqGaroa_Update(AqGaroa* this) {
 
             Math_SmoothStepToAngle(&this->obj.rot.x, 30.0f, 0.1f, 10.0f, 0);
             if (((gGameFrameCount % 2) == 0)) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->vwork[7].x + RAND_FLOAT_CENTERED(120.0f),
                                       this->vwork[7].y + RAND_FLOAT_CENTERED(50.0f),
                                       this->vwork[7].z + RAND_FLOAT_CENTERED(100.0f), 2.0f, 0);
@@ -5139,11 +5165,13 @@ void Aquas_AqSquid_Update(AqSquid* this) {
         Actor_Despawn(this);
 
         for (i = 0; i < 5; i++) {
+            RAND_ORDER(4);
             func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT(i * 15.0f), this->obj.pos.y + RAND_FLOAT(i * 3.0f),
                                  this->obj.pos.z + RAND_FLOAT(i * 5.0f), 0.5f + RAND_FLOAT(0.3f), 7);
         }
 
         for (i = RAND_INT(10.0f); i < 13; i++) {
+            RAND_ORDER(3);
             Aquas_SpawnDebris(&this->vwork[0 + i], &this->vwork[13 + i], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                               RAND_FLOAT_CENTERED(10.0f), 53, this->scale, 200, i);
             Effect_Effect362_Spawn(this->vwork[0 + i].x, this->vwork[0 + i].y, this->vwork[0 + i].z + 100.0f, 6.0f);
@@ -5238,6 +5266,7 @@ void Aquas_AqSquid_Update(AqSquid* this) {
 
                 Matrix_MultVec3fNoTranslate(gCalcMatrix, &spC4, &spAC);
 
+                RAND_ORDER(2);
                 func_effect_8007F04C(OBJ_EFFECT_ENEMY_LASER_1, this->vwork[26].x + RAND_FLOAT_CENTERED(200.0f),
                                      this->vwork[26].y + RAND_FLOAT_CENTERED(200.0f), this->vwork[26].z, spf98, sp94,
                                      0.0f, 0.0f, 0.0f, 0.0f, spAC.x, spAC.y, spAC.z, 1.0f);
@@ -5258,6 +5287,7 @@ void Aquas_AqSquid_Update(AqSquid* this) {
             Math_SmoothStepToF(&this->fwork[8], 0.0f, 0.1f, 10.0f, 0.0001f);
 
             if (this->animFrame >= 40) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(70.0f),
                                       this->obj.pos.y - 50.0f + RAND_FLOAT_CENTERED(50.0f),
                                       this->obj.pos.z + RAND_FLOAT_CENTERED(100.0f), 1.0f, 0);
@@ -5270,6 +5300,7 @@ void Aquas_AqSquid_Update(AqSquid* this) {
                     Matrix_RotateY(gCalcMatrix, this->fwork[2] * M_DTOR, MTXF_NEW);
                     Matrix_RotateX(gCalcMatrix, this->vwork[27].x * M_DTOR, MTXF_APPLY);
                     Matrix_RotateZ(gCalcMatrix, this->vwork[27].z * M_DTOR, MTXF_APPLY);
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(this->vwork[11].x + RAND_FLOAT_CENTERED(120.0f),
                                           this->vwork[11].y + RAND_FLOAT_CENTERED(50.0f),
                                           this->vwork[11].z + RAND_FLOAT_CENTERED(100.0f), 2.0f, 0);
@@ -5481,6 +5512,7 @@ void Aquas_AqBoulder_Update(AqBoulder* this) {
             if (this->iwork[1] == 0) {
                 this->obj.rot.z += this->fwork[2];
                 if (((gGameFrameCount % 2) == 0)) {
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(120.0f),
                                           this->obj.pos.y + RAND_FLOAT_CENTERED(50.0f),
                                           this->obj.pos.z + RAND_FLOAT_CENTERED(100.0f), 2.0f, 0);
@@ -5506,6 +5538,7 @@ void Aquas_AqBoulder_Update(AqBoulder* this) {
             if (this->iwork[1] == 0) {
                 this->obj.rot.z += this->fwork[2];
                 if (((gGameFrameCount % 4) == 0)) {
+                    RAND_ORDER(3);
                     Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(70.0f),
                                           this->obj.pos.y + RAND_FLOAT_CENTERED(50.0f),
                                           this->obj.pos.z + RAND_FLOAT_CENTERED(50.0f), 1.0f, 0);
@@ -5561,6 +5594,7 @@ void Aquas_AqBoulder_Update(AqBoulder* this) {
                 }
             } else {
                 for (i = 0; i < 4; i++) {
+                    RAND_ORDER(3);
                     Aquas_SpawnDebris(&this->obj.pos, &this->obj.rot, RAND_FLOAT_CENTERED(30.0f), RAND_FLOAT(5.0f),
                                       RAND_FLOAT_CENTERED(10.0f), 54, 0.1f, 200, i);
                 }
@@ -5609,6 +5643,7 @@ void Aquas_AqCoral_Update(AqCoral* this) {
 
         case 2:
             for (i = 0; i < 5; i++) {
+                RAND_ORDER(3);
                 Aquas_SpawnDebris(&this->vwork[0 + i], &this->vwork[5 + i], RAND_FLOAT_CENTERED(20.0f),
                                   RAND_FLOAT(5.0f), RAND_FLOAT_CENTERED(10.0f), 55, this->scale, 200, i);
                 Effect_Effect362_Spawn(this->vwork[0 + i].x, this->vwork[0 + i].y, this->vwork[0 + i].z + 100.0f, 6.0f);
@@ -5954,6 +5989,7 @@ void Aquas_AqJellyfish_Update(AqJellyfish* this) {
     }
 
     if ((gGameFrameCount % 4) == 0) {
+        RAND_ORDER(4);
         Effect_Effect390_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                this->obj.pos.y + RAND_FLOAT_CENTERED(100.0f),
                                this->obj.pos.z + RAND_FLOAT_CENTERED(50.0f), this->vel.x, this->vel.y, this->vel.z,
@@ -6267,6 +6303,7 @@ void Aquas_AqStoneColumn_Update(AqStoneColumn* this) {
             }
 
             for (j = 0; j < 10; j++) {
+                RAND_ORDER(4);
                 Aquas_SpawnDebris(&this->vwork[4], &this->vwork[5], RAND_FLOAT_CENTERED(20.0f), RAND_FLOAT(5.0f),
                                   RAND_FLOAT_CENTERED(10.0f), 58, 0.2f + RAND_FLOAT(1.0f), 200, 0);
                 Effect_Effect362_Spawn(this->vwork[4].x, this->vwork[4].y, this->vwork[4].z + 50.0f, 6.0f);
@@ -6276,6 +6313,7 @@ void Aquas_AqStoneColumn_Update(AqStoneColumn* this) {
             func_effect_8007D0E0(this->vwork[4].x, this->vwork[4].y, this->vwork[4].z, 10.0f);
 
             for (j = 0; j < 20; j++) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->vwork[4].x + RAND_FLOAT_CENTERED(100.0f),
                                       this->vwork[4].y + RAND_FLOAT_CENTERED(200.0f),
                                       this->vwork[4].z + 100.0f + RAND_FLOAT_CENTERED(200.0f), 6.0f, 2);
@@ -6303,6 +6341,7 @@ void Aquas_AqStoneColumn_Update(AqStoneColumn* this) {
             Math_SmoothStepToAngle(&this->obj.rot.y, this->fwork[0], 0.1f, 10.0f, 0.0001f);
             Math_SmoothStepToAngle(&this->obj.rot.x, 90.0f, 0.1f, 1.0f, 0.0001f);
             if (((gGameFrameCount % 2) == 0) && (this->iwork[2] == 0)) {
+                RAND_ORDER(3);
                 Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f),
                                       this->obj.pos.y + RAND_RANGE(-45.0f, 105.0f),
                                       this->obj.pos.z + RAND_FLOAT_CENTERED(200.0f), 6.0f, 2);
@@ -6313,6 +6352,7 @@ void Aquas_AqStoneColumn_Update(AqStoneColumn* this) {
                 this->vel.x = this->vel.y = this->vel.z = this->gravity = 0.0f;
                 Effect_SpawnTimedSfxAtPos(&this->obj.pos, NA_SE_OB_AQ_ROCK_BOUND);
                 for (j = 0; j < 6; j++) {
+                    RAND_ORDER(3);
                     Effect_Effect364_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                            this->obj.pos.y + RAND_RANGE(-9.0f, 21.0f),
                                            this->obj.pos.z + RAND_FLOAT_CENTERED(200.0f), 20.0f);
@@ -6741,6 +6781,7 @@ void Aquas_AqOyster_Update(AqOyster* this) {
             this->animFrame++;
             if (this->animFrame == 10) {
                 for (i = 0; i < 10; i++) {
+                    RAND_ORDER(2);
                     Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f),
                                           this->obj.pos.y + 50.0f + RAND_FLOAT_CENTERED(70.0f),
                                           this->obj.pos.z + 100.0f, 3.0f, 2);
@@ -6787,12 +6828,14 @@ void Aquas_AqOyster_Update(AqOyster* this) {
                     Actor_Despawn(this);
 
                     for (i = 0; i < 10; i++) {
+                        RAND_ORDER(2);
                         Aquas_Effect366_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(200.0f),
                                               this->obj.pos.y + 50.0f + RAND_FLOAT_CENTERED(70.0f),
                                               this->obj.pos.z + 100.0f, 3.0f, 2);
                     }
 
                     for (i = 0; i < 3; i++) {
+                        RAND_ORDER(4);
                         func_effect_80081A8C(this->obj.pos.x + RAND_FLOAT(15.0f), this->obj.pos.y + RAND_FLOAT(3.0f),
                                              this->obj.pos.z + RAND_FLOAT(5.0f), 1.0f + RAND_FLOAT(0.5f), 7);
                     }

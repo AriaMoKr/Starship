@@ -135,6 +135,8 @@ void Object_ClampSfxSource(f32*);
 void Object_SetSfxSourceToPos(f32*, Vec3f*);
 void Object_UpdateSfxSource(f32*);
 void Object_SetSfxSourceToView(f32*, Vec3f*);
+s32 Coop_DrawingView(void);                    // @lan: whose view is being drawn, or -1
+const f32* Coop_HeardAt(const f32* sfxSource); // @lan: where this copy's own player hears it from
 void Display_SetSecondLight(Vec3f*);
 bool func_edisplay_8005F9DC(Vec3f*);
 

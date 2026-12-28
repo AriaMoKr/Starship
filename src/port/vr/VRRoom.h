@@ -471,7 +471,9 @@ class Room {
         if (!Available() || (!CVarGetInteger(kCvarRoom, 0) && (sTest == nullptr))) {
             return VRShow::Around;
         }
-        const bool window = (sTest != nullptr) && (strcmp(sTest, "window") == 0);
+        // (@lan: the miniature is seen from another place than the game's camera, and some of what the game does depends on
+        // what the camera shows. In a game together that has to be the same in every copy)
+        const bool window = ((sTest != nullptr) && (strcmp(sTest, "window") == 0)) || CoopNet_IsOn();
         return ((mode != 0) && !window) ? VRShow::Miniature : VRShow::Window;
     }
     const PlaceSetting& Setting() const {

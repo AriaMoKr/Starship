@@ -46,6 +46,16 @@ typedef enum OverlayCalls {
 #include "gfx_dimensions.h"
 #include "port/interpolation/FrameInterpolation.h"
 #include <libultraship.h>
+#include "port/net/CoopNet.h"
+
+// @lan: while several copies of the game play together, all of them use the host's settings where they change the game
+// (src/port/net/CoopNetSettings.h). Otherwise these are the same as before
+#ifndef __cplusplus
+#define CVarGetInteger CoopNet_GetInteger
+#define CVarGetFloat CoopNet_GetFloat
+#define CVarSetInteger CoopNet_SetInteger
+#define CVarSetFloat CoopNet_SetFloat
+#endif
 
 
 

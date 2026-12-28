@@ -1,6 +1,7 @@
 package io.github.ariamokr.starship;
 
 import android.content.pm.PackageManager;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.SystemClock;
@@ -33,8 +34,12 @@ public class StarshipActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         installPortFiles();
-        prepareTestFlight();
+        final Map<String, String> test = prepareTestFlight();
         super.onCreate(savedInstanceState);
+        // (Android's emulator translates the game for its own processor. Then the game only sees what is set from within)
+        for (Map.Entry<String, String> each : test.entrySet()) {
+            nativeSetenv(each.getKey(), each.getValue());
+        }
     }
 
     // The headset's cameras, for the live view on a tablet. The game's thread tells what it wants of them (VREyes.h)
@@ -44,6 +49,35 @@ public class StarshipActivity extends SDLActivity {
         runOnUiThread(() -> {
             eyes = (eyes == null) ? new Eyes(this) : eyes;
             eyes.want(wish);
+        });
+    }
+
+    // While the game waits for friends and plays with them (NetSocket.cpp tells). Friends who look for a game call to everybody
+    // in the network, and a device's Wi-Fi may not pass on such calls unless an app asks for them. And it naps whenever
+    // there's nothing to do, which can hold up the next message for a tenth of a second
+    private WifiManager.MulticastLock hears;
+    private WifiManager.WifiLock quick;
+
+    public void keepWiFiAwake(boolean on) {
+        runOnUiThread(() -> {
+            if (hears == null) {
+                final WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+                if (wifi == null) {
+                    return;
+                }
+                hears = wifi.createMulticastLock(TAG);
+                hears.setReferenceCounted(false);
+                quick = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, TAG);
+                quick.setReferenceCounted(false);
+            }
+            if (on) {
+                hears.acquire();
+                quick.acquire();
+            } else {
+                hears.release();
+                quick.release();
+            }
+            Log.i(TAG, "Wi-Fi: " + (on ? "kept awake" : "as usual"));
         });
     }
 
@@ -99,19 +133,19 @@ public class StarshipActivity extends SDLActivity {
 
     // A test that a PC has asked for (see TestFlight). It has a folder of its own for the save, the settings and the
     // log, so the player's stay as they are
-    private void prepareTestFlight() {
+    private Map<String, String> prepareTestFlight() {
         File dir = getExternalFilesDir(null);
         Map<String, String> switches = TestFlight.take(dir);
         if (switches.isEmpty()) {
-            return;
+            return switches;
         }
         File home = new File(dir, "test");
         if (!home.isDirectory() && !home.mkdirs()) {
             Log.e(TAG, "No test flight: couldn't make " + home);
-            return;
+            return Map.of();
         }
+        switches.put("SHIP_HOME", home.getPath());
         try {
-            Os.setenv("SHIP_HOME", home.getPath(), true);
             for (Map.Entry<String, String> each : switches.entrySet()) {
                 Os.setenv(each.getKey(), each.getValue(), true);
             }
@@ -119,6 +153,7 @@ public class StarshipActivity extends SDLActivity {
         } catch (ErrnoException e) {
             Log.e(TAG, "No test flight", e);
         }
+        return switches;
     }
 
     // Copies the port's files out of the app, once after each installation or update

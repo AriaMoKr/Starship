@@ -12,8 +12,9 @@ import java.util.Map;
 // the app. tests/quest_level_test.py does so for every level. Without the file, a start is like any other.
 final class TestFlight {
     static final String FILE = "test-flight.txt";
-    // What the names of all the switches begin with. Nothing else counts
-    private static final String SWITCH = "STARSHIP_COOP_";
+    // What the names of all the switches begin with: the test pilots', and those for a game together over the network
+    // (src/port/net/CoopNet.h). Nothing else counts
+    private static final String SWITCHES = "STARSHIP_(COOP|NET)[A-Z0-9_]*";
 
     private TestFlight() {
     }
@@ -30,7 +31,7 @@ final class TestFlight {
             String line;
             while ((line = reader.readLine()) != null) {
                 int equals = line.indexOf('=');
-                if (line.startsWith(SWITCH) && equals > SWITCH.length()) {
+                if (equals > 0 && line.substring(0, equals).matches(SWITCHES)) {
                     switches.put(line.substring(0, equals), line.substring(equals + 1).trim());
                 }
             }

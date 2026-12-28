@@ -1,5 +1,17 @@
 # Changelog
 
+## Next version - AriaMoKr's fork
+
+- **Play together in the home network,** everybody at a device of their own, with their own view on the whole screen and
+  the sound as they hear it from their own ship: Co-op > Play over the network. One player waits for friends, the others find
+  the game by themselves, and everybody starts together at the title screen. Up to four players; Windows and Linux can be
+  mixed. The host's settings, cheats and save file count for everybody. In a normal home network the buttons answer as quickly
+  as when you play alone.
+- **A Quest 3 can play together with PCs,** without a PC of its own: whoever wears it is Player 1 and waits for the others.
+- **Macbeth:** when the train got past the end of its track, the game went on with numbers that nobody had set. Now the track
+  goes on straight.
+- **Linux:** save states (F5 and F7) work there, too.
+
 ## v1.3 - AriaMoKr's fork (December 2026)
 
 All of this is about the app for the Quest 3 and the one for the tablet, which belong together: update both. The game on the PC

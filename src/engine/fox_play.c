@@ -292,10 +292,12 @@ void Player_DamageEffects(Player* player) {
     if (!player->alternateView || (gLevelMode == LEVELMODE_ALL_RANGE)) {
         if (player->arwing.rightWingState <= WINGSTATE_BROKEN) {
             if (((gGameFrameCount % 2U) == 0) && (gRightWingDebrisTimer[player->num] != 0)) {
+                RAND_ORDER(2);
                 func_effect_8007D10C(RAND_FLOAT_CENTERED(10.0f) + player->hit1.x, RAND_FLOAT(5.0f) + player->hit1.y,
                                      player->hit1.z, 1.0f);
             }
             if (((gGameFrameCount % 2U) == 0) && (Rand_ZeroOne() < 0.5f) && !gVersusMode) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(RAND_FLOAT_CENTERED(5.0f) + player->hit1.x, RAND_FLOAT(5.0f) + player->hit1.y,
                                        player->hit1.z, player->vel.x, player->vel.y, player->vel.z,
                                        RAND_FLOAT(0.02f) + 0.02f, player->num + 1);
@@ -303,10 +305,12 @@ void Player_DamageEffects(Player* player) {
         }
         if (player->arwing.leftWingState <= WINGSTATE_BROKEN) {
             if (((gGameFrameCount % 2U) == 0) && (gLeftWingDebrisTimer[player->num] != 0)) {
+                RAND_ORDER(2);
                 func_effect_8007D10C(RAND_FLOAT_CENTERED(10.0f) + player->hit2.x, RAND_FLOAT(5.0f) + player->hit2.y,
                                      player->hit2.z, 1.0f);
             }
             if (((gGameFrameCount % 2U) == 0) && (Rand_ZeroOne() < 0.5f) && !gVersusMode) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(RAND_FLOAT_CENTERED(5.0f) + player->hit2.x, RAND_FLOAT(5.0f) + player->hit2.y,
                                        player->hit2.z, player->vel.x, player->vel.y, player->vel.z,
                                        RAND_FLOAT(0.02f) + 0.02f, player->num + 1);
@@ -332,11 +336,13 @@ void Player_DamageEffects(Player* player) {
             }
 
             if ((gGameFrameCount & var_v1) == 0) {
+                RAND_ORDER(3);
                 func_effect_8007D10C(player->pos.x + RAND_FLOAT_CENTERED(10.0f),
                                      player->pos.y + sp40 + RAND_FLOAT(10.0f),
                                      player->trueZpos + RAND_FLOAT_CENTERED(10.0f), 2.2f);
             }
             if (((gGameFrameCount & (var_v1 >> 2)) == 0) && (Rand_ZeroOne() < 0.5f)) {
+                RAND_ORDER(4);
                 Effect_Effect389_Spawn(player->pos.x + RAND_FLOAT_CENTERED(30.0f),
                                        player->pos.y + sp40 + RAND_FLOAT(10.0f),
                                        player->trueZpos + RAND_FLOAT_CENTERED(30.0f), player->vel.x, player->vel.y,
@@ -2174,9 +2180,11 @@ void Player_CollisionCheck(Player* player) {
                         player->mercyTimer = 5;
                         player->knockback.y = 30.0f;
                         boss->dmgType = DMG_BEAM;
+                        RAND_ORDER(3);
                         Effect386_Spawn1(player->pos.x + RAND_FLOAT_CENTERED(10.0f), player->pos.y + RAND_FLOAT(10.0f),
                                          player->trueZpos + RAND_FLOAT_CENTERED(10.0f), 0.0f, 15.0f, 0.0f, 2.0f, 5);
                         for (j = 0; j < 10; j++) {
+                            RAND_ORDER(4);
                             Effect_Effect389_Spawn(
                                 player->pos.x + RAND_FLOAT_CENTERED(30.0f), player->pos.y + RAND_FLOAT(10.0f),
                                 player->trueZpos + RAND_FLOAT_CENTERED(30.0f), player->vel.x, 20.0f + player->vel.y,
@@ -4179,7 +4187,7 @@ bool Coop_SeparatePace(void) {
 f32 Coop_CullEyeZ(void) {
     f32 z = sCoopTrackEngaged ? sCoopCullEyeZ : gPlayer[0].cam.eye.z;
 
-    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+    if (CoopNet_SeesAll()) {
         // @ar: beyond the miniature's near end, wherever the camera is
         z = MAX(z, (gLevelType == LEVELTYPE_SPACE) ? 850.0f : 500.0f);
     }
@@ -4194,7 +4202,7 @@ f32 Coop_CullSideDist(f32 x) {
     f32 dist = fabsf(x - gPlayer[0].cam.eye.x);
     s32 k;
 
-    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+    if (CoopNet_SeesAll()) {
         return 0.0f; // @ar: the player sees all of it
     }
     for (k = 0; k < sCoopCullSideCount; k++) {
@@ -5206,7 +5214,7 @@ void Player_Setup(Player* playerx) {
 
     char buffer[48] = { "\0" };
     sprintf(buffer, "gCheckpoint.%d.Set", gCurrentLevel);
-    if (CVarGetInteger(buffer, 0)) {
+    if (!CoopNet_IsOn() && CVarGetInteger(buffer, 0)) { // (@lan: the others don't have this checkpoint)
         sprintf(buffer, "gCheckpoint.%d.gSavedGroundSurface", gCurrentLevel);
         gSavedGroundSurface = CVarGetInteger(buffer, gSavedGroundSurface);
         sprintf(buffer, "gCheckpoint.%d.gSavedPathProgress", gCurrentLevel);
@@ -5971,15 +5979,18 @@ void Player_UpdateTankJets(Player* player) {
         player->gravity = -0.4f;
         Math_SmoothStepToF(&D_ctx_801779A8[player->num], 30.0f, 1.0f, 10.0f, 0.0f);
         if (!gVersusMode && ((gGameFrameCount % 2) == 0)) {
+            RAND_ORDER(2);
             Effect_Effect362_Spawn(RAND_FLOAT_CENTERED(20.0f) + player->pos.x, player->groundPos.y + 10.0f,
                                    player->trueZpos - 10.0f, RAND_FLOAT(2.0f) + 4.0f);
         }
     } else if (!gVersusMode && ((gGameFrameCount % 4) == 0) && (player->rollState == 0)) {
         if ((player->unk_16C > 0.2f) && (player->radioDamageTimer == 0)) {
+            RAND_ORDER(2);
             Effect_Effect362_Spawn(RAND_FLOAT_CENTERED(10.0f) + (player->pos.x - 57.0f), player->groundPos.y + 10.0f,
                                    player->trueZpos - 10.0f, RAND_FLOAT(2.0f) + 3.0f);
         }
         if ((player->unk_170 > 0.2f) && (player->radioDamageTimer == 0)) {
+            RAND_ORDER(2);
             Effect_Effect362_Spawn(RAND_FLOAT_CENTERED(10.0f) + (player->pos.x + 57.0f), player->groundPos.y + 10.0f,
                                    player->trueZpos - 10.0f, RAND_FLOAT(2.0f) + 3.0f);
         }
@@ -7646,6 +7657,7 @@ void Play_UpdateLevel(void) {
             Audio_SetHeatAlarmParams(shields, heightParam);
 
             if (((gGameFrameCount % 8) == 0) && (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE)) {
+                RAND_ORDER(3);
                 Solar_8019E8B8(RAND_FLOAT_CENTERED(6000.0f), -80.0f,
                                gPlayer[0].trueZpos + (RAND_FLOAT(2000.0f) + -6000.0f),
                                RAND_FLOAT(10.0f) + 20.0f); // check

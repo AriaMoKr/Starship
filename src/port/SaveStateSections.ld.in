@@ -1,0 +1,22 @@
+/* @lan: does for GCC on Linux what SaveStateSections.h does for the other compilers: all the variables of the game's own code
+   get two sections of their own. The linker's usual script stays as it is, INSERT only adds these to it. CMakeLists.txt fills
+   in the files */
+SECTIONS
+{
+  gdata : ALIGN(64)
+  {
+    __start_gdata = .;
+@SAVESTATE_DATA@    __stop_gdata = .;
+  }
+}
+INSERT AFTER .data;
+
+SECTIONS
+{
+  gbss (NOLOAD) : ALIGN(64)
+  {
+    __start_gbss = .;
+@SAVESTATE_BSS@    __stop_gbss = .;
+  }
+}
+INSERT AFTER .bss;

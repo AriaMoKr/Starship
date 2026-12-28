@@ -1,4 +1,5 @@
 #include "sys.h"
+#include "port/net/CoopMath.h" // @lan: the same results on every system, while a game together is running
 
 f32 Math_TanF(f32 x) {
     return tanf(x);
@@ -33,7 +34,7 @@ f32 Math_RoundF(f32 x) {
 }
 
 f32 Math_FAtanF(f32 x) {
-    return atanf(x);
+    return gCoopSameMath ? CoopMath_Atan(x) : atanf(x);
     /*
         s32 sector;
         s32 i;
@@ -95,5 +96,5 @@ f32 Math_FAsinF(f32 x) {
 }
 
 f32 Math_FAcosF(f32 x) {
-    return acosf(x);
+    return gCoopSameMath ? CoopMath_Acos(x) : acosf(x);
 }

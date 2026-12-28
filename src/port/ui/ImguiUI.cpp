@@ -15,6 +15,8 @@
 #include "port/CoopUpdate.h"
 #include "coop_version.h"
 #include "port/notification/notification.h"
+#include "port/net/CoopNet.h"
+#include "port/net/CoopNetMenu.h"
 #include "utils/StringHelper.h"
 
 #ifdef __SWITCH__
@@ -383,6 +385,7 @@ void DrawSettingsMenu(){
             if (UIWidgets::BeginMenu("Language")) {
                 ImGui::Dummy(ImVec2(150, 0.0f));
                 if (!GameEngine::HasVersion(SF64_VER_JP) && (GameEngine::HasVersion(SF64_VER_EU) || GameEngine::HasVersion(SF64_VER_EU_SPA))) {
+                    ImGui::BeginDisabled(CoopNet_IsOn()); // (@lan: the game waits for the end of a line: the same for everybody)
                     if (GameEngine::HasVersion(SF64_VER_EU_SPA)) {
                         //UIWidgets::Spacer(0);
                         if (UIWidgets::CVarCombobox("Voices", "gVoiceLanguage", voiceLangsSPA, 
@@ -402,6 +405,7 @@ void DrawSettingsMenu(){
                                 Audio_SetVoiceLanguage(CVarGetInteger("gVoiceLanguage", 0));
                             };
                     }
+                    ImGui::EndDisabled();
                 } else {
                     if (UIWidgets::Button("Install JP/EU Audio")) {
                         if (GameEngine::GenAssetFile(false)){
@@ -676,7 +680,9 @@ static bool sAskReset = false; // the question is about Reset, not Quit
 static bool sAskNow = false;
 
 static void ResetOrQuit(bool reset) {
-    if (reset) {
+    if (reset && CoopNet_IsOn()) {
+        Net::Leave(); // @lan: the others' games would go on. This way everybody goes back to the title screen
+    } else if (reset) {
         gNextGameState = GSTATE_BOOT;
     } else {
         Ship::Context::GetInstance()->GetWindow()->Close();
@@ -715,7 +721,7 @@ static void DrawQuestion() {
     }
     const ImVec2 buttonSize(ImGui::GetFontSize() * 9.0f, ImGui::GetFontSize() * 2.5f);
     ImGui::TextUnformatted(sAskReset ? "Reset the game?" : "Quit the game?");
-    if (CVarGetInteger("gCoopSplitscreen", 0) != 0) {
+    if ((CVarGetInteger("gCoopSplitscreen", 0) != 0) || CoopNet_IsOn()) {
         ImGui::TextUnformatted("This ends the game for every player.");
     }
     ImGui::Spacing();
@@ -1428,6 +1434,137 @@ void DrawPostFxMenu() {
 }
 #endif
 
+// @lan: playing together, everybody with a copy of the game (src/port/net/CoopNet.h)
+static void DrawNetMenu() {
+    if (!UIWidgets::BeginMenu("Play over the network")) {
+        return;
+    }
+    ImGui::Dummy(ImVec2(330, 0.0f));
+    const Net::View net = Net::Look();
+    auto players = [&] {
+        for (size_t i = 0; i < net.players.size(); i++) {
+            ImGui::BulletText("Player %d: %s%s", (int)i + 1, net.players[i].c_str(), ((int)i == net.me) ? " (you)" : "");
+        }
+    };
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 330.0f);
+    const bool headset = VR::IsActive();
+    {
+        switch (net.state) {
+            case Net::State::Off:
+                ImGui::TextWrapped(headset ? "You in the headset, a friend at a PC: each of you sees only your own view. Both need "
+                                             "this version of the game and the same ROM, and have to be in the same home "
+                                             "network. (Two headsets don't work together yet)"
+                                           : "Everybody plays on a device of their own and sees only their own view. All of them "
+                                             "need this version of the game and the same ROM, and have to be in the same home "
+                                             "network. Whoever wears a headset has to be the one who waits.");
+                UIWidgets::Spacer(0);
+                if (ImGui::Button("Wait for friends")) {
+                    Net::Host();
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("You are Player 1. Your settings and cheats count for everybody, as they are at the start,\n"
+                                      "and so does your save file. Windows may ask whether the game may be reached from\n"
+                                      "your network: allow it.");
+                }
+                if (!headset) { // (in the headset one is always Player 1)
+                    ImGui::SameLine();
+                    if (ImGui::Button("Look for a friend's game")) {
+                        Net::Search();
+                    }
+                }
+                if (!net.note.empty()) {
+                    UIWidgets::Spacer(0);
+                    ImGui::TextWrapped("%s", net.note.c_str());
+                }
+                break;
+            case Net::State::Hosting:
+                ImGui::TextWrapped("Waiting for friends. On their PC they open Co-op, Play over the network, and choose "
+                                   "\"Look for a friend's game\".");
+                players();
+                if (!net.own.empty()) {
+                    ImGui::TextDisabled("Your address, if they don't find you:");
+                    // (a PC can have several, and usually only the first one is in the home network)
+                    for (size_t i = 0; i < std::min<size_t>(net.own.size(), 4); i++) {
+                        ImGui::TextDisabled("  %s%s", (i > 0) ? "or " : "", net.own[i].c_str());
+                    }
+                }
+                UIWidgets::Spacer(0);
+                ImGui::BeginDisabled(net.players.size() < 2);
+                if (ImGui::Button("Start together")) {
+                    Net::Begin();
+                    VR::CloseMenu();
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip("Everybody goes to the title screen, and from there on you're in the same game.");
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Stop")) {
+                    Net::Leave();
+                }
+                break;
+            case Net::State::Looking: {
+                static char sAddress[40] = "";
+                if (net.found.empty()) {
+                    ImGui::TextWrapped("Looking for games in your network...");
+                    if (net.looksFor > 8.0) {
+                        ImGui::TextWrapped("Nothing yet? Your friend's game has to be waiting, in the same network, and the "
+                                           "firewall there has to let it through (UDP port 47300).");
+                    }
+                }
+                for (const Net::Found& game : net.found) {
+                    const std::string label = "Join " + game.name + "##" + game.address;
+                    ImGui::BeginDisabled(!game.why.empty());
+                    if (ImGui::Button(label.c_str())) {
+                        Net::Join(game.address);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", game.why.empty() ? (std::to_string(game.players) + " of 4 players").c_str()
+                                                               : game.why.c_str());
+                }
+                UIWidgets::Spacer(0);
+                ImGui::SetNextItemWidth(170.0f);
+                ImGui::InputTextWithHint("##address", "or its address: 192.168...", sAddress, sizeof(sAddress));
+                ImGui::SameLine();
+                if (ImGui::Button("Join")) {
+                    Net::Join(sAddress);
+                }
+                if (ImGui::Button("Stop")) {
+                    Net::Leave();
+                }
+                break;
+            }
+            case Net::State::Joining:
+                ImGui::TextWrapped("Connecting...");
+                if (ImGui::Button("Stop")) {
+                    Net::Leave();
+                }
+                break;
+            case Net::State::Joined:
+                ImGui::TextWrapped("You're in. %s starts the game.", net.players.empty() ? "Your friend" : net.players[0].c_str());
+                players();
+                if (ImGui::Button("Leave")) {
+                    Net::Leave();
+                }
+                break;
+            case Net::State::Playing:
+                players();
+                ImGui::TextDisabled("Waited %.1f %% of the last seconds. Buttons take %d ms longer than alone", net.waited,
+                                    net.stepsLate * 33);
+                if (ImGui::Button("Leave the game together")) {
+                    Net::Leave();
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("It ends for everybody.");
+                }
+                break;
+        }
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::EndMenu();
+}
+
 #ifndef VR_STANDALONE // @quest: 3D TVs, players on a monitor, the updater and save states are the PC's
 static const char* stereoFormats[] = { "Side by side", "Top and bottom" };
 
@@ -1517,6 +1654,8 @@ void DrawCoopMenu() {
         ImGui::Dummy(ImVec2(260, 0.0f));
         ImGui::Text(COOP_PRODUCT_NAME);
         ImGui::TextDisabled(COOP_VERSION_LABEL " - modded by RionRage");
+        UIWidgets::Spacer(0);
+        DrawNetMenu();
         UIWidgets::Spacer(0);
         if (UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
                 .tooltip = "Up to 3 friends fly the campaign with you, each on their own screen. Falco, Slippy "
@@ -1860,6 +1999,10 @@ void GameMenuBar::DrawElement() {
         DrawARMenu();
 
         ImGui::SetCursorPosY(0.0f);
+
+        DrawNetMenu();
+
+        ImGui::SetCursorPosY(0.0f);
 #endif
 
         DrawCheatsMenu();
@@ -1887,4 +2030,5 @@ void GameMenuBar::DrawElement() {
         ImGui::EndMenuBar();
     }
     DrawQuestion();
+    VR::MenuHovers(ImGui::IsAnyItemHovered());
 }

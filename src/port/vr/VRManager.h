@@ -49,7 +49,9 @@ void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordere
               std::chrono::steady_clock::time_point time);
 // ... and the game's sound for it, as soon as it's made: so many frames, with so many samples in each of them (channels)
 void GameSound(const int16_t* samples, int frames, int channels);
-// Called once per game frame, after its headset frames
+// Called once per game frame, before the game works it out, and after its headset frames. (@lan: while the game waits for
+// others, the last one's headset frames are drawn again and again, without the first call)
+void BeginGameFrame();
 void EndGameFrame();
 // The left eye's last picture (an ID3D11ShaderResourceView*) and its size, for the monitor (OpenGL: always nullptr)
 void* GetMirrorTexture(int* width, int* height);
@@ -59,6 +61,11 @@ bool MenuOpen();
 void OpenMenu();
 // Closes it, once the button that was pressed in it is let go (the game would take the press for a shot or a roll)
 void CloseMenu();
+// @lan: there's a note that the player has to see, and notes only show in the menu: opens it for so many seconds, if it isn't
+// open anyway. If the player uses it meanwhile, it stays open. 0: the note isn't needed any more
+void ShowNote(double seconds);
+// The menu tells whether the pointer is on something that can be pressed. (Only the headset's counts, not the monitor's)
+void MenuHovers(bool something);
 // The SDL joystick fed by the headset's controllers (-1: none)
 int32_t VirtualGamepadId();
 // @ar: AR (the game in the player's own room, gVR.AR): the headset can do it

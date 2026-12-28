@@ -1828,7 +1828,9 @@ void SectorZ_SzGreatFox_Update(SzGreatFox* this) {
 
         // Effects for broken pieces
         for (i = 0; i < 25; i++) {
+            RAND_ORDER(2);
             Effect_Effect357_Spawn50(x + RAND_FLOAT_CENTERED(300.0f), y + RAND_FLOAT_CENTERED(100.0f), z, 2.0f);
+            RAND_ORDER(2);
             func_effect_80079618(x + RAND_FLOAT_CENTERED(300.0f), y + RAND_FLOAT_CENTERED(100.0f), z, 2.0f);
         }
         Effect386_Spawn1(x, y, z, 0.0f, 0.0f, 0.0f, 20.0f, 30);
@@ -1837,6 +1839,7 @@ void SectorZ_SzGreatFox_Update(SzGreatFox* this) {
     if (this->timer_052 != 0) {
         for (j = 0; j < 1; j++) {
             i = RAND_INT(11.99f);
+            RAND_ORDER(3);
             SectorZ_FireSmokeEffectSpawn(sFireSmokeOffsetPos[i].x + this->obj.pos.x,
                                          sFireSmokeOffsetPos[i].y + this->obj.pos.y,
                                          sFireSmokeOffsetPos[i].z + this->obj.pos.z, RAND_FLOAT_CENTERED(5.0f),

@@ -1056,6 +1056,7 @@ void SectorX_SxSpyborg_Update(SxSpyborg* this) {
             }
 
             if ((this->timer_050 & 3) == 0) {
+                RAND_ORDER(3);
                 func_effect_8007D2C8(RAND_FLOAT_CENTERED(500.0f) + this->obj.pos.x,
                                      RAND_FLOAT_CENTERED(500.0f) + this->obj.pos.y, this->obj.pos.z + 100.0f,
                                      RAND_FLOAT(5.0f) + 5.0f);

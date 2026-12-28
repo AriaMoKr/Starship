@@ -3687,6 +3687,7 @@ void Effect_Effect395_Update(Effect395* this) {
             }
 
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(4);
                 Effect_Effect389_Spawn(RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.x,
                                        RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.y,
                                        RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.z, this->vel.x, this->vel.y,
@@ -3753,6 +3754,7 @@ void Effect_Effect395_Update(Effect395* this) {
             }
 
             if ((gGameFrameCount % 4) == 0) {
+                RAND_ORDER(4);
                 Effect_Effect390_Spawn((RAND_FLOAT_CENTERED(this->scale2) * 50.0f) + this->obj.pos.x,
                                        (RAND_FLOAT_CENTERED(this->scale2) * 50.0f) + this->obj.pos.y,
                                        (RAND_FLOAT_CENTERED(this->scale2) * 50.0f) + this->obj.pos.z, this->vel.x,
@@ -4246,6 +4248,7 @@ void Effect_Effect391_Update(Effect391* this) {
                     var_fv1 = this->unk_60.y * 100.0f;
                 }
                 for (i = 0; i < var_s2; i++) {
+                    RAND_ORDER(4);
                     func_effect_80081BEC(this->obj.pos.x + RAND_FLOAT_CENTERED(this->scale2 * 200.0f),
                                          this->obj.pos.y + var_fv1 + RAND_FLOAT_CENTERED(this->scale2 * 100.0f),
                                          this->obj.pos.z + RAND_FLOAT_CENTERED(this->scale2 * 200.0f),

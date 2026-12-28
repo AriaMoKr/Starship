@@ -59,6 +59,7 @@ static void VrLog(bool error, const char* format, ...) {
 #include <Context.h>
 #include <window/gui/Gui.h>
 #include "port/interpolation/FrameInterpolation.h"
+#include "port/net/CoopNet.h"
 #include <libultraship/bridge.h>
 
 namespace VR {
@@ -181,11 +182,16 @@ struct State {
     bool menuToggleRequested = false;
     bool menuCloseRequested = false; // once the pointer's button is let go
     bool menuDrawing = false;        // what is being drawn is the headset's menu, not the monitor's
+    bool menuForNote = false;        // it's only open to show a note, until then
+    std::chrono::steady_clock::time_point noteUntil;
+    bool menuHovers = false; // the pointer is on something in it that can be pressed
     XrPosef panelPose = { { 0, 0, 0, 1 }, { 0, 0, -kPanelDistanceM } };
     bool pointerValid = false;
     float pointerX = 0.0f;
     float pointerY = 0.0f;
     bool pointerDown = false;
+    bool pointerCounts = true; // its button's presses count
+    std::chrono::steady_clock::time_point pointerUpSince;
     float pointerWheel = 0.0f;
 
     // Refresh rate control (XR_FB_display_refresh_rate)
@@ -722,7 +728,18 @@ void UpdateInput(XrTime time) {
         // The controllers drive the menu instead of the game
         ReleaseVirtualGamepad();
         UpdatePointer(time);
-        sState.pointerDown = GetFloat(sState.triggerAction, right) > 0.5f || GetBool(sState.buttonA);
+        const bool pressed = GetFloat(sState.triggerAction, right) > 0.5f || GetBool(sState.buttonA);
+        // @lan: a note can open the menu in the middle of a flight, and the player may be firing just then. So their presses only
+        // count once they've let go for a moment
+        const auto clock = std::chrono::steady_clock::now();
+        if (!sState.pointerCounts) {
+            if (pressed) {
+                sState.pointerUpSince = clock;
+            } else if (clock - sState.pointerUpSince > std::chrono::milliseconds(400)) {
+                sState.pointerCounts = true;
+            }
+        }
+        sState.pointerDown = pressed && sState.pointerCounts;
 #ifdef VR_STANDALONE
         if (sOutside.TakesTrigger()) {
             if (sOutside.Show(sState.aimSpace, time, GetFloat(sState.triggerAction, right) > 0.5f)) {
@@ -732,6 +749,12 @@ void UpdateInput(XrTime time) {
         }
 #endif
         sState.pointerWheel = fabsf(look.y) > 0.3f ? look.y * 0.5f : 0.0f;
+        if (sState.pointerDown && sState.menuHovers) {
+            sState.menuForNote = false; // (they use it, so it stays open)
+        }
+        if (sState.menuForNote && (clock > sState.noteUntil)) {
+            sState.menuCloseRequested = true;
+        }
         if (sState.menuCloseRequested && !sState.pointerDown) {
             sState.menuToggleRequested = true;
         }
@@ -1273,8 +1296,11 @@ bool IsActive() {
     return sState.initialized;
 }
 
-void EndGameFrame() {
+void BeginGameFrame() {
     sState.cameraRollDeg = 0.0f;
+}
+
+void EndGameFrame() {
 #ifdef VR_STANDALONE
     // While the game goes on, the miniature only stays hidden from the player as long as they can see it on a tablet. And in the
     // next level it's there again
@@ -1353,6 +1379,24 @@ void CloseMenu() {
     // (not when a question is answered on the monitor)
     if (sState.menuDrawing) {
         sState.menuCloseRequested = true;
+    }
+}
+
+void MenuHovers(bool something) {
+    if (sState.menuDrawing) {
+        sState.menuHovers = something;
+    }
+}
+
+void ShowNote(double seconds) {
+    using Clock = std::chrono::steady_clock;
+    if (!sState.initialized || (sState.menuOpen && !sState.menuForNote)) {
+        return;
+    }
+    sState.noteUntil = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
+    if (!sState.menuOpen && (seconds > 0.0)) {
+        sState.menuForNote = true;
+        sState.menuToggleRequested = true;
     }
 }
 
@@ -1587,7 +1631,11 @@ bool RenderFrame(Fast::Interpreter* interpreter, Gfx* commands, const std::unord
         sState.menuOpen = !sState.menuOpen;
         if (sState.menuOpen) {
             PlacePanel();
+            sState.menuHovers = false;
+            sState.pointerCounts = !sState.menuForNote;
+            sState.pointerUpSince = std::chrono::steady_clock::now();
         } else {
+            sState.menuForNote = false;
             Ship::Context::GetInstance()->GetWindow()->GetGui()->ClosePanel();
 #ifdef VR_STANDALONE
             sOutside.MenuClosed();
@@ -1903,6 +1951,8 @@ bool RenderFrame(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&
 }
 void DrawLive(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&, std::chrono::steady_clock::time_point) {
 }
+void BeginGameFrame() {
+}
 void EndGameFrame() {
 }
 void* GetMirrorTexture(int*, int*) {
@@ -1914,6 +1964,11 @@ bool MenuOpen() {
 void OpenMenu() {
 }
 void CloseMenu() {
+}
+void ShowNote(double) {
+}
+
+void MenuHovers(bool) {
 }
 int32_t VirtualGamepadId() {
     return -1;

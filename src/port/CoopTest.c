@@ -6,6 +6,8 @@
 //                                    sectorz, venom2 (or "1" for Corneria). Add "+2" for the second phase / warp
 //                                    (meteo+2, sectorx+2, andross+2). Also "training", and "ending" for the scenes and
 //                                    credits after Andross; these two only stop after STARSHIP_COOP_TEST_SECONDS.
+//                                    And "versus": a point match in Corneria, "versus+2" a battle royal over Katina,
+//                                    "versus+3" a time trial at Sector Z
 //   STARSHIP_COOP_TEST_ONE_LEVEL=1   quit as soon as the level is over, as Quit in the menu does
 //   STARSHIP_COOP_BOT=1|god          every co-op player (and Player 1) is flown by a random bot. "god" keeps all the
 //                                    ships at full shields; otherwise they can die, and Player 1 never runs out of lives.
@@ -14,6 +16,7 @@
 //   STARSHIP_COOP_TEST_OLD_DRAWS=1   on the headset, everything is drawn in the old, slower way (gfx_opengl.cpp)
 //   STARSHIP_COOP_TEST_TIMES=1       in VR, once a second the log tells what the pictures' time went into
 //   STARSHIP_COOP_TEST_VIEW=1        in VR, whoever wears the headset looks straight ahead, even if it lies on a desk
+//   STARSHIP_COOP_TEST_FLAT=1        the headset's app without a headset, on any Android device or the emulator (Engine.cpp)
 //   STARSHIP_COOP_TEST_AR=1|window   on the headset, AR is on (with "window" the miniature never shows)
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
@@ -39,6 +42,9 @@
 //   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
 //                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
 //                                    each one drives
+//   STARSHIP_COOP_TEST_PICTURES=<n>  every n seconds of the level, the players' views are saved as view<player>-<step>.ppm
+//                                    beside the game, also if its window is hidden. (On Windows the views' width has to be a
+//                                    multiple of 64, and anti-aliasing off)
 //   STARSHIP_COOP_BOT_HUMAN_P1=1     the bots leave Player 1 alone (a person plays it, e.g. in the VR headset): no
 //                                    flying, menu presses, intro skips or pauses for Player 1
 //
@@ -71,6 +77,7 @@ static const CoopTestLevel sTestLevels[] = {
     { "macbeth", LEVEL_MACBETH },   { "titania", LEVEL_TITANIA }, { "aquas", LEVEL_AQUAS },
     { "fortuna", LEVEL_FORTUNA },   { "katina", LEVEL_KATINA },   { "bolse", LEVEL_BOLSE },
     { "sectorz", LEVEL_SECTOR_Z },  { "venom2", LEVEL_VENOM_2 },   { "training", LEVEL_TRAINING },
+    { "versus", LEVEL_VERSUS },
 };
 
 // @vrcoop: records a flight, to compare it with another one (CoopRecord.cpp)
@@ -95,6 +102,9 @@ void CoopTest_StartLevel(void) {
     if (want == NULL) {
         return;
     }
+    if (CoopNet_TestBefore() != NULL) {
+        want = CoopNet_TestBefore();
+    }
     if (strcmp(want, "k") == 0) {
         level = LEVEL_KATINA;
     }
@@ -110,6 +120,16 @@ void CoopTest_StartLevel(void) {
                 phase = 1;
             }
             break;
+        }
+    }
+    if (level == LEVEL_VERSUS) { // (what the menu asks for before a match, see fox_option.c)
+        const s32 kind = (strstr(want, "+3") != NULL) ? 2 : phase;
+
+        phase = 0;
+        gVsMatchType = (kind == 0) ? VS_MATCH_POINTS : (kind == 1) ? VS_MATCH_BATTLE : VS_MATCH_TIME;
+        gVersusStage = (kind == 0) ? VS_STAGE_CORNERIA : (kind == 1) ? VS_STAGE_KATINA : VS_STAGE_SECTOR_Z;
+        for (i = 0; i < ARRAY_COUNT(gPlayerInactive); i++) {
+            gPlayerInactive[i] = (s32) i >= CLAMP(CVarGetInteger("gCoopPlayers", 2), 2, 4);
         }
     }
     Memory_FreeAll();
@@ -130,7 +150,7 @@ void CoopTest_StartLevel(void) {
     if ((phase != 0) && (level != LEVEL_VENOM_ANDROSS)) {
         D_ctx_8017782C = false;
     }
-    if (CoopRecord_Start()) {
+    if ((CoopNet_TestBefore() == NULL) && !CoopNet_TestGoesOn() && (CoopRecord_Start() || CoopNet_IsOn())) {
         CoopTest_ResetBots();
     }
     LUSLOG_INFO("[cooptest] start level %d phase %d (%s), players %d", level, phase, want,
@@ -645,6 +665,55 @@ static void CoopTest_StartEnding(void) {
     }
 }
 
+// STARSHIP_COOP_TEST_PICTURES: called while the split screen's views have just been drawn. The renderer reads them back when
+// it gets there; a step later they're in memory, and are written
+void CoopTest_TakePictures(const s32* fbs, const s32* nativeW, const s32* nativeH, s32 first, s32 end, s32 only) {
+    static s32 sEvery = -1;
+    static s32 sStep = 0;
+    static u16* sPicture[4];
+    static s32 sWide[4];
+    static s32 sHigh[4];
+    s32 view;
+
+    if (sEvery < 0) {
+        const char* every = CoopTest_Env("STARSHIP_COOP_TEST_PICTURES");
+
+        sEvery = (every != NULL) ? (s32) (atof(every) * 30.0) : 0;
+    }
+    if (sEvery <= 0) {
+        return;
+    }
+    sStep++;
+    for (view = 0; view < 4; view++) {
+        if (sPicture[view] != NULL) {
+            char name[40];
+            FILE* f;
+
+            snprintf(name, sizeof(name), "view%d-%05d.ppm", view + 1, sStep - 1);
+            f = fopen(name, "wb");
+            if (f != NULL) {
+                fprintf(f, "P6\n%d %d\n255\n", sWide[view], sHigh[view]);
+                for (s32 i = 0; i < sWide[view] * sHigh[view]; i++) {
+                    const u16 c = sPicture[view][i];
+
+                    fputc((c >> 11) * 255 / 31, f);
+                    fputc(((c >> 6) & 31) * 255 / 31, f);
+                    fputc(((c >> 1) & 31) * 255 / 31, f);
+                }
+                fclose(f);
+            }
+            free(sPicture[view]);
+            sPicture[view] = NULL;
+        }
+        if ((view >= first) && (view < end) && ((only < 0) || (view == only)) && ((sStep % sEvery) == 0)) {
+            sWide[view] = OTRGetCurrentWidth() * SCREEN_WIDTH / nativeW[view];
+            sHigh[view] = OTRGetCurrentHeight() * SCREEN_HEIGHT / nativeH[view];
+            sPicture[view] = calloc(sWide[view] * sHigh[view], sizeof(u16));
+            gDPReadFB(gMasterDisp++, fbs[view], sPicture[view], 0, 0, sWide[view], sHigh[view], false);
+        }
+    }
+}
+
 // Called once per game update
 void CoopTest_Monitor(void) {
     static bool sInit = false;
@@ -730,13 +799,13 @@ void CoopTest_Monitor(void) {
         (gPlayer[0].state == PLAYERSTATE_ACTIVE)) {
         gPlayer[0].alternateView = true;
     }
-    // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage
+    // Keep the run going: Player 1 never runs out of lives; in god mode nobody takes damage (but in versus mode)
     if (gGameState == GSTATE_PLAY) {
         if (gLifeCount[0] < 3) {
             gLifeCount[0] = 3;
         }
         const char* mortal = CoopTest_Env("STARSHIP_COOP_BOT_MORTAL_AT");
-        if ((CoopTest_BotMode() == 2) && ((mortal == NULL) || (gPathProgress < atoi(mortal)))) {
+        if ((CoopTest_BotMode() == 2) && !gVersusMode && ((mortal == NULL) || (gPathProgress < atoi(mortal)))) {
             for (i = 0; i < gCamCount; i++) {
                 if ((gPlayer != NULL) && (gPlayer[i].state == PLAYERSTATE_ACTIVE)) {
                     gPlayer[i].shields = 255;

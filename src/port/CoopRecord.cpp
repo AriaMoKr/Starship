@@ -5,6 +5,7 @@
 //                                       starts the same way every time, and the game quits when the level is left
 //   STARSHIP_COOP_RECORD_STEPS=<n>      ... or after this many steps (30 a second)
 //   STARSHIP_COOP_RECORD_OTHER_SOUND=1  the sound runs as it could on another PC, see CoopRecord_Step
+//   STARSHIP_COOP_SAME_MATH=1           sine and the like are calculated as in a game together, the same on every system
 //   STARSHIP_COOP_FAST=1                the game runs as fast as it can, see CoopRecord_IsFast
 //
 // The file starts with text: a title, then a line for each value with its type and its name ("f actor 12 pos.x"), then
@@ -22,6 +23,9 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+#include "port/net/CoopMath.h"
+#include "port/net/CoopNet.h"
 
 extern "C" {
 #include "sys.h"
@@ -124,6 +128,11 @@ uint32_t Read(const uint8_t* at, Kind kind) {
             const auto number = static_cast<uint32_t>(work);
             const bool isNumber = (work == number) || (work == static_cast<uintptr_t>(static_cast<int32_t>(number)));
             return isNumber ? number : 0xADD2E55;
+        }
+        case Kind::F32: {
+            // (@lan: what isn't a number has another sign on an ARM processor than on a PC. The game doesn't see any difference)
+            const auto bits = Get<uint32_t>(at);
+            return ((bits & 0x7FFFFFFFu) > 0x7F800000u) ? 0x7FC00000u : bits;
         }
         default:
             return Get<uint32_t>(at);
@@ -770,6 +779,7 @@ template <typename T> void Put(T value) {
 }
 
 [[noreturn]] void Quit(int code, const std::string& why) {
+    CoopNet_Close(); // (@lan: the other copy may still need something)
     SPDLOG_INFO("[cooprecord] {}", why);
     if (FILE* log = fopen("cooptest.log", "a")) {
         fprintf(log, "recording: %s\n", why.c_str());
@@ -788,6 +798,21 @@ void OnCrash(char* report, size_t* size) {
         fclose(log);
     }
     _Exit(4);
+}
+
+void MakeList() {
+    if (!sThings.empty()) {
+        return;
+    }
+    AddGame();
+    AddPlayers();
+    AddActors();
+    AddBosses();
+    AddShots();
+    AddEffects();
+    AddItems();
+    AddScenery();
+    AddMarks();
 }
 
 void Write() {
@@ -815,17 +840,12 @@ extern "C" bool CoopRecord_Start(void) {
     sMostSteps = (steps != nullptr) ? atoi(steps) : 0;
     sOtherSound = getenv("STARSHIP_COOP_RECORD_OTHER_SOUND") != nullptr;
     sLevel = gCurrentLevel;
+    if (getenv("STARSHIP_COOP_SAME_MATH") != nullptr) {
+        gCoopSameMath = true;
+    }
     CrashHandlerRegisterCallback(OnCrash);
 
-    AddGame();
-    AddPlayers();
-    AddActors();
-    AddBosses();
-    AddShots();
-    AddEffects();
-    AddItems();
-    AddScenery();
-    AddMarks();
+    MakeList();
     if (sLast.size() > 0x10000) {
         Quit(3, "more values than the file can number: " + std::to_string(sLast.size()));
     }
@@ -897,6 +917,27 @@ extern "C" void CoopRecord_Step(void) {
         Quit(0, std::to_string(sSteps) + " steps, " + (isLeft ? "the level was left" : "as many as asked for"));
     }
     Write();
+}
+
+// @lan: everything the game works with, as one number. Copies of the game that play together compare it once a second
+// (CoopNet.cpp)
+extern "C" uint32_t CoopRecord_Fingerprint(void) {
+    MakeList();
+    uint64_t print = 14695981039346656037u;
+    auto add = [&](uint32_t value) {
+        print = (print ^ value) * 1099511628211u;
+        print ^= print >> 29;
+    };
+    for (const Thing& thing : sThings) {
+        const auto* at = static_cast<const uint8_t*>(thing.find());
+        add((at != nullptr) ? 1 : 0);
+        if (at != nullptr) {
+            for (const Value& value : thing.values) {
+                add(Read(at + value.offset, value.kind));
+            }
+        }
+    }
+    return static_cast<uint32_t>(print ^ (print >> 32));
 }
 
 // Test flights with STARSHIP_COOP_FAST=1 don't wait for the clock: every picture is drawn, but none waits for its turn

@@ -77,6 +77,23 @@ How many pictures a second the headset shows is set in the menu, under VR, "Refr
 on its charging cable kept 90 as well in the eight heaviest levels; how that is on battery, or at 120, hasn't been
 measured. With the lights on, the headset reports more screen tears at 90 than at 72.
 
+## Playing together with friends at PCs
+
+You in the headset, up to three friends at PCs, and each of you sees only your own view. The [main
+README](../README.md#playing-over-the-network) tells how it works and what everybody needs. This is new. So far it has been
+played with one Quest 3 and one PC: the headset kept 90 pictures a second.
+
+1. In the headset, open the menu: **Play over the network** > **Wait for friends**.
+2. On the PC: F1 > Co-op > Play over the network > **Look for a friend's game**, and join when "Quest 3" shows up.
+3. In the headset, press **Start together** in the same menu.
+
+- In the headset you're always Player 1. Two headsets can't play together yet.
+- In AR everything is behind the window in the room while you play together. The miniature is only there when you play alone.
+- Only you can pause, with the menu button on the left controller, and it stops for everybody. Opening the menu or pressing Y
+  doesn't stop a game together.
+- When you take the headset off for a moment, the others wait for you, and your game waits for them, too.
+- The buttons answer best when the headset is in the router's 5 GHz network and the PC on a cable.
+
 ## In your own room (AR)
 
 In the menu, under AR, "Play in my room (AR)" shows your own room with the game in it, instead of the game all around you:

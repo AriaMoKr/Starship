@@ -366,6 +366,12 @@ void CoopTest_Monitor(void);
 
 #define COOP_MAX_VIEWS 4
 static s32 sCoopFb[COOP_MAX_VIEWS] = { -1, -1, -1, -1 };
+
+// @lan: they are the renderer's, which never gives one back. So they stay when the game goes back to its beginning
+// (GameState_GoBack, SaveState.cpp)
+s32* Coop_ViewFrames(void) {
+    return sCoopFb;
+}
 // The view being drawn is shown in a window of its own (it gets the final post effects itself)
 static bool sCoopViewOwnWindow = false;
 // A 3D scene got its post effects this frame (otherwise the screen gets the menu-screen ones)
@@ -797,6 +803,8 @@ static f32 Stereo_Distance(Player* player, s32 set) {
     return dist;
 }
 
+extern bool gVrBuildingMonitor; // what's being drawn isn't for the headset
+
 // @ar: AR, the game behind a window in the player's room: the same rule as for 3D TVs says what sits right at the window
 void Stereo_FocusWindow(void) {
     static Vec3f sEye;
@@ -804,6 +812,9 @@ void Stereo_FocusWindow(void) {
     Player* player = &gPlayer[gPlayerNum];
     f32 dist;
 
+    if (gVrBuildingMonitor) { // (@lan: another player's view)
+        return;
+    }
     if (VR_Showing() != VR_SHOWS_WINDOW) {
         sFocus = 0.0f;
         return;
@@ -1220,6 +1231,30 @@ static void Coop_DrawView(s32 view, bool toScreen) {
     gCoopForce43 = false;
 }
 
+// @lan: in a game together every copy shows only its own player's view, on the whole window. The others' views have to be
+// worked out all the same: the game decides some things while it draws (which object is out of sight, for example), and
+// that has to come out the same in every copy. But nobody sees them, so they go into a list that is never drawn.
+static Gfx sCoopUnseen[ARRAY_COUNT(((GfxPool*) NULL)->masterDL)];
+
+static void Coop_WorkOutView(s32 view) {
+    Gfx* seen = gMasterDisp;
+    const bool wasRecording = FrameInterpolation_PauseRecord();
+    Gfx* cmd;
+
+    gMasterDisp = sCoopUnseen;
+    gVrBuildingMonitor = true; // (a headset here doesn't show it either: its horizon goes by its own player's camera)
+    Coop_DrawView(view, false);
+    gVrBuildingMonitor = false;
+    // The first view that shows an object also changes its textures (flowing water, say). The renderer has to hear of that
+    for (cmd = sCoopUnseen; cmd < gMasterDisp; cmd++) {
+        if ((u8) (cmd->words.w0 >> 24) == (u8) G_INVALTEXCACHE) {
+            *seen++ = *cmd;
+        }
+    }
+    gMasterDisp = seen;
+    FrameInterpolation_ResumeRecord(wasRecording);
+}
+
 extern void gfx_set_framebuffer_wide(int fb, bool wide);
 extern void gfx_create_framebuffer_resize(int fb, uint32_t width, uint32_t height, uint32_t native_width,
                                           uint32_t native_height);
@@ -1444,7 +1479,9 @@ static s32 Coop_PlanViews(CoopViewPlan* plan, f32 aspect, s32 players, s32* layo
 // in a frame do it (whichever player can see it), so it happens once per frame, as in the original game.
 // (Also used for each object's sound position, so sounds are heard from Player 1's point of view whenever Player 1
 // can see the object, instead of from whichever view happened to be drawn last.)
-#define COOP_DRAWN_SLOTS 1024 // a power of two; more than enough for every object in a level
+// (@lan: where an object lands in the table depends on its address, which is another one in every copy of the game. So there has
+// to be room for all of them, wherever they land)
+#define COOP_DRAWN_SLOTS 8192 // a power of two; more than enough for every object in a level
 static s32 sCoopDrawingView = -1; // the view being drawn, -1 outside the split screen
 static u32 sCoopDrawStamp = 1;    // changes every frame, so the table never needs clearing
 static struct {
@@ -1452,6 +1489,11 @@ static struct {
     u32 stamp;
     s8 view;
 } sCoopDrawn[COOP_DRAWN_SLOTS];
+
+// @lan: whose view is being drawn, or -1
+s32 Coop_DrawingView(void) {
+    return sCoopDrawingView;
+}
 
 bool Coop_FirstDraw(const void* obj) {
     uintptr_t key = (uintptr_t) obj;
@@ -1462,7 +1504,7 @@ bool Coop_FirstDraw(const void* obj) {
         return true;
     }
     slot = (u32) ((key >> 4) ^ (key >> 14)) & (COOP_DRAWN_SLOTS - 1);
-    for (probe = 0; probe < 32; probe++, slot = (slot + 1) & (COOP_DRAWN_SLOTS - 1)) {
+    for (probe = 0; probe < 128; probe++, slot = (slot + 1) & (COOP_DRAWN_SLOTS - 1)) {
         if (sCoopDrawn[slot].stamp != sCoopDrawStamp) {
             // First time this frame
             sCoopDrawn[slot].obj = obj;
@@ -1491,6 +1533,9 @@ void Coop_IdleExtraWindows(void) {
     if (VR_IsActive()) {
         players--; // @vrcoop: Player 1 is in the headset; the layouts are for the players on the monitor
     }
+    if (CoopNet_IsOn()) {
+        players = 1; // @lan: everybody has a copy of the game, which only shows their own view
+    }
     if ((CVarGetInteger("gCoopSplitscreen", 0) == 1) && (players >= 2)) {
         if (players == 2) {
             windows = (CVarGetInteger("gCoopLayout", 0) == COOP_LAYOUT_TWO_WINDOWS) ? 1 : 0;
@@ -1504,6 +1549,9 @@ void Coop_IdleExtraWindows(void) {
         gCoopExtraWindowState[i] = (i < windows) ? 1 : 0;
     }
 }
+
+// (CoopTest.c)
+void CoopTest_TakePictures(const s32* fbs, const s32* nativeW, const s32* nativeH, s32 first, s32 end, s32 only);
 
 static void Coop_DrawImage(s32 fb, f32 x, f32 y, f32 w, f32 h) {
     s32 x0 = (s32) (x * 4.0f);
@@ -1527,8 +1575,17 @@ static void Coop_DrawSplitScreen(s32 first) {
     s32 end;
     s32 view;
     s32 i;
+    const s32 own = CoopNet_OwnPlayer(); // @lan: the only view that shows, or -1: all of them
 
-    count = Coop_PlanViews(planAt, aspect, CLAMP(gCamCount, 2, COOP_MAX_VIEWS) - first, &layoutKey);
+    if (own >= 0) {
+        count = CLAMP(gCamCount, 2, COOP_MAX_VIEWS);
+        for (i = 0; i < count; i++) {
+            Coop_PlanSet(&plan[i], 160.0f - 120.0f * aspect, 0.0f, 240.0f * aspect, 240.0f, 0);
+        }
+        layoutKey = 900;
+    } else {
+        count = Coop_PlanViews(planAt, aspect, CLAMP(gCamCount, 2, COOP_MAX_VIEWS) - first, &layoutKey);
+    }
     layoutKey += first * 100;
     end = first + count;
 
@@ -1538,6 +1595,9 @@ static void Coop_DrawSplitScreen(s32 first) {
         s32 nativeW = (s32) (SCREEN_WIDTH * (SCREEN_HEIGHT * aspect) / plan[view].w);
         s32 nativeH = (s32) (SCREEN_HEIGHT * SCREEN_HEIGHT / plan[view].h);
 
+        if ((own >= 0) && (view != own)) {
+            continue;
+        }
         if ((sCoopFb[view] < 0) || (sCoopFbKey[view] != layoutKey) || (sCoopFbW[view] != nativeW) ||
             (sCoopFbH[view] != nativeH)) {
             if (sCoopFb[view] < 0) {
@@ -1575,7 +1635,11 @@ static void Coop_DrawSplitScreen(s32 first) {
         gCoopKeepRadarMarks = (view < end - 1); // the other players' radars need the same marks
         sCoopViewOwnWindow = (plan[view].window != 0);
         sPfxSlot = view & 3;
-        Coop_DrawView(view, false);
+        if ((own >= 0) && (view != own)) {
+            Coop_WorkOutView(view);
+        } else {
+            Coop_DrawView(view, false);
+        }
         sCoopViewOwnWindow = false;
         sPfxSlot = 0;
         // Back to where this view started, whatever the game's drawing opened or closed inside it
@@ -1592,6 +1656,7 @@ static void Coop_DrawSplitScreen(s32 first) {
         gRadarMarks[i].enabled = false;
     }
 
+    CoopTest_TakePictures(sCoopFb, sCoopFbW, sCoopFbH, first, end, own);
     gsSPResetFB(gMasterDisp++);
 
     Game_InitFullViewport();
@@ -1620,6 +1685,9 @@ static void Coop_DrawSplitScreen(s32 first) {
     for (view = first; view < end; view++) {
         s32 win = plan[view].window;
 
+        if ((own >= 0) && (view != own)) {
+            continue;
+        }
         if (win == 0) {
             Coop_DrawImage(sCoopFb[view], plan[view].x, plan[view].y, plan[view].w, plan[view].h);
         } else if (win <= 3) {
@@ -1636,7 +1704,7 @@ static void Coop_DrawSplitScreen(s32 first) {
     for (view = first; view < end; view++) {
         CoopViewPlan* a = &plan[view];
 
-        if (a->window != 0) {
+        if ((a->window != 0) || (own >= 0)) {
             continue;
         }
         for (i = first; i < end; i++) {
@@ -1672,7 +1740,6 @@ static void Coop_DrawSplitScreen(s32 first) {
 // What both screens show once (the radio, boss health, status screens) is drawn a single time into a shared list that
 // both lists call, so nothing in it runs twice.
 extern Gfx* gVrMonitorDisp;
-extern bool gVrBuildingMonitor;
 static Gfx sVrMonitorDisp[2][ARRAY_COUNT(((GfxPool*) NULL)->masterDL)];
 static Gfx sVrSharedDisp[2][0x4000];
 static Gfx* sVrMonitorTail = NULL; // where the monitor's list goes on; NULL while there is none this frame
@@ -1707,6 +1774,42 @@ static void Coop_DrawVrSplit(void) {
     gMasterDisp = savedMasterDisp;
 
     FrameInterpolation_StopRecord();
+}
+
+// @lan: in a game together with a headset. Everybody has a copy of the game, so its player's view is drawn as if they were
+// alone: straight into the headset's frame. The others' views are only worked out (see Coop_WorkOutView)
+static void Coop_DrawVrOwn(s32 own) {
+    const s32 count = CLAMP(gCamCount, 2, COOP_MAX_VIEWS);
+    s32 view;
+    s32 i;
+
+    FrameInterpolation_StartRecord();
+    sCoopDrawStamp++;
+    if (sCoopDrawStamp == 0) {
+        sCoopDrawStamp = 1;
+    }
+    for (view = 0; view < count; view++) {
+        const s32 depth = FrameInterpolation_GetPathDepth();
+
+        sCoopDrawingView = view;
+        FrameInterpolation_RecordOpenChild("CoopView", view);
+        gCoopKeepRadarMarks = (view < count - 1);
+        sPfxSlot = 0;
+        if (view == own) {
+            Coop_DrawView(view, true);
+        } else {
+            gCoopViewAspect = 16.0f / 9.0f;
+            Coop_WorkOutView(view);
+            gCoopViewAspect = 0.0f;
+        }
+        FrameInterpolation_SetPathDepth(depth);
+    }
+    FrameInterpolation_StopRecord();
+    sCoopDrawingView = -1;
+    gCoopKeepRadarMarks = false;
+    for (i = 0; i < ARRAY_COUNT(gRadarMarks); i++) {
+        gRadarMarks[i].enabled = false;
+    }
 }
 
 // The shared list: opened before the radio, closed after the status screens
@@ -1747,13 +1850,15 @@ void Game_Update(void) {
 
     // @coop: gamepad 1 drives Player 1 and gamepad 2 drives Player 2 while split-screen co-op is switched on
     // (a co-op level in progress keeps its controllers even if co-op is switched off mid-mission)
-    Coop_AssignGamepads((CVarGetInteger("gCoopSplitscreen", 0) == 1) || gCoopMode);
+    // (@lan: with a copy of the game for everybody, all gamepads here are this copy's one player's)
+    Coop_AssignGamepads(!CoopNet_IsOn() && ((CVarGetInteger("gCoopSplitscreen", 0) == 1) || gCoopMode));
 
     // @coop: test mode, only when the STARSHIP_COOP_AUTOTEST environment variable is set: skip the menus and go
     // straight into Corneria, so the split screen can be checked without anyone at the controls
     {
         static bool sCoopAutotestDone = false;
-        if (!sCoopAutotestDone && (gGameState == GSTATE_TITLE) && (getenv("STARSHIP_COOP_AUTOTEST") != NULL)) {
+        if (!sCoopAutotestDone && (gGameState == GSTATE_TITLE) && (getenv("STARSHIP_COOP_AUTOTEST") != NULL) &&
+            !CoopNet_IsWaiting()) {
             sCoopAutotestDone = true;
             CoopTest_StartLevel(); // see CoopTest.c for the level names
         }
@@ -1938,7 +2043,8 @@ void Game_Update(void) {
 
         coopSplit = Coop_SplitActive();
         // @vrcoop: with a headset, Player 1 flies in it and the others are on the monitor
-        coopVr = coopSplit && VR_IsActive();
+        // (@lan: unless everybody has a copy of the game)
+        coopVr = coopSplit && VR_IsActive() && !CoopNet_IsOn();
         gVrMonitorDisp = NULL;
         sVrMonitorTail = NULL;
         // @coop: the Player 2 window stays open (black) between levels while that layout is chosen; it closes when
@@ -1949,6 +2055,8 @@ void Game_Update(void) {
 
         if (coopVr) {
             Coop_DrawVrSplit();
+        } else if (coopSplit && VR_IsActive()) {
+            Coop_DrawVrOwn(CoopNet_OwnPlayer());
         } else if (coopSplit) {
             // @coop: each player's view is drawn as a whole 4:3 game frame, then shown side by side
             Coop_DrawSplitScreen(0);

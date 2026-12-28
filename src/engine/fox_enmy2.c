@@ -482,6 +482,7 @@ void CoMoleMissile_Update(CoMoleMissile* this) {
     }
 
     if ((gGameFrameCount % 8) == 0) {
+        RAND_ORDER(2);
         func_enmy2_8006A900(RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.x, this->obj.pos.y + 10.0f,
                             RAND_FLOAT_CENTERED(50.0f) + this->obj.pos.z, 0.5f);
     }
@@ -2055,6 +2056,7 @@ void ActorEvent_8006FEEC(ActorEvent* this) {
 
         if (this->health <= 0) {
             for (i = 3; i < 11; i++) {
+                RAND_ORDER(3);
                 Zoness_ActorDebris_Spawn(&this->vwork[i], &this->vwork[i + 11], RAND_FLOAT_CENTERED(20.0f),
                                          RAND_FLOAT(-10.0f), RAND_FLOAT(10.0f), 41, this->scale, 200, i);
             }
@@ -3756,6 +3758,7 @@ void ActorEvent_Update(ActorEvent* this) {
                         this->animFrame = 49;
                     }
                     if ((gGameFrameCount % 2) != 0) {
+                        RAND_ORDER(3);
                         Aquas_Effect366_Spawn(RAND_FLOAT_CENTERED(100.0f) + this->obj.pos.x,
                                               RAND_FLOAT(50.0f) + this->obj.pos.y,
                                               RAND_FLOAT_CENTERED(100.0f) + this->obj.pos.z, 1.0f, 0);
@@ -4059,6 +4062,7 @@ void ActorEvent_Draw(ActorEvent* this) {
                 case EVID_SX_LASER:
                     if (this->timer_0C2 != 0) {
                         if (((this->timer_0C2 & 3) == 0) && (gPlayState != PLAY_PAUSE) && Coop_FirstDraw(this)) {
+                            RAND_ORDER(4);
                             func_effect_8007D0E0(RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.x,
                                                  RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.y,
                                                  RAND_FLOAT_CENTERED(200.0f) + this->obj.pos.z,

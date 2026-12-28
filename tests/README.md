@@ -2,9 +2,9 @@
 
 ## Does every level play out the same twice? `coop_repeat_test.py`
 
-For co-op over the internet, every PC will run the whole game by itself, and only the players' button presses will
-travel. That works if the same presses always give the same game, whatever renderer, window, picture rate, sound card
-and settings a PC has. Otherwise the PCs drift apart: one shows an enemy where the other one has none.
+For co-op over the network, every PC runs the whole game by itself, and only the players' button presses travel. That
+works if the same presses always give the same game, whatever renderer, window, picture rate, sound card and settings a
+PC has. Otherwise the PCs drift apart: one shows an enemy where the other one has none.
 
 This test finds out. The game's own test pilots fly every level twice, and a script compares both flights after every
 step (30 a second) and value by value: the random numbers, the players, enemies, bosses, shots, items and scenery, the
@@ -52,15 +52,57 @@ the picture, whether a sound still plays), and code that writes outside its own 
 `--keep <folder>` keeps the recordings, and `--compare <a> <b>` compares any two of them, such as the same flight from
 two PCs. What gets recorded is listed in `src/port/CoopRecord.cpp`: add what a change adds to the game's state there.
 
+### Two copies that play together
+
+With `--net` the two flights are one game together ([src/port/net/CoopNet.h](../src/port/net/CoopNet.h)). The first copy
+of the game is the host and flies Player 1, the second one joins and flies Player 2, and neither knows what the other's
+pilot does before it comes over the network. They only talk to each other: nobody else in your network can reach them.
+
+```sh
+python tests/coop_repeat_test.py --net                          # every level
+python tests/coop_repeat_test.py --net --players 4 corneria     # four copies, one for each player
+python tests/coop_repeat_test.py --net --line 20/30/5 corneria  # a bad connection: 20 to 50 ms, and 5 of 100 messages get lost
+python tests/coop_repeat_test.py --net --before host            # the host has played something else before
+python tests/coop_repeat_test.py --net --before both            # they have played together before, until one of them left
+```
+
+It also checks that every setting the game's code reads is in one of the two lists in
+[CoopNetSettings.h](../src/port/net/CoopNetSettings.h): those that have to be the same for everybody, and those that
+everybody keeps.
+
+**Different systems:** fly with `--same-math --keep <folder>` on each of them, and compare the recordings with `--compare`.
+Windows (Microsoft's compiler) and Linux (GCC and Clang) come out the same.
+
 ### What it can't tell
 
 - The pilots fly at random. They see most of a level, but hardly ever beat a boss, so after five and a half minutes the
   test ends the level as if they had (`--minutes` changes that). Fortuna, Katina and Sector Z end by the clock.
-- It flies the levels, not the map, the menus or versus mode.
+- It flies the levels, not the map or the menus. Training and versus matches it flies only when you name them: `training`,
+  `versus` (points), `versus+2` (battle royal), `versus+3` (time trial).
 - Both flights run on the same PC with the same program. Another processor or another build could still calculate
   differently; `--keep` and `--compare` show whether it does.
 
 GitHub can't run it, because the game's data can't be there.
+
+## Do copies stay in step over a bad connection? `coop_lockstep_test.cpp`
+
+The part that keeps several copies of the game together ([src/port/net/Lockstep.h](../src/port/net/Lockstep.h)), without the
+game and without a network. Two to four copies with clocks of their own play over an imitated connection that is slow and
+irregular, loses messages, doubles them and mixes them up. In the end everybody must have had the same buttons for every
+step, no press may be missing, and nobody may have had to wait longer than necessary. It takes a few seconds:
+
+```sh
+g++ -std=c++20 -O2 -o coop_lockstep_test tests/coop_lockstep_test.cpp && ./coop_lockstep_test
+```
+
+## Does every compiler draw the random numbers in the same order? `coop_rand_order.py`
+
+Where one line of code asks for several random numbers, the compiler decides which one it takes first, and they don't agree.
+The game marks such lines (`RAND_ORDER`, see `include/macros.h`). This script finds the ones without the right mark:
+
+```sh
+python tests/coop_rand_order.py
+```
 
 ## How smoothly does every level run on the headset? `quest_level_test.py`
 

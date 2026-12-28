@@ -1693,10 +1693,12 @@ void Cutscene_ArwingDown360(Player* player) {
 
     if (gCamCount == 1) {
         if (((gGameFrameCount % 2) == 0)) {
+            RAND_ORDER(2);
             func_effect_8007D24C(RAND_FLOAT_CENTERED(20.0) + player->pos.x, RAND_FLOAT_CENTERED(20.0) + player->pos.y,
                                  player->trueZpos, 2.2f);
         }
     } else if (((gGameFrameCount % 4) == 0)) {
+        RAND_ORDER(3);
         func_effect_8007D10C(RAND_FLOAT_CENTERED(10.0f) + player->pos.x, RAND_FLOAT_CENTERED(10.0f) + player->pos.y,
                              RAND_FLOAT_CENTERED(10.0f) + player->trueZpos, 2.2f);
     }
@@ -1809,6 +1811,7 @@ void Cutscene_ArwingDownOnRails(Player* player) {
     }
 
     if (((gGameFrameCount % 2) == 0)) {
+        RAND_ORDER(2);
         func_effect_8007D24C(RAND_FLOAT_CENTERED(20.0) + player->pos.x, RAND_FLOAT_CENTERED(20.0) + player->pos.y,
                              player->trueZpos, 2.2f);
     }
@@ -2642,6 +2645,7 @@ void ActorCutscene_Draw(ActorCutscene* this) {
 
                 for (sp2D0 = 0; sp2D0 < 30; sp2D0++) {
                     Matrix_Push(&gGfxMatrix);
+                    RAND_ORDER_SEEDED(3);
                     Matrix_Translate(gGfxMatrix, RAND_FLOAT_CENTERED_SEEDED(3000.0f) * this->fwork[20],
                                      RAND_FLOAT_CENTERED_SEEDED(3000.0f) * this->fwork[20],
                                      RAND_FLOAT_CENTERED_SEEDED(3000.0f) * this->fwork[20], MTXF_APPLY);
@@ -2667,6 +2671,7 @@ void ActorCutscene_Draw(ActorCutscene* this) {
                             break;
                     }
 
+                    RAND_ORDER_SEEDED(2);
                     Matrix_Scale(gGfxMatrix, RAND_FLOAT_SEEDED(8.0f) + 8.0f, RAND_FLOAT_SEEDED(8.0f) + 8.0f, 10.0f,
                                  MTXF_APPLY);
                     Matrix_SetGfxMtx(&gMasterDisp);

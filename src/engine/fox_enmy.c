@@ -103,7 +103,7 @@ bool func_enmy_80060FE4(Vec3f* arg0, f32 arg1) {
     if ((gLevelMode != LEVELMODE_ALL_RANGE) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
         return true;
     }
-    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+    if (CoopNet_SeesAll()) {
         return true; // @ar: (only drawing asks this, and the miniature isn't seen by the game's camera)
     }
 
@@ -1624,6 +1624,7 @@ void func_enmy_800654E4(Object* obj) {
     func_effect_8007D2C8(obj->pos.x, obj->pos.y, obj->pos.z, 12.0f);
 
     for (i = 0; i < 4; i++) {
+        RAND_ORDER(3);
         func_enmy_8006546C(obj->pos.x, obj->pos.y, obj->pos.z, RAND_FLOAT_CENTERED(40.0f), RAND_FLOAT_CENTERED(40.0f),
                            RAND_FLOAT(-20.0f));
     }
@@ -2305,6 +2306,7 @@ void ActorSupplies_Update(ActorSupplies* this) {
             Actor_Despawn(this);
 
             for (i = 0; i < 6; i++) {
+                RAND_ORDER(3);
                 Actor_SpawnDebris70(D_enmy_800CFEC4[i].x + this->obj.pos.x, D_enmy_800CFEC4[i].y + this->obj.pos.y,
                                     D_enmy_800CFEC4[i].z + this->obj.pos.z, D_enmy_800CFF0C[i].y + this->obj.rot.y,
                                     D_enmy_800CFF0C[i].x + this->obj.rot.x, RAND_FLOAT_CENTERED(40.0f),

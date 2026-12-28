@@ -165,12 +165,41 @@ list(FILTER ALL_FILES EXCLUDE REGEX "src/sys/sys_timer.c")
 list(FILTER ALL_FILES EXCLUDE REGEX "src/sys/sys_fault.c")
 list(FILTER ALL_FILES EXCLUDE REGEX "src/mods/object_ram.c")
 
-# @coop: save states copy every variable of the game's own code; this puts them in sections of their own
+# @coop: save states copy every variable of the game's own code; this puts them in sections of their own. (@lan: a game
+# together over the network begins with them, too)
+set(SAVESTATE_GAME_FILES ${ALL_FILES})
+list(FILTER SAVESTATE_GAME_FILES INCLUDE REGEX "^src/(engine|overlays|sys|audio|mods|port/mods)/.*\\.c$|^src/[^/]*\\.c$")
 if (MSVC)
-    set(SAVESTATE_GAME_FILES ${ALL_FILES})
-    list(FILTER SAVESTATE_GAME_FILES INCLUDE REGEX "^src/(engine|overlays|sys|audio|mods)/.*\\.c$|^src/[^/]*\\.c$")
     set_source_files_properties(${SAVESTATE_GAME_FILES} PROPERTIES
         COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/src/port/SaveStateSections.h")
+elseif (ANDROID OR (CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    set_source_files_properties(${SAVESTATE_GAME_FILES} PROPERTIES
+        COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/port/SaveStateSections.h")
+    set(SAVESTATE_ELF_SECTIONS ON)
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # GCC has nothing like it, but the usual linker can do it afterwards
+    set(SAVESTATE_LINKER_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/SaveStateSections.ld")
+    # (link-time optimization would put them all into files of its own)
+    set_source_files_properties(${SAVESTATE_GAME_FILES} PROPERTIES COMPILE_OPTIONS "-fno-lto")
+    foreach (FILE IN LISTS SAVESTATE_GAME_FILES)
+        # (Ninja Multi-Config has a folder for the configuration in between)
+        string(APPEND SAVESTATE_DATA "    *${PROJECT_NAME}.dir/*${FILE}.o(.data .data.rel .data.rel.local)\n")
+        string(APPEND SAVESTATE_BSS "    *${PROJECT_NAME}.dir/*${FILE}.o(.bss COMMON)\n")
+    endforeach()
+    configure_file(src/port/SaveStateSections.ld.in "${SAVESTATE_LINKER_SCRIPT}" @ONLY)
+    include(CheckCSourceCompiles)
+    set(CMAKE_REQUIRED_LINK_OPTIONS "-Wl,-T,${SAVESTATE_LINKER_SCRIPT}")
+    check_c_source_compiles("extern char __start_gdata[], __stop_gbss[]; int main(void) { return __start_gdata == __stop_gbss; }"
+        SAVESTATE_ELF_SECTIONS)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if (NOT SAVESTATE_ELF_SECTIONS)
+        message(WARNING "This linker can't put the game's variables in sections of their own: no save states, and no "
+                        "playing over the network")
+        unset(SAVESTATE_LINKER_SCRIPT)
+    endif()
+endif()
+if (SAVESTATE_ELF_SECTIONS)
+    set_source_files_properties(src/port/SaveState.cpp PROPERTIES COMPILE_DEFINITIONS STARSHIP_ELF_SECTIONS)
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -618,6 +647,11 @@ if(MSVC)
   endforeach(fentry)
 endif()
 
+# @quest, @lan: the same rules as in the Windows version, which every test flies, and which has to work out the same game when
+# different systems play together: a multiplication and an addition are rounded one after the other, numbers wrap around when
+# they overflow, a value may be read as another type, and plain characters have a sign
+set(SAME_RULES -ffp-contract=off -fwrapv -fno-strict-aliasing -fsigned-char)
+
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
         target_compile_options(${PROJECT_NAME} PRIVATE
@@ -642,6 +676,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
                 -Wno-deprecated-enum-enum-conversion
             >
             -pthread
+            ${SAME_RULES}
         )
 
         target_link_options(${PROJECT_NAME} PRIVATE
@@ -698,10 +733,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
   else()
       if(NOT DEFINED CPU_OPTION)
         if(ANDROID)
-          # @quest: the same rules as in the Windows version, which every test flies: a multiplication and an addition are
-          # rounded one after the other, numbers wrap around when they overflow, a value may be read as another type, and
-          # plain characters have a sign
-          set(CPU_OPTION -ffp-contract=off -fwrapv -fno-strict-aliasing -fsigned-char)
+          set(CPU_OPTION "")
         elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
           set(CPU_OPTION -msse2 -mfpmath=sse)
         elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
@@ -728,13 +760,18 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
           $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion>
           $<$<BOOL:${ANDROID}>:-Wno-format-security>
           -pthread
-    ${CPU_OPTION}
+          ${CPU_OPTION}
+          ${SAME_RULES}
       )
 
       target_link_options(${PROJECT_NAME} PRIVATE
           -pthread
           -Wl,-export-dynamic
       )
+      if (SAVESTATE_LINKER_SCRIPT)
+          target_link_options(${PROJECT_NAME} PRIVATE "-Wl,-T,${SAVESTATE_LINKER_SCRIPT}")
+          set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${SAVESTATE_LINKER_SCRIPT}")
+      endif()
   endif()
 endif()
 

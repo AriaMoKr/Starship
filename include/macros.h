@@ -26,6 +26,19 @@
 #define RAND_INT_SEEDED(max) ((s32)(Rand_ZeroOneSeeded()*(max)))
 #define RAND_FLOAT_CENTERED_SEEDED(width) ((Rand_ZeroOneSeeded()-0.5f)*(width))
 
+// @lan: where one statement asks for several random numbers, the compiler decides which one it takes first: Microsoft's
+// (the Windows version) goes from the last to the first, Clang (Android, macOS) from the first to the last. In copies of the
+// game that play together, the same explosion would fly apart differently then, and everything after it would differ.
+// RAND_ORDER(n) in front of such a statement gives its n numbers out in the order of the Windows version.
+// tests/coop_rand_order.py finds the statements that need it, and checks the numbers.
+#ifdef __clang__
+#define RAND_ORDER(count) Rand_Order(count)
+#define RAND_ORDER_SEEDED(count) Rand_OrderSeeded(count)
+#else
+#define RAND_ORDER(count) ((void) 0)
+#define RAND_ORDER_SEEDED(count) ((void) 0)
+#endif
+
 #define SEGMENTED_TO_VIRTUAL(segment) LOAD_ASSET(segment) 
 
 #define ARRAY_COUNT(arr) (s32)(sizeof(arr) / sizeof(arr[0]))

@@ -1654,7 +1654,8 @@ void Versus_Draw(void) {
     s32 var_a1;
 
     sPrevDrawTime = sDrawTime;
-    sDrawTime = osGetTime();
+    // (@lan: every copy of the game has a clock of its own, but they all take the same steps)
+    sDrawTime = CoopNet_IsOn() ? (sPrevDrawTime + USEC_TO_CYCLES(gVIsPerFrame * 1000000 / 60)) : osGetTime();
 
     switch (sVsDrawMode) {
         case 1:

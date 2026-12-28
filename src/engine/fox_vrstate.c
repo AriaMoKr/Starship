@@ -160,6 +160,11 @@ void VR_MiniatureShip(f32* x, f32* y, f32* z) {
     *z = toX * sinf(sMiniatureTurn) + toZ * cosf(sMiniatureTurn);
 }
 
+// Whether others play too, here or (@lan) with a copy of the game somewhere else: then nobody stops the game for themselves
+static bool VR_WithOthers(void) {
+    return gCoopMode || gVersusMode || CoopNet_IsOn();
+}
+
 // @ar: The photo pause: the game stands still exactly as it is, to look around or to take pictures. There's no pause screen,
 // nothing disappears, and the miniature stays where it is. The headset's button for it (VR_PhotoButton) starts and ends it
 static bool sPhotoPause = false;
@@ -169,7 +174,7 @@ bool VR_PhotoPauses(void) {
     const bool pressed = VR_PhotoButton();
 
     if (gPlayState != PLAY_PAUSE) {
-        sPhotoPause = pressed && (gPlayState == PLAY_UPDATE) && gPauseEnabled && !gCoopMode && !gVersusMode;
+        sPhotoPause = pressed && (gPlayState == PLAY_UPDATE) && gPauseEnabled && !VR_WithOthers();
         return sPhotoPause;
     }
     return sPhotoPause && pressed;
@@ -213,7 +218,7 @@ bool VR_MenuPauses(void) {
         sPaused = false;
         return goOn;
     }
-    if (!sPaused && VR_CanPause() && !gCoopMode && !gVersusMode) {
+    if (!sPaused && VR_CanPause() && !VR_WithOthers()) {
         sPaused = true;
         return true;
     }

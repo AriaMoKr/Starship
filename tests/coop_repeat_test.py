@@ -10,6 +10,11 @@ this script compares. The second flight gets another renderer, window, picture r
   python tests/coop_repeat_test.py fortuna katina           only these levels
   python tests/coop_repeat_test.py --players 4 --seed 7     four players who fly in another way
   python tests/coop_repeat_test.py --compare a.rec b.rec    two recordings, such as two PCs' (see --keep)
+  python tests/coop_repeat_test.py --net                    two copies of the game that play together over the network
+
+With --net, the two flights are one game together (src/port/net/CoopNet.h): the first copy is the host and flies Player 1,
+the second one joins and flies Player 2, and neither knows what the other's pilot does before it gets there. Nobody
+else in the network can reach them. --line makes the connection a bad one, and with --players there are three or four copies.
 
 It needs a built game that has its game data already (sf64.o2r), and Python 3.8 or newer. On Windows nothing shows or
 sounds, and other work on the PC can go on. On Linux the game's windows do show; "xvfb-run -a python3 tests/..." keeps
@@ -35,12 +40,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WINDOWS = os.name == "nt"
 STEPS_A_SECOND = 30
 
+# With --net: every pair of copies has a port of its own
+PORTS = range(47310, 47399)
+
 # The names CoopTest.c knows. "+2" starts in the level's second part, which the pilots don't get to by themselves
 LEVELS = ["corneria", "meteo", "meteo+2", "sectorx", "sectorx+2", "sectory", "fortuna", "katina", "aquas", "zoness",
           "solar", "titania", "macbeth", "sectorz", "bolse", "area6", "venom1", "venom2", "andross", "andross+2"]
 
-# These go by the clock and end by themselves. In the others, the pilots end the level after a while (see --minutes)
-TIMED = ("fortuna", "katina", "sectorz")
+# These are only flown when somebody names them: training, a point match, a battle royal and a time trial
+MORE = ["training", "versus", "versus+2", "versus+3"]
+
+# These go by the clock and end by themselves, or never. In the others, the pilots end the level after a while (see
+# --minutes)
+TIMED = ("fortuna", "katina", "sectorz", *MORE)
 
 TITLE = b"Star Fox 64 co-op flight 1\n"
 END = 0xFFFFFFFF
@@ -153,6 +165,12 @@ def compare(path_a, path_b):
         return same, False, found
 
 
+def compare_all(paths):
+    """The first recording with each of the others. Returns the first difference that there is"""
+    results = [compare(paths[0], path) for path in paths[1:]]
+    return min(results, key=lambda result: (not result[2], result[0]))
+
+
 def clock(steps):
     seconds = round(steps / STEPS_A_SECOND)
     return f"{seconds // 60}:{seconds % 60:02}"
@@ -184,6 +202,32 @@ def find_game(folder):
                     raise Problem(f"{file} is missing: start the game once, so that it takes its data from your ROM")
             return os.path.abspath(os.path.join(place, name)), data
     raise Problem(f"no {name} in {' or '.join(places)}: build the game first, or name its folder with --game")
+
+
+def shared_settings():
+    """The settings that the copies of a game together have to agree on, and those that everybody keeps (the lists in
+    CoopNetSettings.h). Stops if the game's code reads one that is in neither list."""
+    with open(os.path.join(ROOT, "src", "port", "net", "CoopNetSettings.h"), encoding="utf-8") as file:
+        shared, own = file.read().split("constexpr const char* kOwn[]")
+    shared, own = (set(re.findall(r'^ *(?:{ )?"([^"]+)"', text, re.M)) for text in (shared, own))
+    known = shared | own
+    for folder in ("src/engine", "src/overlays", "src/sys", "src/audio", "src/mods", "src/port/mods"):
+        for place, _, names in os.walk(os.path.join(ROOT, *folder.split("/"))):
+            for name in names:
+                if name.endswith((".c", ".inc", ".h")):
+                    with open(os.path.join(place, name), encoding="utf-8", errors="replace") as file:
+                        text = file.read()
+                    read = set(re.findall(r'CVar[GS]et\w+\(\s*"([^"]+)"', text))
+                    # (Names that the code puts together: the looks of the 3D picture, and checkpoints, which a game
+                    # together doesn't have)
+                    others = set(re.findall(r'CVar[GS]et\w+\(\s*([^"\s][^,]*),', text)) - {
+                        "sStereoSets[set].strengthVar", "sStereoSets[set].screenVar", "buffer"}
+                    if others:
+                        raise Problem(f"{name} reads settings whose names can't be checked: {', '.join(sorted(others))}")
+                    if read - known:
+                        raise Problem(f"{name} reads {', '.join(sorted(read - known))}: put it into one of the lists in "
+                                      "src/port/net/CoopNetSettings.h")
+    return shared
 
 
 def settings(second, players):
@@ -231,6 +275,7 @@ class Flights:
     def __init__(self, options):
         self.options = options
         self.program, self.data = find_game(options.game)
+        self.ports = {}
         self.running = set()
         self.lock = threading.Lock()
         self.stopped = False
@@ -242,13 +287,21 @@ class Flights:
             for process in self.running:
                 process.kill()
 
-    def start(self, folder, level, second):
-        """Starts one flight in a folder of its own"""
+    def start(self, folder, level, number):
+        """Starts one flight in a folder of its own. (number: 0 is the first one, all others get other settings)"""
+        second = number > 0
         os.makedirs(folder)
         for file in self.data:
             shutil.copy(file, folder)
+        chosen = settings(second, self.options.players)
+        if self.options.net:
+            # The one who joins has other rules, which mustn't count, and doesn't want any flashes, which counts for both. The
+            # host has the stick upside down
+            chosen["CVars"].update({"gCoopSplitscreen": 0, "gCoopPlayers": 3, "gCoopEnemyHealth": 0, "gLaserRangeMult": 50,
+                                    "gRapidFire": 1, "gTeamFaces": 0, "gDisableGorgonFlash": 1} if second else
+                                   {"gCoopEnemyHealth": 1, "gInvertYAxis": 1})
         with open(os.path.join(folder, "starship.cfg.json"), "w", encoding="utf-8") as file:
-            json.dump(settings(second, self.options.players), file, indent=4)
+            json.dump(chosen, file, indent=4)
 
         env = {name: value for name, value in os.environ.items() if not name.startswith("STARSHIP_")}
         more = 6 if self.options.intros else 4  # the end of a level, and its opening scene
@@ -268,6 +321,20 @@ class Flights:
             env["STARSHIP_COOP_BOT_FINISH"] = str(round(self.options.minutes * 60))
         if second:
             env["STARSHIP_COOP_RECORD_OTHER_SOUND"] = "1"
+        if self.options.net:
+            port = self.ports.setdefault(level, PORTS[len(self.ports)])
+            env.update({"STARSHIP_NET": "join" if second else "host", "STARSHIP_NET_PORT": str(port),
+                        "STARSHIP_NET_COPIES": str(self.options.players)})
+            if second:
+                env["STARSHIP_NET_TWIST"] = "1"
+            if self.options.before == "both":
+                env["STARSHIP_NET_LEAVE"] = "900"
+            elif self.options.before and second == (self.options.before != "host"):
+                env["STARSHIP_NET_BEFORE"] = "solar/12"
+            if self.options.line:
+                env["STARSHIP_NET_LINE"] = self.options.line
+        if self.options.same_math:
+            env["STARSHIP_COOP_SAME_MATH"] = "1"
         if not self.options.real_time:
             env["STARSHIP_COOP_FAST"] = "1"
 
@@ -343,16 +410,18 @@ class Flights:
         return "".join("\n    " + line[:200] for line in lines[:8])
 
     def fly_twice(self, level, folder):
-        """Flies a level twice, both flights at the same time, and compares them"""
-        folders = [os.path.join(folder, level, name) for name in ("first", "second")]
+        """Flies a level twice, both flights at the same time, and compares them. (Or as often as there are players, if
+        they play together)"""
+        names = ("first", "second", "third", "fourth")[: self.options.players if self.options.net else 2]
+        folders = [os.path.join(folder, level, name) for name in names]
         processes = []
         try:
-            for second, each in enumerate(folders):
-                processes.append(self.start(each, level, second == 1))
+            for number, each in enumerate(folders):
+                processes.append(self.start(each, level, number))
             paths = [self.wait(process, each) for process, each in zip(processes, folders)]
-            result = compare(*paths)
+            result = compare_all(paths)
             if self.options.keep:
-                for path, name in zip(paths, ("first", "second")):
+                for path, name in zip(paths, names):
                     shutil.move(path, os.path.join(self.options.keep, f"{level}-{name}.rec"))
             return result
         finally:
@@ -367,15 +436,18 @@ def run(options):
     flights = Flights(options)
     levels = options.levels or LEVELS
     for level in levels:
-        if level not in LEVELS:
-            raise Problem(f"there is no level {level}. The levels: {' '.join(LEVELS)}")
+        if level not in LEVELS + MORE:
+            raise Problem(f"there is no level {level}. The levels: {' '.join(LEVELS + MORE)}")
     options.jobs = min(options.jobs, len(levels))
+    if options.net:
+        shared_settings()
     if options.keep:
         os.makedirs(options.keep, exist_ok=True)
     if not WINDOWS and hasattr(os, "nice"):
         os.nice(5)
 
-    print(f"Flying {len(levels)} level{'s' if len(levels) > 1 else ''} twice with {options.players} players, "
+    print(f"Flying {len(levels)} level{'s' if len(levels) > 1 else ''} "
+          f"{f'in {options.players} connected copies' if options.net else 'twice'} with {options.players} players, "
           f"{options.minutes:g} minutes and then to the end, {options.jobs} at a time:\n{flights.program}", flush=True)
     began = time.monotonic()
     different, failed = [], []
@@ -411,7 +483,8 @@ def run(options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("levels", nargs="*", metavar="level", help=f"one or more of: {' '.join(LEVELS)} (default: all)")
+    parser.add_argument("levels", nargs="*", metavar="level", help=f"one or more of: {' '.join(LEVELS)} (default: all of these), "
+                        f"{' '.join(MORE)}")
     parser.add_argument("--compare", nargs=2, metavar="FILE", help="compare two recordings, fly nothing")
     parser.add_argument("--game", metavar="FOLDER", help="where the built game and its data are")
     parser.add_argument("--players", type=int, choices=(2, 3, 4), default=2, help="how many fly (default: 2)")
@@ -423,10 +496,21 @@ def main():
                         help="the pilots watch each level's opening scene to its end (default: they skip it)")
     parser.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 5)),
                         help="levels at the same time, two flights each (default here: %(default)s)")
+    parser.add_argument("--net", action="store_true", help="copies of the game that play together over the network: two, or as "
+                        "many as --players says")
+    parser.add_argument("--line", metavar="MS/MS/%", help="with --net: a bad connection, such as 20/30/5: a message takes "
+                        "20 to 50 ms, and 5 of 100 get lost")
+    parser.add_argument("--before", choices=("host", "guest", "both"),
+                        help="with --net: this one has played something else before the game together. (both: together, until "
+                        "one of them left)")
+    parser.add_argument("--same-math", action="store_true",
+                        help="calculate as in a game together, for recordings that are compared with another system's")
     parser.add_argument("--real-time", action="store_true", help="fly at the normal speed, not as fast as the PC can")
     parser.add_argument("--show", action="store_true", help="show the windows on Windows too")
     parser.add_argument("--keep", metavar="FOLDER", help="keep the recordings there (about 5 MB a minute)")
     options = parser.parse_args()
+    if options.before and options.players != 2:
+        parser.error("--before is for two players")
     try:
         if options.compare:
             same, _, differences = compare(*options.compare)

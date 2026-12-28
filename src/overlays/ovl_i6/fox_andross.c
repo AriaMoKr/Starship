@@ -530,6 +530,7 @@ void Andross_80188CB8(AndBrain* this) {
     if (this->swork[7] != 0) {
         this->swork[7]--;
         if ((gGameFrameCount % 2) == 0) {
+            RAND_ORDER(6);
             Andross_AndBrainWaste_Spawn(RAND_FLOAT_CENTERED(100.0f) + this->obj.pos.x,
                                         RAND_FLOAT_CENTERED(300.0f) + (this->obj.pos.y - 250.0f),
                                         RAND_FLOAT_CENTERED(100.0f) + this->obj.pos.z, RAND_FLOAT_CENTERED(50.0f),
@@ -996,6 +997,7 @@ void Andross_AndBrain_Update(AndBrain* this) {
             Effect_FireSmoke_Spawn2(this->obj.pos.x + sp64.x, this->obj.pos.y + sp64.y, this->obj.pos.z + sp64.z, 0.0f,
                                     0.0f, 0.0f, RAND_FLOAT(5.0f) + 7.0f);
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(RAND_FLOAT_CENTERED(600.0f) + this->obj.pos.x,
                                        RAND_FLOAT(100.0f) + (this->obj.pos.y + 100.0f), this->obj.pos.z, 0.0f, 0.0f,
                                        0.0f, RAND_FLOAT(0.3f) + 0.5f, 0);
@@ -1826,6 +1828,7 @@ void Andross_8018D2B0(AndAndross* this) {
                                              20.0f, 15);
 
                             for (i = 0; i < 30; i++) {
+                                RAND_ORDER(3);
                                 Effect_Effect357_Spawn50(this->vwork[0].x + RAND_FLOAT_CENTERED(500.0f),
                                                          this->vwork[0].y + RAND_FLOAT_CENTERED(500.0f),
                                                          this->vwork[0].z, RAND_FLOAT(1.0f) + 1.0f);
@@ -1848,6 +1851,7 @@ void Andross_8018D2B0(AndAndross* this) {
                                              20.0f, 15);
 
                             for (i = 0; i < 30; i++) {
+                                RAND_ORDER(3);
                                 Effect_Effect357_Spawn50(this->vwork[1].x + RAND_FLOAT_CENTERED(500.0f),
                                                          this->vwork[1].y + RAND_FLOAT_CENTERED(500.0f),
                                                          this->vwork[1].z, RAND_FLOAT(1.0f) + 1.0f);
@@ -1914,6 +1918,7 @@ void Andross_8018DA94(AndAndross* this, Vec3f* arg1) {
 
     Effect386_Spawn1(arg1->x, arg1->y, arg1->z, 0.0f, 0.0f, 0.0f, 10.0f, 10);
     for (i = 0; i < 7; i++) {
+        RAND_ORDER(3);
         Effect_Effect357_Spawn50(RAND_FLOAT_CENTERED(200.0f) + arg1->x, RAND_FLOAT_CENTERED(200.0f) + arg1->y, arg1->z,
                                  RAND_FLOAT(0.5f) + 1.0f);
     }
@@ -2617,18 +2622,21 @@ void Andross_AndAndross_Update(AndAndross* this) {
                 if (player->arwing.rightWingState == 2) {
                     gRightWingHealth[0] = 0;
                     player->arwing.rightWingState = 1;
+                    RAND_ORDER(2);
                     Andross_Effect396_Spawn2(this->obj.pos.x, this->obj.pos.y - 200.0f, this->obj.pos.z,
                                              RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT_CENTERED(10.0f), 10.0f, 8);
                 }
                 if (player->arwing.leftWingState == 2) {
                     gLeftWingHealth[0] = 0;
                     player->arwing.leftWingState = 1;
+                    RAND_ORDER(2);
                     Andross_Effect396_Spawn2(this->obj.pos.x, this->obj.pos.y - 200.0f, this->obj.pos.z,
                                              RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT_CENTERED(10.0f), 10.0f, 9);
                 }
             }
             if ((this->animFrame >= 10) && (this->animFrame < 20)) {
                 for (i = 0; i < 10; i++) {
+                    RAND_ORDER(6);
                     Andross_Effect396_Spawn2(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                              (this->obj.pos.y - 200.0f) + RAND_FLOAT_CENTERED(100.0f), this->obj.pos.z,
                                              RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
@@ -2646,6 +2654,7 @@ void Andross_AndAndross_Update(AndAndross* this) {
             this->timer_056 = 50;
 
             if ((this->timer_050 > 70) && (this->timer_050 < 1000) && ((gGameFrameCount % 4) == 0)) {
+                RAND_ORDER(3);
                 Andross_Effect396_Spawn1(gPlayer[0].cam.eye.x + RAND_FLOAT_CENTERED(3000.0f),
                                          gPlayer[0].cam.eye.y + RAND_FLOAT_CENTERED(3000.0f),
                                          gPlayer[0].cam.eye.z - gPathProgress, RAND_INT(7.9));
@@ -2852,11 +2861,13 @@ void Andross_AndAndross_Update(AndAndross* this) {
             Math_SmoothStepToVec3fArray(spD0, D_i6_801A7F80, 1, limbCount, this->fwork[9], 100.0f, 0.0f);
 
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                        this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z, 0.0f, 0.0f,
                                        this->vel.z, RAND_FLOAT(0.2f) + 0.2f, 0);
             }
             if (gCsFrameCount > 50) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                      this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z,
                                      RAND_FLOAT(3.0f) + 3.0f);
@@ -2925,6 +2936,7 @@ void Andross_AndAndross_Update(AndAndross* this) {
             limbCount = Animation_GetFrameData(&D_ANDROSS_C00208C, this->animFrame, spD0);
             Math_SmoothStepToVec3fArray(spD0, D_i6_801A7F80, 1, limbCount, this->fwork[9], 100.0f, 0.0f);
 
+            RAND_ORDER(3);
             Effect_Effect389_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(700.0f),
                                    this->obj.pos.y + RAND_FLOAT_CENTERED(700.0f), this->obj.pos.z, 0.0f, 0.0f,
                                    gPlayer[0].vel.z, RAND_FLOAT(0.15f) + 0.15f, 0);
@@ -2945,6 +2957,7 @@ void Andross_AndAndross_Update(AndAndross* this) {
             limbCount = Animation_GetFrameData(&D_ANDROSS_C00208C, this->animFrame, spD0);
             Math_SmoothStepToVec3fArray(spD0, D_i6_801A7F80, 1, limbCount, this->fwork[9], 100.0f, 0.0f);
 
+            RAND_ORDER(3);
             Effect_Effect389_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(700.0f),
                                    this->obj.pos.y + RAND_FLOAT_CENTERED(700.0f), this->obj.pos.z, 0.0f, 0.0f,
                                    gPlayer[0].vel.z, RAND_FLOAT(0.15f) + 0.15f, 0);
@@ -2974,10 +2987,12 @@ void Andross_AndAndross_Update(AndAndross* this) {
             this->fwork[3] = 0.0f;
 
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                        this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z, 0.0f, 0.0f,
                                        this->vel.z, RAND_FLOAT(0.2f) + 0.2f, 0);
             }
+            RAND_ORDER(3);
             func_effect_8007D0E0(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                  this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z,
                                  RAND_FLOAT(5.0f) + 5.0f);
@@ -3009,12 +3024,14 @@ void Andross_AndAndross_Update(AndAndross* this) {
             Math_SmoothStepToVec3fArray(spD0, D_i6_801A7F80, 1, limbCount, this->fwork[9], 100.0f, 0.0f);
 
             if ((gGameFrameCount % 2) == 0) {
+                RAND_ORDER(3);
                 Effect_Effect389_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                        this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z, 0.0f, 0.0f,
                                        this->vel.z, RAND_FLOAT(0.2f) + 0.2f, 0);
             }
 
             if (gCsFrameCount > 50) {
+                RAND_ORDER(3);
                 func_effect_8007D0E0(this->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                      this->obj.pos.y + RAND_FLOAT_CENTERED(1000.0f), this->obj.pos.z,
                                      RAND_FLOAT(3.0f) + 3.0f);
@@ -3630,6 +3647,7 @@ void Andross_AndLaserEmitter_Update(AndLaserEmitter* this) {
         if (this->health <= 0) {
             func_effect_8007D0E0(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 5.0f);
             for (i = 0; i < 7; i++) {
+                RAND_ORDER(3);
                 func_effect_80079618(RAND_FLOAT_CENTERED(10.0f) + this->obj.pos.x,
                                      RAND_FLOAT_CENTERED(10.0f) + this->obj.pos.y, this->obj.pos.z,
                                      RAND_FLOAT(0.5f) + 0.5f);
@@ -4096,6 +4114,7 @@ void Andross_80193C4C(Player* player) {
             }
             if (gCsFrameCount > 40) {
                 for (i = 0; i < 3; i++) {
+                    RAND_ORDER(5);
                     Effect_FireSmoke_Spawn2(boss->obj.pos.x + RAND_FLOAT_CENTERED(150.0f), boss->obj.pos.y + 500.0f,
                                             boss->obj.pos.z + RAND_FLOAT_CENTERED(150.0f), RAND_FLOAT_CENTERED(10.0f),
                                             60.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(5.5f) + 5.5f);
@@ -4168,6 +4187,7 @@ void Andross_80193C4C(Player* player) {
             gCsCamAtZ = gActors[10].obj.pos.z;
 
             if (((gGameFrameCount % 4) == 0) && (gCsFrameCount < 215)) {
+                RAND_ORDER(5);
                 Effect_FireSmoke_Spawn2(boss->obj.pos.x + RAND_FLOAT_CENTERED(350.0f), boss->obj.pos.y + 500.0f,
                                         boss->obj.pos.z + RAND_FLOAT_CENTERED(350.0f), RAND_FLOAT_CENTERED(10.0f),
                                         60.0f, RAND_FLOAT_CENTERED(10.0f), RAND_FLOAT(5.5f) + 15.5f);

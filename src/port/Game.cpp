@@ -3,9 +3,11 @@
 #include <Fast3D/interpreter.h>
 #include "Engine.h"
 #include "vr/VRManager.h"
+#include "net/CoopNet.h"
 
 extern "C" {
 #include <sf64mesg.h>
+#include <sf64thread.h>
     void Main_SetVIMode(void);
     void Main_Initialize(void);
     void Main_ThreadEntry(void* arg);
@@ -57,6 +59,12 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
 
 void push_frame() {
+    // @lan: without the others' buttons for the next step it can't be taken. The window goes on showing the last picture
+    if (!CoopNet_StepIsReady()) {
+        Graphics_PushFrame(gGfxPool->masterDL);
+        return;
+    }
+    VR::BeginGameFrame();
     SaveState_Run(); // (between frames: nothing of the game's is running)
     Graphics_ThreadUpdate();
     GameEngine::StartAudioFrame();
@@ -87,6 +95,7 @@ int main(int argc, char *argv[]) {
     while (WindowIsRunning()) {
         push_frame();
     }
+    CoopNet_Close();
     GameEngine::Instance->Destroy();
     if (gCoopRestartAfterExit) {
         Coop_Relaunch();

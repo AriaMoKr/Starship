@@ -4955,11 +4955,13 @@ void ActorTeamBoss_DmgEffect(ActorTeamBoss* this) {
         }
 
         if ((gGameFrameCount & mask) == 0) {
+            RAND_ORDER(3);
             func_effect_8007D10C(this->obj.pos.x + RAND_FLOAT_CENTERED(10.0f), this->obj.pos.y + RAND_FLOAT(10.0f),
                                  this->obj.pos.z + RAND_FLOAT_CENTERED(10.0f), 2.2f);
         }
 
         if (!(gGameFrameCount & (mask >> 2)) && (Rand_ZeroOne() < 0.5f)) {
+            RAND_ORDER(3);
             Effect_Effect390_Spawn(this->obj.pos.x + RAND_FLOAT_CENTERED(30.0f), this->obj.pos.y + RAND_FLOAT(10.0f),
                                    this->obj.pos.z + RAND_FLOAT_CENTERED(30.0f), this->vel.x, this->vel.y, this->vel.z,
                                    this->scale * 0.07f, 3);
@@ -5687,6 +5689,7 @@ void Aquas_CsLevelStart(Player* player) {
 
                 if (((gGameFrameCount % 3) == 0) && (player->csTimer <= 740)) {
                     for (i = 0; i < 8; i++) {
+                        RAND_ORDER(3);
                         Aquas_Effect366_Spawn(player->cam.eye.x + RAND_FLOAT_CENTERED(D_800D22C4),
                                               player->cam.eye.y + 260.0f + RAND_FLOAT_CENTERED(D_800D22C8),
                                               player->cam.eye.z + RAND_FLOAT_CENTERED(D_800D22CC), 1.0f, 0);
@@ -5779,6 +5782,7 @@ void Aquas_CsLevelStart(Player* player) {
                 AUDIO_PLAY_BGM(NA_BGM_STAGE_AQ);
             }
 
+            RAND_ORDER(3);
             Aquas_Effect366_Spawn(player->pos.x + RAND_FLOAT_CENTERED(10.0f),
                                   player->pos.y + RAND_FLOAT_CENTERED(10.0f),
                                   player->pos.z - 65.0f + RAND_FLOAT_CENTERED(10.0f), 0.4f, 1);
@@ -6475,6 +6479,7 @@ void Aquas_CsLevelComplete(Player* player) {
         src.y = 0.0f;
         src.z = -70.0f;
         Matrix_MultVec3fNoTranslate(gCalcMatrix, &src, &dest);
+        RAND_ORDER(3);
         Aquas_Effect366_Spawn(player->pos.x + dest.x + RAND_FLOAT_CENTERED(10.0f),
                               player->pos.y + dest.y + RAND_FLOAT_CENTERED(10.0f),
                               player->pos.z + dest.z + RAND_FLOAT_CENTERED(10.0f), 0.4f, 1);

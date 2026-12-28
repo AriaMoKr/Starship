@@ -884,6 +884,7 @@ s32 Bolse_8018E05C(BoBase* this, s32 index) {
                 }
 
                 for (i = 0; i < 5; i++) {
+                    RAND_ORDER(4);
                     Effect_Effect389_Spawn(gPlayer[j].pos.x + RAND_FLOAT_CENTERED(30.0f),
                                            gPlayer[j].pos.y + RAND_FLOAT(10.0f),
                                            gPlayer[j].trueZpos + RAND_FLOAT_CENTERED(30.0f), gPlayer[j].vel.x,
@@ -891,6 +892,7 @@ s32 Bolse_8018E05C(BoBase* this, s32 index) {
                                            RAND_FLOAT(0.1f) + 0.1f, gPlayer[j].num + 11);
                 }
 
+                RAND_ORDER(3);
                 Effect386_Spawn1(gPlayer[j].pos.x + RAND_FLOAT_CENTERED(10.0f), gPlayer[j].pos.y + RAND_FLOAT(10.0f),
                                  gPlayer[j].trueZpos + RAND_FLOAT_CENTERED(10.0f), 0.0f, 15.0f, 0.0f, 2.0f, 5);
             }
@@ -1506,6 +1508,7 @@ void Bolse_LevelComplete(Player* player) {
 
             if (gCsFrameCount < 92) {
                 if ((gGameFrameCount % 2U) == 0) {
+                    RAND_ORDER(3);
                     Effect_Effect389_Spawn(actor50->obj.pos.x + RAND_FLOAT_CENTERED(1000.0f),
                                            actor50->obj.pos.y + 100.0f,
                                            actor50->obj.pos.z + RAND_FLOAT_CENTERED(1000.0f), 0.0f, 0.0f, 0.0f,
@@ -1516,6 +1519,7 @@ void Bolse_LevelComplete(Player* player) {
                     do {
                     } while (0);
 
+                    RAND_ORDER(2);
                     Effect386_Spawn1(RAND_FLOAT_CENTERED(1000.0f) + actor50->obj.pos.x, actor50->obj.pos.y + 100.0f,
                                      RAND_FLOAT_CENTERED(1000.0f) + actor50->obj.pos.z, 0.0f, 0.0f, 0.0f, 10.0f, 5.0f);
                 }
@@ -1553,12 +1557,14 @@ void Bolse_LevelComplete(Player* player) {
 
                 case 130:
                     for (i = 0; i < 100; i++) {
+                        RAND_ORDER(3);
                         func_effect_80079618(RAND_FLOAT_CENTERED(300.0f) + actor50->obj.pos.x,
                                              actor50->obj.pos.y - RAND_FLOAT(2000.0f),
                                              RAND_FLOAT_CENTERED(300.0f) + actor50->obj.pos.z, 5.11f);
                     };
 
                     for (i = 0; i < 100; i++) {
+                        RAND_ORDER(3);
                         Effect_Effect357_Spawn95(RAND_FLOAT_CENTERED(300.0f) + actor50->obj.pos.x,
                                                  actor50->obj.pos.y - RAND_FLOAT(2000.0f),
                                                  RAND_FLOAT_CENTERED(300.0f) + actor50->obj.pos.z, 5.11f);
@@ -1702,11 +1708,13 @@ void Bolse_LevelComplete(Player* player) {
     if (actor50->work_046 != 0) {
         Math_SmoothStepToF(&actor50->fwork[20], 3.0f, 0.03f, 0.01f, 0);
         if ((gGameFrameCount % 2U) == 0) {
+            RAND_ORDER(4);
             Effect_Effect389_Spawn(
                 RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.x, RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.y,
                 RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.z, 0.0f, 0.0f, 0.0f, RAND_FLOAT(0.8f) + 0.8f, 0);
         }
         if ((gGameFrameCount % 2U) == 0) {
+            RAND_ORDER(4);
             Effect386_Spawn1(
                 RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.x, RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.y,
                 RAND_FLOAT_CENTERED(5000.0f) + actor50->obj.pos.z, 0.0f, 0.0f, 0.0f, RAND_FLOAT(10.0f) + 20.0f, 5);
@@ -1991,6 +1999,7 @@ void Bolse_BoBaseCore_Update(BoBaseCore* this) {
             if (this->swork[i] <= 0) {
                 this->info.hitbox[i * 6 + 4] = -200.0f;
                 if (((gGameFrameCount + i) % 8) == 0) {
+                    RAND_ORDER(2);
                     Bolse_Effect397_Spawn1(this->vwork[i].x, this->vwork[i].y, this->vwork[i].z,
                                            RAND_FLOAT_CENTERED(30.0f),
                                            this->obj.rot.y + D_i4_8019F09C[i] + RAND_FLOAT_CENTERED(30.0f));

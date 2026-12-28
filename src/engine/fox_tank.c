@@ -127,7 +127,9 @@ void func_tank_800438E0(Effect* effect, f32 xPos, f32 yPos, f32 zPos, f32 scale)
     effect->obj.pos.x = xPos;
     effect->obj.pos.y = yPos;
     effect->obj.pos.z = zPos;
-    effect->vel.x = RAND_FLOAT(1.0f) - RAND_FLOAT(2.0f);
+    // @lan: this one first, as in the Windows version (written out, because the compilers don't agree)
+    effect->vel.x = -RAND_FLOAT(2.0f);
+    effect->vel.x += RAND_FLOAT(1.0f);
     effect->vel.y = RAND_FLOAT(3.0f) - (gPlayer[0].vel.z / 5.0f) + 3.0f;
     effect->vel.z = RAND_FLOAT(3.0f) - (gPlayer[0].vel.z / 5.0f) + 2.0f;
     effect->scale2 = (RAND_FLOAT(0.8f) + 0.3f) * scale;
@@ -685,6 +687,7 @@ void func_tank_80045678(Player* player) {
             Math_SmoothStepToF(&player->vel.y, 0.0f, 0.1f, 2.0f, 0);
         }
         if ((gCamCount == 1) && ((gGameFrameCount % 2) == 0)) {
+            RAND_ORDER(2);
             Effect_Effect359_Spawn(RAND_FLOAT_CENTERED(20.0f) + player->pos.x, player->groundPos.y + 10.0f,
                                    player->trueZpos - 10.0f, RAND_FLOAT(2.0f) + 3.5f, 255, 16, 1);
         }
@@ -692,11 +695,13 @@ void func_tank_80045678(Player* player) {
         D_800C9F3C = 0;
         if ((gCamCount == 1) && ((gGameFrameCount % 4) == 0) && (player->rollState == 0)) {
             if ((player->unk_16C > 0.2f) && (player->radioDamageTimer == 0)) {
+                RAND_ORDER(2);
                 Effect_Effect359_Spawn(RAND_FLOAT_CENTERED(10.0f) + (player->pos.x - 57.0f),
                                        player->groundPos.y + 10.0f, player->trueZpos - 10.0f, RAND_FLOAT(1.0f) + 1.5f,
                                        255, 15, 0);
             }
             if ((player->unk_170 > 0.2f) && (player->radioDamageTimer == 0)) {
+                RAND_ORDER(2);
                 Effect_Effect359_Spawn(RAND_FLOAT_CENTERED(10.0f) + (player->pos.x + 57.0f),
                                        player->groundPos.y + 10.0f, player->trueZpos - 10.0f, RAND_FLOAT(1.0f) + 1.5f,
                                        255, 15, 0);

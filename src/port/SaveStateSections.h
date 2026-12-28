@@ -4,4 +4,7 @@
 #ifdef _MSC_VER
 #pragma data_seg(".gdata")
 #pragma bss_seg(".gbss")
+#elif defined(__clang__) && defined(__ELF__)
+// @lan: Android. (The linker knows where sections with such names begin and end. For GCC see SaveStateSections.ld.in)
+#pragma clang section data = "gdata" bss = "gbss"
 #endif

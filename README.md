@@ -24,6 +24,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 **Co-op**
 
+- **Everybody on a screen of their own.** Up to four PCs in the same home network play one game together, each with its own
+  player's view and sound. One of them can be a Quest 3. See [Playing over the network](#playing-over-the-network).
 - **Every player is a target.** Enemy fire, and the hazards in Meteo, on Solar and in the fight with Andross, hit every
   player, not only Player 1. Shots and effects that only some of the players can see no longer vanish.
 - **Every player counts.** On Sector Y's boss, any player's final hit counts, and the extra lives players earn are kept.
@@ -82,9 +84,9 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 | For | Download | What you get |
 |---|---|---|
-| **Windows 10/11** | `Starship-Co-op-…-Windows.zip` | 1 to 4 players, one of them in VR if you like |
-| **Linux** | `Starship-Co-op-…-Linux.tar.gz` | 1 to 4 players, without VR. Hardly tried yet |
-| **Quest 3**, without a PC | `Starship-Co-op-…-Quest3.apk` | 1 player, in VR or in your own room (AR). [How to install it](android/README.md#installing) |
+| **Windows 10/11** | `Starship-Co-op-…-Windows.zip` | 1 to 4 players, on one PC or over the home network, one of them in VR if you like |
+| **Linux** | `Starship-Co-op-…-Linux.tar.gz` | 1 to 4 players, on one PC or over the home network, without VR. Hardly tried yet |
+| **Quest 3**, without a PC | `Starship-Co-op-…-Quest3.apk` | 1 player, in VR or in your own room (AR), also together with friends at PCs. [How to install it](android/README.md#installing) |
 | **Android tablet**, if you like | `Starship-Live-View-…-Android.apk` | An extra for the Quest 3: your table with the miniature, live. [How it works](android/README.md#a-live-view-on-a-tablet) |
 
 You can also [build it from source](#building-from-source).
@@ -125,6 +127,42 @@ saves and game data stay.
   scripted events still follow the team. Everyone regroups for boss fights. It takes effect right away.
 
 <p align="center"><img src="docs/screenshots/all-range-radar.png" alt="Katina all-range mode with each player's own radar" width="900"></p>
+
+## Playing over the network
+
+Everybody plays on a PC of their own, in the same home network, and sees only their own view on the whole screen. All of
+them need the same version of the game, and game data from the same version of the ROM. Windows and Linux can be mixed. (Voice
+packs have to be the same, too, and so do mods that change more than the looks and the sound.) Somebody can also play in VR, or
+on a Quest 3 without a PC (see [android/README.md](android/README.md#playing-together-with-friends-at-pcs)): then they have to
+be the one who waits.
+
+1. **One player waits:** F1 > Co-op > Play over the network > **Wait for friends**. Windows may ask whether the game may be
+   reached from your network: allow it for private networks.
+2. **The others** open the same menu, choose **Look for a friend's game**, and join when it shows up. If it doesn't, they
+   can type in the address that the first player's menu shows.
+3. **The first player starts** with **Start together** in the same menu. Everybody goes to the title screen, and from there on
+   you're in the same game: the first one is Player 1 and leads through the menus and the map. Versus matches work, too; there
+   everybody sees all the views, as on one TV.
+
+**Nobody shows up?** Then the firewall of the PC that waits keeps the others' calls away. (Or let somebody else wait.)
+
+- Did you say no to Windows' question, or never see it? Windows Security > Firewall & network protection > Allow an app through
+  firewall: tick `Starship.exe` for private networks.
+- Windows may also treat your home network as a public one. Make it private: Settings > Network & internet, then the
+  network's properties.
+- Any other firewall has to let the game receive UDP on port 47300. On Linux with ufw: `sudo ufw allow 47300/udp`
+
+The first player's settings, cheats and save file count for everybody, as they are at the start, and only their game writes its
+save file. The others keep their own. Everybody keeps their own picture, sound volume and controls. Only how far one can see
+the scenery goes by the first player, too.
+
+Only the first player can pause, with START, and then it stops for everybody. Opening a menu doesn't stop it. When somebody
+leaves, the game together ends, and all go back to their own title screen. Save states (F5) aren't there meanwhile.
+
+Every PC works out the whole game by itself, and only the button presses travel, so it needs hardly any data. In a normal
+home network the buttons answer as quickly as when you play alone. If the connection is slow, the game sends them a step
+earlier, which one feels a little; if it breaks off for a moment, everybody waits, up to three minutes. It's made for the home
+network: over the internet nobody has tried it yet.
 
 ## Pick your screen
 

@@ -478,6 +478,7 @@ void Titania_TiBoulder_Spawn2(TiBoulder* this) {
     s32 i;
 
     for (i = 0; i < 4; i++) {
+        RAND_ORDER(3);
         Titania_TiBoulder_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, RAND_FLOAT_CENTERED(40.0f),
                                 RAND_FLOAT_CENTERED(40.0f), RAND_FLOAT(-20.0f));
     }

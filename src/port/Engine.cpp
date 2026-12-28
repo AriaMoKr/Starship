@@ -75,6 +75,8 @@ bool prevAltAssets = false;
 bool gEnableGammaBoost = true;
 #include <sf64thread.h>
 #include <macros.h>
+#include "port/net/CoopNet.h"
+#include "port/net/CoopMath.h"
 #include "sf64audio_provisional.h"
 void AudioThread_CreateNextAudioBuffer(int16_t* samples, uint32_t num_samples);
 }
@@ -482,6 +484,9 @@ void GameEngine::VR_StartIfAsked() {
     CVarSetInteger("gDebugSpeedControl", 0);
     CVarSetInteger("gPostFx", 1);
     // The headset runs the game itself: there is nothing to ask or to find
+    if (getenv("STARSHIP_COOP_TEST_FLAT") != nullptr) {
+        return; // (a test on an ordinary Android device or the emulator: the test pilots fly, and it shows on its screen)
+    }
     if (!VR::Init(nullptr, nullptr)) {
         SPDLOG_ERROR("OpenXR didn't start: closing the game, nobody could see it");
         Ship::Context::GetInstance()->GetWindow()->Close();
@@ -555,7 +560,9 @@ void GameEngine::StartFrame() const {
             break;
         }
         case KbScancode::LUS_KB_F4: {
-            gNextGameState = GSTATE_BOOT;
+            if (!CoopNet_IsOn()) { // (@lan: the others' games would go on)
+                gNextGameState = GSTATE_BOOT;
+            }
             break;
         }
         default:
@@ -692,7 +699,8 @@ static void ApplyAltAssets() {
     }
 }
 
-void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
+void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements,
+                             bool again) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
 
     if (wnd == nullptr) {
@@ -704,7 +712,9 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     // Process window events for resize, mouse, keyboard events
     wnd->HandleEvents();
 
-    interpreter->mInterpolationIndex = 0;
+    // (which of a step's pictures it is: the ground's pattern, for example, has a place of its own in each of them. The last one
+    // left the number of the next)
+    interpreter->mInterpolationIndex = again ? (std::max)(0, interpreter->mInterpolationIndex - 1) : 0;
 
     for (const auto& m : mtx_replacements) {
         if (wnd->DrawAndRunGraphicsCommands(Commands, m)) {
@@ -728,18 +738,36 @@ extern "C" bool gLusPresentImmediately; // (Direct3D's: gfx_dxgi.cpp)
 // of rendered frames, so the game (and the audio it produces each tick) keeps its native rate even when the headset
 // drops a frame. (Starship-VR's RunVRFrames)
 static void RunVRMonitor(Fast::Fast3dWindow* wnd, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
+extern "C" double CoopNet_SlowDown(void);
 static void RunVRFrames(Fast::Fast3dWindow* wnd, Gfx* commands) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point sTickStart = Clock::now();
-    const auto tickDuration =
-        std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(gVIsPerFrame / 60.0));
+    // (@lan: a copy of the game that is a little ahead of the others takes a little longer)
+    const auto tickDuration = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(gVIsPerFrame / 60.0 + CoopNet_SlowDown() / 1000.0));
     const auto frameDuration =
         std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / VR::GetRefreshRate()));
     auto interpreter = wnd->GetInterpreterWeak().lock().get();
 
-    if (Clock::now() - sTickStart > tickDuration * 4) {
+    // @lan: while the game waits for the others, the headset shows the end of the last step, picture by picture. Afterwards
+    // the next step takes its whole time
+    static bool sWaited = false;
+    if (CoopNet_IsHolding()) {
+        sWaited = true;
+        interpreter->mInterpolationIndex = (std::max)(1, (int)GameEngine::GetInterpolationFrameCount()) - 1;
+        VR::RenderFrame(interpreter, commands, {});
+        // (the monitor goes on as well, with its menu and the notes)
+        static Clock::time_point sLastHeld;
+        if (Clock::now() - sLastHeld > std::chrono::milliseconds(30)) {
+            sLastHeld = Clock::now();
+            RunVRMonitor(wnd, {});
+        }
+        return;
+    }
+    if (sWaited || (Clock::now() - sTickStart > tickDuration * 4)) {
         // Far behind (loading, the headset paused): resynchronize instead of rushing through ticks
         sTickStart = Clock::now();
+        sWaited = false;
     }
     const auto tickEnd = sTickStart + tickDuration;
 
@@ -841,12 +869,14 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     static Clock::time_point sStart = Clock::now();
     static Clock::time_point sLast = Clock::now();
     static double sLongestGap = 0.0;
+    static bool sHadToWait = false; // @lan: for the others in a game together
     static int sSlowWindows = 0;
     static float sVrScale = 1.0f;
 
     const auto now = Clock::now();
     sLongestGap = (std::max)(sLongestGap, std::chrono::duration<double>(now - sLast).count());
     sLast = now;
+    sHadToWait |= CoopNet_HadToWait();
     if (!CVarGetInteger("gAutoResolution", 1)) {
         if ((gLusAutoResolutionScale != 1.0f) || (sVrScale != 1.0f)) {
             gLusAutoResolutionScale = sVrScale = 1.0f;
@@ -856,7 +886,7 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
         sStart = now;
         sLongestGap = 0.0;
         sMonitorFrames = sHeadsetFrames = 0;
-        sHeadsetAway = false;
+        sHeadsetAway = sHadToWait = false;
         return;
     }
     const double secs = std::chrono::duration<double>(now - sStart).count();
@@ -869,7 +899,7 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
                              : (std::clamp)(GameEngine::Instance->GetInterpolationFPS(), 30u, 60u);
     const double target = sTestTarget ? atof(sTestTarget) : (vr ? wanted * kEnoughHeadset : wanted - kRoomMonitor);
     // loading, a pause in the game, or a headset that isn't in use: not a measure of the frame rate
-    const bool hitch = (sLongestGap > 0.25) || (vr && sHeadsetAway);
+    const bool hitch = (sLongestGap > 0.25) || (vr && sHeadsetAway) || sHadToWait;
     if ((++sWindows % 15) == 1) {
         SPDLOG_INFO("Auto resolution: monitor {:.0f} fps at {:.0f}%{}", sMonitorFrames / secs,
                     gLusAutoResolutionScale * 100.0f,
@@ -879,7 +909,7 @@ static void AutoResolution_Update(Fast::Fast3dWindow* wnd) {
     sStart = now;
     sLongestGap = 0.0;
     sMonitorFrames = sHeadsetFrames = 0;
-    sHeadsetAway = false;
+    sHeadsetAway = sHadToWait = false;
 #ifdef VR_STANDALONE
     return; // @quest: only measured. What slows the headset down is its processor, and fewer pixels don't help that
 #endif
@@ -981,19 +1011,27 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
 
     time -= fps;
 
+    // @lan: a copy of the game that is a little ahead of the others takes a little longer for its pictures
+    int pace = fps;
+    if (const double slowDown = CoopNet_SlowDown(); slowDown > 0.0) {
+        const double step = 1000.0 / original_fps;
+        pace = std::clamp((int)std::lround(fps * step / (step + slowDown)), fps / 2, fps - 1);
+    }
+
     if (wnd != nullptr) {
         // @vrcoop: test flights can run as fast as the PC can (CoopRecord.cpp)
-        wnd->SetTargetFps(CoopRecord_IsFast() ? 100000 : fps);
+        wnd->SetTargetFps(CoopRecord_IsFast() ? 100000 : pace);
         wnd->SetMaximumFrameLatency(CVarGetInteger("gRenderParallelization", 1) ? 2 : 1);
     }
 
     // When the gfx debugger is active, only run with the final mtx
-    if (GfxDebuggerIsDebugging()) {
+    // (@lan: and while the game waits for the others: the last picture once more)
+    if (GfxDebuggerIsDebugging() || CoopNet_IsHolding()) {
         mtx_replacements.clear();
         mtx_replacements.emplace_back();
     }
 
-    RunCommands(commands, mtx_replacements);
+    RunCommands(commands, mtx_replacements, CoopNet_IsHolding());
     AutoResolution_Update(wnd.get());
 
     last_fps = fps;
@@ -1325,11 +1363,11 @@ extern "C" void GameEngine_GetTextureInfo(const char* path, int32_t* width, int3
 }
 
 extern "C" float __cosf(float angle) throw() {
-    return cosf(angle);
+    return gCoopSameMath ? CoopMath_Cos(angle) : cosf(angle); // (@lan)
 }
 
 extern "C" float __sinf(float angle) throw() {
-    return sinf(angle);
+    return gCoopSameMath ? CoopMath_Sin(angle) : sinf(angle);
 }
 
 extern "C" float SIN_DEG(float angle) {
@@ -1366,6 +1404,11 @@ extern "C" s32 Timer_CreateTask(u64 time, TimerAction action, s32* address, s32 
     gTimerTasks.push_back(entry);
 
     return gTimerTasks.size() - 1;
+}
+
+// @lan: the game begins anew: what it wanted to do later doesn't count any more
+extern "C" void Timer_Clear(void) {
+    gTimerTasks.clear();
 }
 
 extern "C" void Timer_Increment(int32_t* address, int32_t value) {

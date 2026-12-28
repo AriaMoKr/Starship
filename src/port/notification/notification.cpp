@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <utility>
 #include <imgui_internal.h>
 #include "macros.h"
 #include <libultraship/libultraship.h>
 #include "port/vr/VRManager.h"
+#include "port/net/CoopNet.h"
 
 extern "C" bool gCoopRestartAfterExit;
 extern "C" void SaveState_Request(int what);
@@ -36,7 +38,7 @@ static int CoopPlayerCount() {
 void CoopPlayerCountChanged(bool announce) {
     SPDLOG_INFO("[coop] player count set to {} ({}; the game started with {})", CoopPlayerCount(),
                 announce ? "Co-op menu" : "double-tap", sCoopStartCount);
-    if (!CVarGetInteger("gCoopAutoRestart", 1) || (sCoopStartCount < 0)) {
+    if (!CVarGetInteger("gCoopAutoRestart", 1) || (sCoopStartCount < 0) || CoopNet_IsOn()) {
         return;
     }
     if (CoopPlayerCount() == sCoopStartCount) {
@@ -65,6 +67,9 @@ static void CoopRestartTick() {
     if (sCoopStartCount < 0) {
         sCoopStartCount = CoopPlayerCount();
     }
+    if (CoopNet_IsOn()) {
+        sCoopRestartAt = -1.0; // (asked for just before the start: it would end the game for everybody)
+    }
     if ((sCoopRestartAt < 0.0) || (Now() < sCoopRestartAt)) {
         return;
     }
@@ -83,7 +88,7 @@ static void CoopRestartTick() {
 // @vrcoop: nor in VR. In the headset's menu the trigger is the mouse button, so two quick pulls beside the menu would do
 // it, and the game would restart for everybody.
 static void CoopDoubleTapPlayers() {
-    if (VR::IsActive() || !CVarGetInteger("gCoopDoubleTap", 1) ||
+    if (VR::IsActive() || CoopNet_IsOn() || !CVarGetInteger("gCoopDoubleTap", 1) ||
         !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         return;
     }
@@ -225,16 +230,22 @@ void Window::Draw() {
 
 
 void Window::UpdateElement() {
-    static double sLast = Now();
+    // (@lan: by the clock. In the headset nothing comes by here while the menu is closed, and a new note mustn't pay for that)
     const double now = Now();
-    const float elapsed = (float)(now - sLast);
-    sLast = now;
+#ifndef VR_STANDALONE
+    // (what there is before the first picture begins with it: until then the game has been loading)
+    static bool sIsFirst = true;
+    if (std::exchange(sIsFirst, false)) {
+        for (auto& notification : notifications) {
+            notification.until = now + notification.remainingTime;
+        }
+    }
+#endif
 
     for (int index = 0; index < notifications.size(); ++index) {
         auto& notification = notifications[index];
 
-        // decrement remainingTime
-        notification.remainingTime -= elapsed;
+        notification.remainingTime = (float)(notification.until - now);
 
         // remove notification if it has expired
         if (notification.remainingTime <= 0) {
@@ -249,6 +260,7 @@ void Emit(Options notification) {
     if (notification.remainingTime == 0.0f) {
         notification.remainingTime = CVarGetFloat("gNotifications.Duration", 10.0f);
     }
+    notification.until = Now() + notification.remainingTime;
     notifications.push_back(notification);
     // Audio_PlaySoundGeneral(NA_SE_SY_METRONOME, &D_801333D4, 4, &D_801333E0, &D_801333E0, &D_801333E8);
 }

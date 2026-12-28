@@ -1578,6 +1578,7 @@ void Meteo_MeCrusher_Update(MeCrusher* this) {
 
                 case 0:
                     for (i = 0; i < ARRAY_COUNT(gEffects); i++) {
+                        RAND_ORDER(3);
                         func_effect_80079618(RAND_FLOAT_CENTERED(1000.0f) + this->obj.pos.x,
                                              RAND_FLOAT_CENTERED(1000.0f) + this->obj.pos.y,
                                              RAND_FLOAT_CENTERED(1000.0f) + this->obj.pos.z, 3.0f);

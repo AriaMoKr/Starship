@@ -1,4 +1,5 @@
 #include "sys.h"
+#include "port/net/CoopNet.h"
 
 OSContPad gControllerHold[4];
 OSContPad gControllerPress[4];
@@ -64,13 +65,19 @@ void Controller_Init(void) {
 
 bool CoopTest_OverridePad(s32 port, OSContPad* pad);
 
+// @lan: (CoopNetGame.c)
+s32 CoopNet_TakePads(OSContPad* pads);
+void CoopNet_GivePads(const OSContPad* pads, bool byPlayer);
+
 void Controller_UpdateInput(void) {
     s32 i;
+    // @lan: while several copies of the game play together, everybody's buttons come from there, the same in all of them
+    const s32 netPlayers = CoopNet_TakePads(sNextController);
 
     for (i = 0; i < 4; i++) {
-        gControllerPlugged[i] = osContGetStatus(i);
+        gControllerPlugged[i] = (netPlayers > 0) ? (i < netPlayers) : osContGetStatus(i);
         // @coop: automated tests can fly the ships (only with STARSHIP_COOP_BOT set, see CoopTest.c)
-        if (CoopTest_OverridePad(i, &sNextController[i])) {
+        if ((netPlayers == 0) && CoopTest_OverridePad(i, &sNextController[i])) {
             gControllerPlugged[i] = 1;
         }
         if ((gControllerPlugged[i] == 1) && (sNextController[i].err_no == 0)) {
@@ -100,6 +107,16 @@ void Controller_ReadData(void) {
         osContStartReadData(&gSerialEventQueue);
         osContGetReadData(sNextController);
     }
+    // @lan: what this copy's own player presses goes out to the others now, one step before it's used. (Test pilots think
+    // for all players in every copy, so that they stay the same everywhere; only the own one's buttons count)
+    if (CoopNet_IsOn()) {
+        bool pilots = false;
+
+        for (i = 0; i < 4; i++) {
+            pilots |= CoopTest_OverridePad(i, &sNextController[i]);
+        }
+        CoopNet_GivePads(sNextController, pilots);
+    }
 }
 
 bool Save_ReadData(void) {
@@ -107,12 +124,21 @@ bool Save_ReadData(void) {
 }
 
 bool Save_WriteData(void) {
+    if (CoopNet_KeepsSave()) {
+        return true; // @lan: this is somebody else's save file
+    }
     return Save_WriteEeprom(&gSaveIOBuffer) == 0;
 }
 
 void Controller_Rumble(void) {
+    // @lan: in a game together this copy's player has the first controller here, whichever player it is
+    const s32 own = CoopNet_OwnPlayer();
     s32 i;
 
+    if (own > 0) {
+        gControllerRumbleFlags[0] = gControllerRumbleFlags[own];
+        gControllerRumbleFlags[own] = 0;
+    }
     for (i = 0; i < 4; i++) {
         if ((gControllerPlugged[i] != 0) && (sControllerStatus[i].err_no == 0)) {
             if (sControllerStatus[i].status & 1) {

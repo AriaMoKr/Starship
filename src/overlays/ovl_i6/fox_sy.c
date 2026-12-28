@@ -579,6 +579,7 @@ void SectorY_80199438(SyShogun* this) {
 
                 for (i = 10; i < 24; i++) {
                     if (i != 15) {
+                        RAND_ORDER(3);
                         SectorY_ActorDebris_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z,
                                                   RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
                                                   RAND_FLOAT_CENTERED(50.0f) + this->vel.z, i);
@@ -619,6 +620,7 @@ void SectorY_80199438(SyShogun* this) {
 
             for (i = 10; i < 24; i++) {
                 if (i != 15) {
+                    RAND_ORDER(3);
                     SectorY_ActorDebris_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z,
                                               RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
                                               RAND_FLOAT_CENTERED(50.0f) + this->vel.z, i);
@@ -653,6 +655,7 @@ void SectorY_80199438(SyShogun* this) {
 
                 for (j = ARRAY_COUNT(gActors) - 1; j >= 0; j--) {
                     if (gActors[j].obj.status == OBJ_FREE) {
+                        RAND_ORDER(3);
                         SectorY_ActorDebris_Setup(&gActors[j], this->fwork[28], this->fwork[29], this->fwork[30],
                                                   RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
                                                   RAND_FLOAT_CENTERED(50.0f) + this->vel.z, 15);
@@ -2861,6 +2864,7 @@ void SectorY_801A0AC0(Player* player) {
                 Effect_Effect390_Spawn(gActors[8].obj.pos.x + sp98.x, gActors[8].obj.pos.y + sp98.y,
                                        gActors[8].obj.pos.z + sp98.z, gActors[8].vel.x, gActors[8].vel.y,
                                        gActors[8].vel.z, 0.8f, 5);
+                RAND_ORDER(3);
                 func_effect_8007D2C8(gActors[8].obj.pos.x - 2000.0f + RAND_FLOAT_CENTERED(500.0f),
                                      gActors[8].obj.pos.y - 500.0f + RAND_FLOAT_CENTERED(1000.0f),
                                      gActors[8].obj.pos.z + RAND_FLOAT_CENTERED(3000.0f), 8);
@@ -2868,6 +2872,7 @@ void SectorY_801A0AC0(Player* player) {
             if ((gGameFrameCount & 20) != 0) {
                 for (i = 12; i < ARRAY_COUNT(gActors); i++) {
                     if (gActors[i].obj.status == OBJ_FREE) {
+                        RAND_ORDER(3);
                         SectorY_801A0A08(
                             &gActors[i], gActors[8].obj.pos.x + 1000.0f,
                             (gActors[8].obj.pos.y + 2000.0f + ((s32) ((gGameFrameCount % 4U) - 2) * 2000.0f)) +
@@ -2943,6 +2948,7 @@ void SectorY_801A0AC0(Player* player) {
                 case 150:
                     Object_Kill(&gActors[11].obj, gActors[11].sfxSource);
                     for (i = 10; i < 24; i++) {
+                        RAND_ORDER(3);
                         SectorY_ActorDebris_Spawn(gActors[11].obj.pos.x, gActors[11].obj.pos.y, gActors[11].obj.pos.z,
                                                   RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
                                                   RAND_FLOAT_CENTERED(50.0f), i);
@@ -3730,6 +3736,7 @@ void SectorY_SyRobot_Update(SyRobot* this) {
             sp4C = Animation_GetFrameData(&D_SY_6003348, this->animFrame, sp68);
 
             if ((this->timer_0BE % 4U) == 0) {
+                RAND_ORDER(2);
                 func_effect_8007D2C8(RAND_FLOAT_CENTERED(150.0f) + this->obj.pos.x,
                                      RAND_FLOAT_CENTERED(150.0f) + this->obj.pos.y, this->obj.pos.z + 30.0f, 4.0f);
             }
@@ -3745,6 +3752,7 @@ void SectorY_SyRobot_Update(SyRobot* this) {
                 Object_Kill(&this->obj, this->sfxSource);
                 Actor_Despawn(this);
                 for (i = 10; i < 24; i++) {
+                    RAND_ORDER(3);
                     SectorY_ActorDebris_Spawn(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z,
                                               RAND_FLOAT_CENTERED(50.0f), RAND_FLOAT_CENTERED(50.0f),
                                               this->vel.z + RAND_FLOAT_CENTERED(50.0f), i);

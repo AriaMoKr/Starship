@@ -4,6 +4,9 @@
 #include "audiothread_cmd.h"
 #include "audioseq_cmd.h"
 #include "port/Engine.h"
+#include "port/net/CoopNet.h"
+
+const f32* Coop_HeardAt(const f32* sfxSource); // @lan: (fox_edisplay.c)
 
 void Audio_SetModulationAndPlaySfx(f32* sfxSource, u32 sfxId, f32 freqMod);
 s32 Audio_GetCurrentVoice(void);
@@ -526,24 +529,26 @@ void Audio_SetSfxProperties(u8 bankId, u8 entryIndex, u8 channelId) {
             if (entry->state == 2) {
                 AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, channelId, 1, gLevelType);
             }
-            if ((entry->sfxId & SFX_FLAG_18) && (*entry->zPos > 0.0f)) {
-                f32 yScaled = *entry->yPos / 2.5f;
+            const f32* at = Coop_HeardAt(entry->xPos); // @lan: (otherwise xPos, yPos and zPos, which lie side by side)
 
-                entry->distance = SQ(*entry->xPos) + SQ(yScaled);
+            if ((entry->sfxId & SFX_FLAG_18) && (at[2] > 0.0f)) {
+                f32 yScaled = at[1] / 2.5f;
+
+                entry->distance = SQ(at[0]) + SQ(yScaled);
             }
             entry->distance = sqrtf(entry->distance);
             volumeMod = Audio_GetSfxFalloff(bankId, entryIndex) * *entry->volMod * sSfxVolumeMods[bankId].value;
             reverb = Audio_GetSfxReverb(bankId, entryIndex, channelId);
             freqMod = Audio_GetSfxFreqMod(bankId, entryIndex) * *entry->freqMod;
-            if (!((bankId == SFX_BANK_PLAYER) && ((-200.0f < *entry->zPos) && (*entry->zPos < 200.0f)) &&
+            if (!((bankId == SFX_BANK_PLAYER) && ((-200.0f < at[2]) && (at[2] < 200.0f)) &&
                   (sSfxChannelLayout != SFXCHAN_3))) {
-                pan = Audio_GetSfxPan(*entry->xPos, *entry->zPos, entry->token);
+                pan = Audio_GetSfxPan(at[0], at[2], entry->token);
             }
             break;
         case SFX_BANK_SYSTEM:
             if (GameEngine_HasVersion(SF64_VER_EU)) {
                 if (entry->state == 2) {
-                    AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, channelId, 1, CVarGetInteger("gVoiceLanguage", 0));
+                    AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, channelId, 1, CoopNet_GetInteger("gVoiceLanguage", 0));
                 }
             }
             if (sSfxChannelLayout == SFXCHAN_3) {
@@ -1474,8 +1479,10 @@ void Audio_ChooseActiveSfx(u8 bankId) {
             if (&entry->xPos[0] == gDefaultSfxSource) {
                 entry->distance = 0.0f;
             } else {
-                yScaled = *entry->yPos / 2.5f;
-                entry->distance = SQ(*entry->xPos) + SQ(yScaled) + SQ(*entry->zPos);
+                const f32* at = Coop_HeardAt(entry->xPos); // @lan
+
+                yScaled = at[1] / 2.5f;
+                entry->distance = SQ(at[0]) + SQ(yScaled) + SQ(at[2]);
             }
             importance = SFX_IMPORT(entry->sfxId);
             if (entry->sfxId & SFX_FLAG_20) {
@@ -2793,7 +2800,7 @@ void Audio_RestartSeqPlayers(void) {
     u16 fadeIn = 1;
 
     if (GameEngine_HasVersion(SF64_VER_EU)) {
-        if (CVarGetInteger("gVoiceLanguage", 0) == 0) {
+        if (CoopNet_GetInteger("gVoiceLanguage", 0) == 0) {
             Audio_StartSequence(SEQ_PLAYER_VOICE, NA_BGM_VO, -1, 1);
         } else {
             Audio_StartSequence(SEQ_PLAYER_VOICE, NA_BGM_VO_LYLAT, -1, 1);

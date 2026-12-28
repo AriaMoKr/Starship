@@ -467,6 +467,7 @@ void Solar_SoRock_Update(SoRock1* this) {
 
                 if (this->obj.id == OBJ_ACTOR_SO_ROCK_3) {
                     for (i = 0; i < 4; i++) {
+                        RAND_ORDER(3);
                         Solar_8019F038(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z,
                                        D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(3.0f),
                                        D_i3_801BF8F0[i].y + RAND_FLOAT_CENTERED(3.0f), RAND_FLOAT(-10.0f) - 10.0f);
@@ -487,6 +488,7 @@ void Solar_SoRock_Update(SoRock1* this) {
                     Effect_Effect357_Spawn50(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 0.3f);
                 }
                 for (i = 0; i < 7; i++) {
+                    RAND_ORDER(3);
                     Solar_8019E9F4(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, RAND_FLOAT_CENTERED(30.0f),
                                    RAND_FLOAT_CENTERED(30.0f), 0.0f, (RAND_FLOAT(2.0f) + 2.0f) * this->scale, 1);
                 }
@@ -1113,6 +1115,7 @@ void Solar_LevelStart(Player* player) {
             }
 
             if ((gGameFrameCount % 8) == 0) {
+                RAND_ORDER(4);
                 Solar_8019E8B8(RAND_FLOAT_CENTERED(6000.0f), RAND_FLOAT_CENTERED(5.0f) - 90.0f,
                                RAND_FLOAT(2000.0f) - 6000.0f + gPathProgress, RAND_FLOAT(20.0f) + 20.0f);
             }
@@ -1188,6 +1191,7 @@ void Solar_LevelStart(Player* player) {
             gPathTexScroll += 60.0f;
 
             if ((gGameFrameCount % 4) == 0) {
+                RAND_ORDER(3);
                 Solar_8019E8B8(RAND_FLOAT_CENTERED(6000.0f), -400.0f - ((player->cam.eye.y - 1380.0f) * 0.3f),
                                RAND_FLOAT_CENTERED(2000.0f) + 500.0f + gPathProgress, RAND_FLOAT(20.0f) + 20.0f);
             }
@@ -1655,9 +1659,11 @@ void Solar_801A2C98(SoVulkain* this) {
 
             if (this->animFrame == 60) {
                 for (i = 0; i < 4; i++) {
+                    RAND_ORDER(3);
                     Solar_8019F038(this->obj.pos.x + 100.0f, 100.0f, this->obj.pos.z + 1100.0f,
                                    D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(2.0f),
                                    D_i3_801BF8F0[i].y + 10.0f + RAND_FLOAT_CENTERED(2.0f), RAND_FLOAT(-10.0f) - 10.0f);
+                    RAND_ORDER(3);
                     Solar_8019F038(this->obj.pos.x - 100.0f, 100.0f, this->obj.pos.z + 1100.0f,
                                    D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(2.0f),
                                    D_i3_801BF8F0[i].y + 10.0f + RAND_FLOAT_CENTERED(2.0f), RAND_FLOAT(-10.0f) - 10.0f);
@@ -1882,6 +1888,7 @@ void Solar_801A3510(SoVulkain* this) {
             Math_SmoothStepToAngle(&this->obj.rot.x, 0.0f, 0.1f, 10.0f, 0.1f);
             if (this->animFrame == 65) {
                 for (i = 0; i < 4; i++) {
+                    RAND_ORDER(3);
                     Solar_8019F194(this->obj.pos.x, this->obj.pos.y + 300.0f, this->obj.pos.z + 1000.0f,
                                    D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(0.25f),
                                    D_i3_801BF8F0[i].y + RAND_FLOAT_CENTERED(0.25f), RAND_FLOAT(10.0f) + 100.0f);
@@ -2253,12 +2260,15 @@ void Solar_801A48B8(SoVulkain* this) {
 void Solar_801A4A34(SoVulkain* this) {
     if (this->swork[SO_SWK_2] < 0) {
         this->swork[SO_SWK_2] = 0;
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_28], this->fwork[SO_FWK_29], this->fwork[SO_FWK_30], this->fwork[SO_FWK_41],
                        this->fwork[SO_FWK_42], this->fwork[SO_FWK_43], RAND_FLOAT(-25.0f) - 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 0);
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_22], this->fwork[SO_FWK_23], this->fwork[SO_FWK_24], this->fwork[SO_FWK_47],
                        this->fwork[SO_FWK_48], this->fwork[SO_FWK_49], RAND_FLOAT(-25.0f) - 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 1);
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_10], this->fwork[SO_FWK_11], this->fwork[SO_FWK_12], this->fwork[SO_FWK_35],
                        this->fwork[SO_FWK_36], this->fwork[SO_FWK_37], RAND_FLOAT(-25.0f) - 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 2);
@@ -2266,12 +2276,15 @@ void Solar_801A4A34(SoVulkain* this) {
 
     if (this->swork[SO_SWK_3] < 0) {
         this->swork[SO_SWK_3] = 0;
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_25], this->fwork[SO_FWK_26], this->fwork[SO_FWK_27], this->fwork[SO_FWK_38],
                        this->fwork[SO_FWK_39], this->fwork[SO_FWK_40], RAND_FLOAT(25.0f) + 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 5);
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_19], this->fwork[SO_FWK_20], this->fwork[SO_FWK_21], this->fwork[SO_FWK_44],
                        this->fwork[SO_FWK_45], this->fwork[SO_FWK_46], RAND_FLOAT(25.0f) + 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 4);
+        RAND_ORDER(3);
         Solar_801A1E14(this->fwork[SO_FWK_7], this->fwork[SO_FWK_8], this->fwork[SO_FWK_9], this->fwork[SO_FWK_32],
                        this->fwork[SO_FWK_33], this->fwork[SO_FWK_34], RAND_FLOAT(25.0f) + 10.0f,
                        RAND_FLOAT(25.0f) + 30.0f, RAND_FLOAT_CENTERED(25.0f) - 50.0f, 3);
@@ -2358,9 +2371,11 @@ void Solar_801A4EF8(SoVulkain* this) {
                 gControllerRumbleTimers[gMainController] = 70;
 
                 for (i = 0; i < 4; i++) {
+                    RAND_ORDER(3);
                     Solar_8019F038(this->obj.pos.x + 100.0f, 100.0f, this->obj.pos.z + 1100.0f,
                                    D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(2.0f),
                                    D_i3_801BF8F0[i].y + 10.0f + RAND_FLOAT_CENTERED(2.0f), RAND_FLOAT(-10.0f) - 10.0f);
+                    RAND_ORDER(3);
                     Solar_8019F038(this->obj.pos.x - 100.0f, 100.0f, this->obj.pos.z + 1100.0f,
                                    D_i3_801BF8F0[i].x + RAND_FLOAT_CENTERED(2.0f),
                                    D_i3_801BF8F0[i].y + 10.0f + RAND_FLOAT_CENTERED(2.0f), RAND_FLOAT(-10.0f) - 10.0f);

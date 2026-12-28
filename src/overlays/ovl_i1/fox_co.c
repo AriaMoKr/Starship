@@ -216,6 +216,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
             this->swork[GRANGA_SWK_20] = 30;
             this->swork[GRANGA_PLASMA_GUN_HP] -= Coop_EnemyDmg(this->damage);
 
+            RAND_ORDER(2);
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_12] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_13], sCoGrangaWork[GRANGA_WORK_14] + RAND_FLOAT_CENTERED(60.0f),
                               2.0f);
@@ -235,6 +236,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
             this->swork[GRANGA_SWK_21] = 30;
             this->swork[GRANGA_LEFT_ARM_HP] -= Coop_EnemyDmg(this->damage);
 
+            RAND_ORDER(2);
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_06] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_07], sCoGrangaWork[GRANGA_WORK_08] + RAND_FLOAT_CENTERED(60.0f),
                               2.0f);
@@ -252,6 +254,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
             this->swork[GRANGA_SWK_22] = 30;
             this->swork[GRANGA_RIGHT_ARM_HP] -= Coop_EnemyDmg(this->damage);
 
+            RAND_ORDER(2);
             Corneria_801879F0(this, sCoGrangaWork[GRANGA_WORK_00] + RAND_FLOAT_CENTERED(60.0f),
                               sCoGrangaWork[GRANGA_WORK_01], sCoGrangaWork[GRANGA_WORK_02] + RAND_FLOAT_CENTERED(60.0f),
                               2.0f);
@@ -280,6 +283,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
                     this->info.hitbox[1 + 24] = 100000.0f;
 
                     for (i = 3; i < 6; i++) {
+                        RAND_ORDER(2);
                         Boss_SpawnDebris(sCoGrangaWork[18 + i + 2], sCoGrangaWork[24 + i + 2],
                                          sCoGrangaWork[30 + i + 2], sCoGrangaWork[36 + i + 2],
                                          sCoGrangaWork[42 + i + 2], sCoGrangaWork[48 + i + 2], 0.0f, RAND_FLOAT(20.0f),
@@ -303,6 +307,7 @@ void Corneria_CoGranga_HandleDamage(CoGranga* this) {
                     this->info.hitbox[1 + 30] = 100000.0f;
 
                     for (i = 0; i < 3; i++) {
+                        RAND_ORDER(2);
                         Boss_SpawnDebris(sCoGrangaWork[18 + i + 2], sCoGrangaWork[24 + i + 2],
                                          sCoGrangaWork[30 + i + 2], sCoGrangaWork[36 + i + 2],
                                          sCoGrangaWork[42 + i + 2], sCoGrangaWork[48 + i + 2], 0.0f, RAND_FLOAT(20.0f),
@@ -1014,6 +1019,7 @@ void Corneria_CoGranga_Update(CoGranga* this) {
                     gShowBossHealth = false;
 
                     for (sp218 = 0; sp218 < 100; sp218++) {
+                        RAND_ORDER(3);
                         func_effect_80079618(sCoGrangaWork[GRANGA_WORK_62] + RAND_FLOAT_CENTERED(600.0f),
                                              (sCoGrangaWork[GRANGA_WORK_63] + RAND_FLOAT_CENTERED(500.0f)) - 100.0f,
                                              sCoGrangaWork[GRANGA_WORK_64] + RAND_FLOAT_CENTERED(600.0f), 2.0f);
@@ -1323,6 +1329,7 @@ void Corneria_Garuda_HandleDamage(Actor* this) {
     }
 
     if ((this->health < 11) && ((gGameFrameCount % 4) == 0)) {
+        RAND_ORDER(3);
         func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.y + 200.0f + RAND_FLOAT_CENTERED(100.0f),
                              this->obj.pos.z + 50.0f + RAND_FLOAT(50.0f), 3.0f);
@@ -1531,6 +1538,7 @@ void Corneria_CoGarudaDestroy_Update(CoGarudaDestroy* this) {
     switch (this->state) {
         case 100:
             if ((this->timer_0BC % 4) == 0) {
+                RAND_ORDER(3);
                 func_effect_8007D2C8(this->obj.pos.x + RAND_FLOAT_CENTERED(100.0f),
                                      this->obj.pos.y + 200.0f + RAND_FLOAT_CENTERED(100.0f),
                                      this->obj.pos.z + 50.0f + RAND_FLOAT(50.0f), 3.0f);
@@ -1541,6 +1549,7 @@ void Corneria_CoGarudaDestroy_Update(CoGarudaDestroy* this) {
 
             if (this->timer_0BC == 0) {
                 for (i = 0; i < 4; i++) {
+                    RAND_ORDER(4);
                     Boss_SpawnDebris(this->fwork[2 + i], this->fwork[6 + i], this->fwork[10 + i], 0.0f, 0.0f, 0.0f,
                                      spB4[i] * (RAND_FLOAT(0.75f) + 0.5f), spA4[i] * (RAND_FLOAT(0.75f) + 0.5f),
                                      RAND_FLOAT_CENTERED(20.0f), 3.0f, i + 24, RAND_INT(30.0f) + 60.0f);

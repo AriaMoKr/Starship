@@ -580,6 +580,7 @@ void Katina_KaFrontlineBase_Update(KaFrontlineBase* this) {
             }
 
             for (i = 0; i < 1; i++) {
+                RAND_ORDER(7);
                 Katina_FireSmokeEffectSpawn(RAND_FLOAT_CENTERED(700.0f) + this->obj.pos.x,
                                             RAND_FLOAT_CENTERED(400.0f) + (this->obj.pos.y + 200.0f),
                                             RAND_FLOAT_CENTERED(700.0f) + this->obj.pos.z, RAND_FLOAT_CENTERED(50.0f),
@@ -630,6 +631,7 @@ void Katina_Hatch_Destroy(KaSaucerer* this, s32 hatchIdx) {
     this->swork[hatchIdx + 5] = 60;
 
     for (i = 0; i < 20; i++) {
+        RAND_ORDER(3);
         Effect_Effect357_Spawn50(this->obj.pos.x + RAND_FLOAT_CENTERED(300.0f) + (this->vwork[hatchIdx + 1].x * 1.3f),
                                  this->obj.pos.y + RAND_FLOAT_CENTERED(300.0f) + (this->vwork[hatchIdx + 1].y * 1.3f),
                                  this->obj.pos.z + RAND_FLOAT_CENTERED(300.0f) + (this->vwork[hatchIdx + 1].z * 1.3f),
@@ -1455,6 +1457,7 @@ void Katina_KaSaucerer_Update(KaSaucerer* this) {
                 this->vel.y = 0.0f;
                 this->gravity = 0.0f;
                 Math_SmoothStepToF(&this->rot_078.z, 0.0f, 1.0f, 1.0f, 0.0f);
+                RAND_ORDER(4);
                 Katina_FireSmokeEffectSpawn(
                     this->obj.pos.x + 2000.0f + RAND_FLOAT(500.0f), (this->obj.pos.y - 500.0f) + RAND_FLOAT(500.0f),
                     this->obj.pos.z + 600.0f + RAND_FLOAT(1000.0f), 0.0f, 20.0f, 0.0f, RAND_FLOAT(20.0f) + 15.0f);
