@@ -1657,7 +1657,7 @@ void Cutscene_KillPlayer(Player* player) {
 void Cutscene_LandmasterDown(Player* player) {
     player->pos.y += 30.0f;
     func_effect_8007D0E0(player->pos.x, player->pos.y, player->trueZpos, 6.0f);
-    if (gCamCount == 1) {
+    if ((gCamCount == 1) || gCoopMode) { // (@coop: the smaller explosion is for versus mode)
         Effect386_Spawn1(player->pos.x, player->pos.y, player->trueZpos, 0.0f, 0.0f, 0.0f, 3.0f, 80);
         Effect_Effect387_Spawn(player->pos.x, player->pos.y, player->trueZpos, 3.0f, 800);
     } else {
@@ -1691,7 +1691,7 @@ void Cutscene_ArwingDown360(Player* player) {
         player->rot.x += 17.0f;
     }
 
-    if (gCamCount == 1) {
+    if ((gCamCount == 1) || gCoopMode) { // (@coop: less smoke, and no flash below, is for versus mode)
         if (((gGameFrameCount % 2) == 0)) {
             RAND_ORDER(2);
             func_effect_8007D24C(RAND_FLOAT_CENTERED(20.0) + player->pos.x, RAND_FLOAT_CENTERED(20.0) + player->pos.y,
@@ -1731,7 +1731,7 @@ void Cutscene_ArwingDown360(Player* player) {
     } else if (((player->radioDamageTimer > 0) || (player->pos.y < player->pathFloor) ||
                 (player->pos.y < gWaterLevel) || (player->csEventTimer == 0)) &&
                (player->csTimer == 0)) {
-        if (gCamCount != 4) {
+        if ((gCamCount != 4) || gCoopMode) {
             if (player->unk_284 == 0) {
                 Effect_Effect387_Spawn(player->pos.x, player->pos.y, player->trueZpos - (2.0f * player->vel.z), 3.0f,
                                        80);

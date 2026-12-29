@@ -1144,17 +1144,45 @@ void Scenery_Draw(Scenery* this, s32 cullDirection) {
     }
 }
 
+// @coop: some things are flat, and turned to Player 1's camera (by their update). In the others' views they are turned to theirs, just while
+// they are drawn: from the side there was nothing to see of them. What they remember stays as it is, the rules go by it: when this is true,
+// give them back their own turn (rot) afterwards
+static bool Object_TurnToViewer(Object* obj, ObjectFunc action, Vec3f* rot) {
+    const Player* viewer = &gPlayer[gPlayerNum];
+
+    if (gPlayerNum == 0) {
+        return false;
+    }
+    *rot = obj->rot;
+    switch (obj->id) {
+        case OBJ_ACTOR_AQ_PEARL:
+        case OBJ_ACTOR_SO_ROCK_1:
+        case OBJ_ACTOR_SO_ROCK_2:
+        case OBJ_ACTOR_SO_ROCK_3:
+        case OBJ_ACTOR_AND_BRAIN_WASTE:
+        case OBJ_EFFECT_399:
+            obj->rot.x = Math_RadToDeg(viewer->camPitch);
+            obj->rot.y = Math_RadToDeg(-viewer->camYaw);
+            return true;
+        default:
+            if (action != (ObjectFunc) Sprite_UpdateDoodad) { // (trees and poles)
+                return false;
+            }
+            // fallthrough: these stand upright
+        case OBJ_SPRITE_TI_CACTUS:
+        case OBJ_EFFECT_391: // (a splash in Zoness)
+            obj->rot.y = Math_RadToDeg(
+                Math_Atan2F(viewer->cam.eye.x - obj->pos.x, viewer->cam.eye.z - (obj->pos.z + gPathProgress)));
+            return true;
+    }
+}
+
 void Sprite_Draw(Sprite* this, s32 arg1) {
     CALL_CANCELLABLE_RETURN_EVENT(ObjectDrawPreSetupEvent, OBJECT_TYPE_SPRITE, this);
     if (arg1 >= 0) {
-        const f32 yRot = this->obj.rot.y;
+        Vec3f rot;
+        const bool turned = Object_TurnToViewer(&this->obj, this->info.action, &rot);
 
-        if ((gPlayerNum != 0) && (this->info.action == (ObjectFunc) Sprite_UpdateDoodad)) {
-            // @coop: trees and poles are flat, and turned to Player 1's camera. Here to the one of the view that is drawn: from the side
-            // there was nothing to see of them
-            this->obj.rot.y = Math_RadToDeg(Math_Atan2F(gPlayer[gPlayerNum].cam.eye.x - this->obj.pos.x,
-                                                        gPlayer[gPlayerNum].cam.eye.z - (this->obj.pos.z + gPathProgress)));
-        }
         this->obj.pos.y += gCameraShakeY;
         Object_SetMatrix(&this->obj, 0);
         this->obj.pos.y -= gCameraShakeY;
@@ -1166,7 +1194,9 @@ void Sprite_Draw(Sprite* this, s32 arg1) {
                 this->info.draw(&this->obj);
             }
         }
-        this->obj.rot.y = yRot;
+        if (turned) {
+            this->obj.rot = rot;
+        }
     }
 }
 
@@ -1732,6 +1762,25 @@ static void Object_PlaceForCamera(const Player* player, const Vec3f* eye, const 
     Matrix_MultVec3f(gCalcMatrix, &src, dest);
 }
 
+// The arrow at the edge of the picture that points to a boss behind the player. @coop: everybody gets one, by their own camera. (It was
+// only Player 1's, and went by the camera of whoever's view had been drawn last)
+void Object_PointBackTo(const Vec3f* pos) {
+    s32 i;
+
+    for (i = 0; i < (gCoopMode ? gCamCount : 1); i++) {
+        Vec3f dest = D_edisplay_801615D0; // (as it was drawn)
+
+        if (gCoopMode && (gCamCount > 1)) {
+            Matrix_Push(&gCalcMatrix);
+            Object_PlaceForCamera(&gPlayer[i], &gPlayer[i].cam.eye, pos, &dest);
+            Matrix_Pop(&gCalcMatrix);
+        }
+        if (dest.z > 0.0f) {
+            gPlayer[i].flags_228 = (dest.x > 0.0f) ? PFLAG_228_4 : PFLAG_228_5;
+        }
+    }
+}
+
 void Object_SetSfxSourceToPos(f32* sfxSrc, Vec3f* pos) {
     const s32 own = CoopNet_OwnPlayer();
     Vec3f dest;
@@ -2111,6 +2160,9 @@ void Object_DrawAll(s32 cullDirection) {
 
     for (i = 0, actor = &gActors[0]; i < ARRAY_COUNT(gActors); i++, actor++) {
         if (actor->obj.status >= OBJ_ACTIVE) {
+            Vec3f rot;
+            const bool turned = Object_TurnToViewer(&actor->obj, NULL, &rot);
+
             FrameInterpolation_RecordOpenChild(actor, i);
             Display_FaceEyes(&actor->obj.pos);
 
@@ -2170,6 +2222,9 @@ void Object_DrawAll(s32 cullDirection) {
                     }
                     break;
             }
+            if (turned) {
+                actor->obj.rot = rot;
+            }
             FrameInterpolation_RecordCloseChild();
         }
     }
@@ -2227,6 +2282,9 @@ void Effect_DrawAll(s32 arg0) {
                 effect->obj.rot.x = RAD_TO_DEG(gPlayer[gPlayerNum].camPitch);
             }
 
+            Vec3f rot;
+            const bool turned = Object_TurnToViewer(&effect->obj, NULL, &rot);
+
             if (gLevelMode == LEVELMODE_ALL_RANGE) {
                 Matrix_Push(&gGfxMatrix);
                 Effect_DrawAllRange(effect);
@@ -2241,6 +2299,9 @@ void Effect_DrawAll(s32 arg0) {
                     Object_DrawShadow(i, &effect->obj);
                     Matrix_Pop(&gGfxMatrix);
                 }
+            }
+            if (turned) {
+                effect->obj.rot = rot;
             }
 
             FrameInterpolation_RecordCloseChild();

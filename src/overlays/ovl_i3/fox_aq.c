@@ -1925,13 +1925,13 @@ void Aquas_Actor255_Draw(Actor255* this) {
         xRot = D_i3_801C27C0->rot.x;
         yRot = D_i3_801C27C0->rot.y;
 
-        if (i >= 2) {
-            yRot = RAD_TO_DEG(Math_Atan2F(gPlayer[0].cam.eye.x - D_i3_801C27C0->pos.x,
-                                          gPlayer[0].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress)));
-            xz = sqrtf(((gPlayer[0].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress)) *
-                        (gPlayer[0].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress))) +
-                       ((gPlayer[0].cam.eye.x - D_i3_801C27C0->pos.x) * (gPlayer[0].cam.eye.x - D_i3_801C27C0->pos.x)));
-            xRot = RAD_TO_DEG(-Math_Atan2F(gPlayer[0].cam.eye.y - D_i3_801C27C0->pos.y, xz));
+        if (i >= 2) { // (@coop: turned to the camera of the view that is drawn, not always to Player 1's)
+            yRot = RAD_TO_DEG(Math_Atan2F(gPlayer[gPlayerNum].cam.eye.x - D_i3_801C27C0->pos.x,
+                                          gPlayer[gPlayerNum].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress)));
+            xz = sqrtf(((gPlayer[gPlayerNum].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress)) *
+                        (gPlayer[gPlayerNum].cam.eye.z - (D_i3_801C27C0->pos.z + gPathProgress))) +
+                       ((gPlayer[gPlayerNum].cam.eye.x - D_i3_801C27C0->pos.x) * (gPlayer[gPlayerNum].cam.eye.x - D_i3_801C27C0->pos.x)));
+            xRot = RAD_TO_DEG(-Math_Atan2F(gPlayer[gPlayerNum].cam.eye.y - D_i3_801C27C0->pos.y, xz));
         }
 
         Aquas_801ADF7C(D_i3_801C27C0->pos.x, D_i3_801C27C0->pos.y, D_i3_801C27C0->pos.z, xRot, yRot,

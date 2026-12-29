@@ -619,7 +619,17 @@ Environment* D_800D2F98[21] = {
     &D_FO_600EA90, NULL,          &D_KA_6011000,      &D_BO_600FF30, &D_SZ_6006E70, &D_VE2_6014D50, &D_versus_302DD70,
 };
 
+// @coop: the light on the ships of Players 2 to 4. Each ship gets dark by itself when it flies under something; Player 1's has the game's
+// own light for that (gLight2R)
+static struct {
+    s32 rgb[3];
+    s32 step;
+    bool shaded; // in this step
+} sShipLight[4];
+
 void Play_InitEnvironment(void) {
+    s32 i;
+
     if (gVersusMode) {
         switch (gVersusStage) {
             case 0:
@@ -672,6 +682,14 @@ void Play_InitEnvironment(void) {
     gLight2colorStep = 40;
     D_ctx_80178544 = 40;
     gFovY = 45.0f;
+
+    for (i = 0; i < ARRAY_COUNT(sShipLight); i++) {
+        sShipLight[i].rgb[0] = gLight1R;
+        sShipLight[i].rgb[1] = gLight1G;
+        sShipLight[i].rgb[2] = gLight1B;
+        sShipLight[i].step = 40;
+        sShipLight[i].shaded = false;
+    }
 }
 /*
 void Play_GenerateStarfield(void) {
@@ -2091,10 +2109,7 @@ void Player_CollisionCheck(Player* player) {
                         if (temp_v0 != 0) {
                             if (temp_v0 < 0) {
                                 if (temp_v0 == -1) {
-                                    gLight2colorStep = 40;
-                                    gLight2RTarget = 20;
-                                    gLight2GTarget = 20;
-                                    gLight2BTarget = 20;
+                                    Play_ShadeShip(player->num, 40);
                                     player->shadowing = 80;
                                 }
                                 if (player->whooshTimer == 0) {
@@ -7403,11 +7418,63 @@ void Camera_Update(Player* player) {
     }
 }
 
-void Camera_SetupLights(Player* player) {
-    Vec3f src;
-    Vec3f dest;
-    f32 pad;
+// A ship is under a bridge or under something big: it gets darker by that much a step
+void Play_ShadeShip(s32 playerNum, s32 step) {
+    if (gCoopMode && (playerNum > 0)) {
+        sShipLight[playerNum].step = step;
+        sShipLight[playerNum].shaded = true;
+        return;
+    }
+    gLight2colorStep = step;
+    gLight2RTarget = 20;
+    gLight2GTarget = 20;
+    gLight2BTarget = 20;
+}
 
+static const s32 sZonessLight[2][3] = { { 90, 100, 50 }, { 0, 7, 10 } }; // above its water, and in it
+
+static void Coop_UpdateShipLights(void) {
+    const s32 sun[3] = { gLight1R, gLight1G, gLight1B };
+    s32 i;
+    s32 j;
+
+    for (i = 1; i < gCamCount; i++) {
+        const s32* bright = (gCurrentLevel == LEVEL_ZONESS) ? sZonessLight[Zoness_IsInWater(&gPlayer[i]) ? 1 : 0] : sun;
+
+        for (j = 0; j < 3; j++) {
+            s32* light = &sShipLight[i].rgb[j];
+            const s32 target = sShipLight[i].shaded ? 20 : bright[j];
+
+            if (gCoopHidden[i]) {
+                *light = bright[j]; // (so it comes back in the light)
+            } else if (*light < target) {
+                *light = MIN(*light + sShipLight[i].step, target);
+            } else {
+                *light = MAX(*light - sShipLight[i].step, target);
+            }
+        }
+        if (gCoopHidden[i]) {
+            sShipLight[i].step = 40;
+        }
+        sShipLight[i].shaded = false;
+    }
+}
+
+void Coop_GetShipLight(s32 playerNum, s32* r, s32* g, s32* b) {
+    if (playerNum > 0) {
+        *r = sShipLight[playerNum].rgb[0];
+        *g = sShipLight[playerNum].rgb[1];
+        *b = sShipLight[playerNum].rgb[2];
+    }
+    if ((playerNum > 0) || (gPlayerNum > 0)) {
+        // (no ship is brighter than what is around it: whoever looks from under Zoness's water sees everything in the dark)
+        *r = MIN(*r, gLight1R);
+        *g = MIN(*g, gLight1G);
+        *b = MIN(*b, gLight1B);
+    }
+}
+
+static void Camera_MoveLights(void) {
     if ((gCurrentLevel == LEVEL_AQUAS) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO)) {
         gEnvLightyRot = gLight1yRotTarget = gLight1yRotTarget = gLight2yRotTarget = gLight1yRotTarget = 110.0f;
         if ((gGameFrameCount & 0x20) != 0) {
@@ -7470,6 +7537,21 @@ void Camera_SetupLights(Player* player) {
     gLight2RTarget = gLight1R;
     gLight2GTarget = gLight1G;
     gLight2BTarget = gLight1B;
+}
+
+void Camera_SetupLights(Player* player) {
+    Vec3f src;
+    Vec3f dest;
+    f32 pad;
+
+    // @coop: the lights move on once a step, not once for every view: the second view took back what the first one had done, and nothing
+    // got dark under a bridge any more. (In versus mode it stays that way: there's one light for all four ships)
+    if (!gCoopMode || (Coop_ViewSlot() == 0)) {
+        Camera_MoveLights();
+        if (gCoopMode) {
+            Coop_UpdateShipLights();
+        }
+    }
 
     pad = player->camRoll;
 
@@ -7506,13 +7588,112 @@ void Camera_SetupLights(Player* player) {
     gLight2z = dest.z;
 }
 
-void Play_UpdateLevel(void) {
-    s32 cycleMask = 0;
-    s32 sp40;
-    f32 sp3C;
-    u8 shields;
-    u8 heightParam = 0;
+// The heat over Solar's sea wears down a ship's shields, the more the lower it flies. @coop: everybody's, each by their own height. (It was
+// only Player 1's.) They share it: two ships lose their shields half as fast as one alone, because each needs silver rings of their own
+// now, and there are no more of them than before
+static void Solar_UpdateHeat(void) {
+    const s32 count = gCoopMode ? gCamCount : 1;
+    u8 alarmShields = 255;
+    u8 alarmHeight = 5;
+    s32 loudest = -1;
+    s32 flying = 0;
+    s32 i;
 
+    for (i = 0; i < count; i++) {
+        if ((i == 0) || !gCoopHidden[i]) {
+            flying++;
+        }
+    }
+
+    for (i = 0; i < count; i++) {
+        Player* player = &gPlayer[i];
+        s32 cycle;
+        u8 shields;
+        u8 heightParam;
+
+        if ((i > 0) && gCoopHidden[i]) {
+            continue;
+        }
+        if (player->pos.y > 600.0f) {
+            cycle = 8;
+            heightParam = 5;
+        } else if (player->pos.y > 500.0f) {
+            cycle = 8;
+            heightParam = 4;
+        } else if (player->pos.y > 400.0f) {
+            cycle = 4;
+            heightParam = 3;
+        } else if (player->pos.y > 300.0f) {
+            cycle = 4;
+            heightParam = 2;
+        } else if (player->pos.y > 200.0f) {
+            cycle = 2;
+            heightParam = 1;
+        } else {
+            cycle = 1;
+            heightParam = 0;
+        }
+
+        if ((player->state == PLAYERSTATE_ACTIVE) && ((gGameFrameCount % (cycle * flying)) == 0)) {
+            if (!Coop_NoDamage()) {
+                player->shields--;
+            }
+            if (player->shields <= 0) {
+                player->shields = 0;
+            }
+            if (player->heal == 0) {
+                if (player->shields == 50) {
+                    Player_PlayOwnSfx(NA_SE_SHIELD_WARNING1, i);
+                } else if (player->shields == 100) {
+                    Player_PlayOwnSfx(NA_SE_SHIELD_WARNING0, i);
+                }
+            }
+        }
+
+        // There's one alarm: the one in the ship that is heard here, or at one PC the most urgent of them
+        shields = MIN(player->shields, 255);
+        if (Coop_HearsShip(i)) {
+            const s32 loud = Audio_HeatAlarmVolume(shields, heightParam);
+
+            if (loud > loudest) {
+                loudest = loud;
+                alarmShields = shields;
+                alarmHeight = heightParam;
+            }
+        }
+    }
+    Audio_SetHeatAlarmParams(alarmShields, alarmHeight);
+}
+
+// Zoness: in its water it's dark, and the fog is close by. @coop: for each view by its own camera. (Player 1's decided for everybody)
+bool Zoness_IsInWater(const Player* player) {
+    f32 height;
+    s32 type;
+
+    return Play_CheckDynaFloorCollision(&height, &type, player->cam.eye.x, player->cam.eye.y,
+                                        player->cam.eye.z - gPathProgress);
+}
+
+void Zoness_SetWater(bool inWater) {
+    gLight1R = sZonessLight[inWater ? 1 : 0][0];
+    gLight1G = sZonessLight[inWater ? 1 : 0][1];
+    gLight1B = sZonessLight[inWater ? 1 : 0][2];
+    if (inWater) {
+        gAmbientR = gAmbientG = gAmbientB = 0;
+        gFogNear = 990;
+        gFogFar = 994;
+        gBgColor = 0x43; // 0, 8, 8
+    } else {
+        gBgColor = 0x4107; // 64, 32, 24
+        gAmbientR = 10;
+        gAmbientG = 20;
+        gAmbientB = 0;
+        gFogNear = 996;
+        gFogFar = 1000;
+    }
+}
+
+void Play_UpdateLevel(void) {
     switch (gCurrentLevel) {
         case LEVEL_TRAINING:
             if (gLevelMode == LEVELMODE_ALL_RANGE) {
@@ -7611,50 +7792,7 @@ void Play_UpdateLevel(void) {
             }
             Lib_Texture_Mottle(D_SO_601E1E8, D_SO_6020F60, 3);
 
-            if (gPlayer[0].pos.y > 600.0f) {
-                cycleMask = 8 - 1;
-                heightParam = 5;
-            } else if (gPlayer[0].pos.y > 500.0f) {
-                cycleMask = 8 - 1;
-                heightParam = 4;
-            } else if (gPlayer[0].pos.y > 400.0f) {
-                cycleMask = 4 - 1;
-                heightParam = 3;
-            } else if (gPlayer[0].pos.y > 300.0f) {
-                cycleMask = 4 - 1;
-                heightParam = 2;
-            } else if (gPlayer[0].pos.y > 200.0f) {
-                cycleMask = 2 - 1;
-                heightParam = 1;
-            } else if (gPlayer[0].pos.y > 100.0f) {
-                cycleMask = 1 - 1;
-                heightParam = 0;
-            } else {
-                cycleMask = 1 - 1;
-#ifdef AVOID_UB
-                heightParam = 0;
-#endif
-            }
-
-            if ((gPlayer[0].state == PLAYERSTATE_ACTIVE) && ((gGameFrameCount & cycleMask) == 0)) {
-                if (!Coop_NoDamage()) {
-                    gPlayer[0].shields--;
-                }
-                if (gPlayer[0].shields <= 0) {
-                    gPlayer[0].shields = 0;
-                }
-                if (gPlayer[0].heal == 0) {
-                    if (gPlayer[0].shields == 50) {
-                        Player_PlayOwnSfx(NA_SE_SHIELD_WARNING1, 0);
-                    } else if (gPlayer[0].shields == 100) {
-                        Player_PlayOwnSfx(NA_SE_SHIELD_WARNING0, 0);
-                    }
-                }
-            }
-
-            shields = MIN(gPlayer[0].shields, 255);
-
-            Audio_SetHeatAlarmParams(shields, heightParam);
+            Solar_UpdateHeat();
 
             if (((gGameFrameCount % 8) == 0) && (gPlayer[0].state != PLAYERSTATE_LEVEL_COMPLETE)) {
                 RAND_ORDER(3);
@@ -7681,26 +7819,7 @@ void Play_UpdateLevel(void) {
 
             HUD_Texture_Wave(D_ZO_602C2CC, D_ZO_600D990);
 
-            if (Play_CheckDynaFloorCollision(&sp3C, &sp40, gPlayer[0].cam.eye.x, gPlayer[0].cam.eye.y,
-                                             gPlayer[0].cam.eye.z - gPathProgress)) {
-                gLight1R = 0;
-                gLight1G = 7;
-                gLight1B = 10;
-                gAmbientR = gAmbientG = gAmbientB = 0;
-                gFogNear = 990;
-                gFogFar = 994;
-                gBgColor = 0x43; // 0, 8, 8
-            } else {
-                gBgColor = 0x4107; // 64, 32, 24
-                gLight1R = 90;
-                gLight1G = 100;
-                gLight1B = 50;
-                gAmbientR = 10;
-                gAmbientG = 20;
-                gAmbientB = 0;
-                gFogNear = 996;
-                gFogFar = 1000;
-            }
+            Zoness_SetWater(Zoness_IsInWater(&gPlayer[0]));
             break;
     }
 }

@@ -1,0 +1,37 @@
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index 8b23764..5fc7e5b 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -4592,6 +4592,9 @@ bool Interpreter::ViewportMatchesRendererResolution() {
+     if (mStereo) { // @coop: stereo 3D always draws to a frame of its own, to be packed with the other eye's
+         return false;
+     }
++    if (mPostFxFrame) { // @coop: and so do the post effects
++        return false;
++    }
+ #ifdef __APPLE__
+     // Always treat the viewport as not matching the render resolution on mac
+     // to avoid issues with retina scaling.
+@@ -4612,6 +4615,10 @@ void Interpreter::StartFrame() {
+     mStereoNearness = 1.0f;
+     mStereoHud = 1.0f - 1.0f / std::clamp(CVarGetFloat("gStereoHud", 0.8f), 0.4f, 10.0f);
+     mStereoStrength = mStereo ? std::clamp(CVarGetFloat("gStereoStrength", 0.4f), 0.0f, 1.0f) * 0.06f : 0.0f;
++    // @coop: post effects work on a frame, not on the window. When one picture filled the window (one player, versus mode) there was
++    // none, so they did nothing, and neither did the scanlines over split screen. With anti-aliasing there is one anyway. (Only
++    // Direct3D 11 has these effects, and in the headset each eye has a frame)
++    mPostFxFrame = CVarGetInteger("gPostFx", 0) && (mMsaaLevel <= 1) && (mRapi->GetNativeDevice() != nullptr) && !mVrEnabled;
+ 
+     mWapi->GetDimensions(&mGfxCurrentWindowDimensions.width, &mGfxCurrentWindowDimensions.height, &mCurWindowPosX,
+                          &mCurWindowPosY);
+diff --git a/src/graphic/Fast3D/interpreter.h b/src/graphic/Fast3D/interpreter.h
+index 1d77cc5..d551f5b 100644
+--- a/src/graphic/Fast3D/interpreter.h
++++ b/src/graphic/Fast3D/interpreter.h
+@@ -584,6 +584,7 @@ class Interpreter {
+     bool GameFrameIsWindowSized() const;
+ 
+     bool mRendersToFb{}; // game_renders_to_framebuffer;
++    bool mPostFxFrame{}; // @coop: ... because the post effects need a frame to work on (see StartFrame)
+     std::map<int, FBInfo>::iterator mActiveFrameBuffer;
+     std::map<int, FBInfo> mFrameBuffers;
+ 

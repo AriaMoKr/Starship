@@ -140,6 +140,13 @@ s32 Coop_ViewSlot(void);                       // @coop: 0 to 3, for what a view
 const f32* Coop_HeardAt(const f32* sfxSource); // @lan: where this copy's own player hears it from
 void Player_PlayOwnSfx(u32 sfxId, s32 playerNum);
 bool Coop_HearsShip(s32 playerNum);
+void Actor_ClearLockOns(Actor* this);
+bool Actor_IsLosingLockOn(Actor* this);
+void Object_PointBackTo(const Vec3f* pos);
+bool Zoness_IsInWater(const Player* player);
+void Zoness_SetWater(bool inWater);
+void Play_ShadeShip(s32 playerNum, s32 step);
+void Coop_GetShipLight(s32 playerNum, s32* r, s32* g, s32* b);
 void Audio_SwapPlayerNoise(void);
 const f32* Coop_HeardVel(const f32* sfxSource, const f32* sfxVel); // @lan: ... and how it moves there
 void Display_SetSecondLight(Vec3f*);
@@ -160,7 +167,7 @@ void Actor_Initialize(Actor*);
 void Boss_Initialize(Boss*);
 void Item_Initialize(Item*);
 void Effect_Initialize(Effect*);
-void func_enmy_80061B68(void);
+void func_enmy_80061B68(const Player* player);
 void func_enmy_80061CD0(void);
 void func_enmy_80061E48(Actor* , f32 , f32 , f32 );
 void ActorEvent_Load(Actor* , ObjectInit* , s32 );

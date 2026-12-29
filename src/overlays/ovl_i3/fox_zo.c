@@ -987,7 +987,7 @@ void Zoness_ZGull_Update(ZGull* this) {
     otherActor = &gActors[this->iwork[0]];
 
     if ((this->state != 0) || (otherActor->obj.status == OBJ_FREE)) {
-        this->lockOnTimers[TEAM_ID_FOX] = 0;
+        Actor_ClearLockOns(this);
         this->info.targetOffset = 0.0f;
         sp54 += 180.0f;
         if (sp54 > 360.0f) {

@@ -27,6 +27,7 @@ void Audio_SetModulationAndPlaySfx(f32* sfxSource, u32 sfxId, f32 freqMod);
 void Audio_PlaySfxModulated(f32* sfxSource, u32 sfxId);
 void Audio_SetSfxMapModulation(u8 fMod);
 void Audio_SetHeatAlarmParams(u8 shields, u8 heightParam);
+s32 Audio_HeatAlarmVolume(u8 shields, u8 heightParam);
 void Audio_PlayEventSfx(f32* sfxSource, u16 eventSfxId);
 void Audio_StopEventSfx(f32* sfxSource, u16 eventSfxId);
 void Audio_SetEnvSfxReverb(s8 reverb);

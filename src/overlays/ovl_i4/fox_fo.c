@@ -515,7 +515,7 @@ void Fortuna_FoRadar_Update(FoRadar* this) {
         this->state = 1;
         this->info.hitbox = SEGMENTED_TO_VIRTUAL(D_FO_600FF64);
         this->info.targetOffset = 0.0f;
-        this->lockOnTimers[TEAM_ID_FOX] = 0;
+        Actor_ClearLockOns(this);
         this->info.bonus = 0;
         AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_M, this->sfxSource, 4);
     }

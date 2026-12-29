@@ -270,6 +270,8 @@ void Game_InitViewport(Gfx** dList, u8 camCount, u8 camIndex) {
     gSPViewport((*dList)++, gViewport++);
 }
 
+static void Versus_BackToScene(void);
+
 void Game_Draw(s32 playerNum) {
     FrameInterpolation_StartRecord();
     switch (gDrawMode) {
@@ -315,6 +317,7 @@ void Game_Draw(s32 playerNum) {
             Ending_Draw();
             break;
     }
+    Versus_BackToScene();
     FrameInterpolation_StopRecord();
 }
 
@@ -682,9 +685,51 @@ static s32 Pfx_UpdateFades(s32 slot, PfxSource* cur, s32 n, PfxCamera* cam, f32*
 static bool sPfxViewDone;
 static void Pfx_MarkScene(void);
 
+// Versus mode has four views in one picture, and the post effects work on a picture as a whole: after the first view they would only reach
+// that quarter. So they come when all four scenes are drawn, and what each view shows on top of its scene (reticles, radar, shields) is set
+// aside until then
+static Gfx sVsOnTopDisp[2][4][0x1000];
+static bool sVsOnTop[4];
+static Gfx* sVsSceneDisp = NULL; // the list with the scenes, while something is set aside
+
+static void Versus_SetAside(void) {
+    // (only when Game_Update will draw it, later in this frame)
+    if (CVarGetInteger("gPostFx", 0) && (gCamCount == 4) && (gGameState == GSTATE_PLAY) && (gDrawMode == DRAW_PLAY) &&
+        (sVsSceneDisp == NULL)) {
+        sVsSceneDisp = gMasterDisp;
+        gMasterDisp = sVsOnTopDisp[gSysFrameCount % 2][gPlayerNum];
+        sVsOnTop[gPlayerNum] = true;
+    }
+}
+
+static void Versus_BackToScene(void) {
+    if (sVsSceneDisp != NULL) {
+        gSPEndDisplayList(gMasterDisp++);
+        gMasterDisp = sVsSceneDisp;
+        sVsSceneDisp = NULL;
+    }
+}
+
+static void Versus_DrawOnTop(void) {
+    s32 view;
+
+    for (view = 0; view < 4; view++) {
+        if (sVsOnTop[view]) {
+            sVsOnTop[view] = false;
+            Game_InitViewport(&gMasterDisp, gCamCount, view);
+            Lib_InitPerspective(&gMasterDisp);
+            gSPDisplayList(gMasterDisp++, sVsOnTopDisp[gSysFrameCount % 2][view]);
+        }
+    }
+}
+
 // Called from Display_Update once the world is drawn but before the reticles, lock-on markers and bonus text, so
 // post effects (bloom, grading, AO...) don't touch those
 void Pfx_MarkSceneEarly(void) {
+    if (gVersusMode) {
+        Versus_SetAside();
+        return;
+    }
     if (!sPfxViewDone && ((gGameState == GSTATE_PLAY) || (gGameState == GSTATE_ENDING))) {
         Pfx_MarkScene();
         sPfxViewDone = true;
@@ -890,6 +935,20 @@ static void Pfx_MarkScene(void) {
     f32 lights[PFX_MAX_LIGHTS * PFX_LIGHT_FLOATS];
     s32 count = 0;
     s32 i;
+
+    if (gVersusMode) {
+        // Four players' views in one picture. Lights and ambient occlusion go by one camera, so they'd be in the wrong places: no lights,
+        // and all of it as far away as can be, where the occlusion ends. Everything else is for a picture as a whole
+        sPfxFadeCount[sPfxSlot & 3] = 0;
+        sPfxGround = false;
+#if defined(_WIN32) || defined(__ANDROID__)
+        gfx_postfx_set_view(sPfxSlot, gProjectFar - 1.0f, gProjectFar, gFovY, NULL, 0, NULL, NULL);
+#endif
+        gsSPPostFx(gMasterDisp++, 1);
+        (gMasterDisp - 1)->words.w1 = sPfxSlot;
+        sPfxSceneMarked = true;
+        return;
+    }
 
     // The camera, as the scene was drawn (see Play_Draw)
     cam.eye = gPlayCamEye;
@@ -1151,6 +1210,9 @@ static void Coop_DrawView(s32 view, bool toScreen) {
         gsSPSetFB(gMasterDisp++, sCoopFb[view]);
     }
     gCoopForce43 = !toScreen;
+    if (gCurrentLevel == LEVEL_ZONESS) {
+        Zoness_SetWater(Zoness_IsInWater(&gPlayer[camPlayer])); // (dark, for whoever's camera is under water)
+    }
 
     Game_InitMasterDL(&gMasterDisp);
     Lib_InitPerspective(&gMasterDisp);
@@ -1246,6 +1308,9 @@ static void Coop_DrawView(s32 view, bool toScreen) {
 
     gPlayerNum = 0;
     gCoopForce43 = false;
+    if ((gCurrentLevel == LEVEL_ZONESS) && (camPlayer != 0)) {
+        Zoness_SetWater(Zoness_IsInWater(&gPlayer[0])); // (as the game left it)
+    }
 }
 
 // @lan: in a game together every copy shows only its own player's view, on the whole window. The others' views have to be
@@ -2114,6 +2179,11 @@ void Game_Update(void) {
             Game_Draw(2);
             Game_InitViewport(&gMasterDisp, gCamCount, 1);
             Game_Draw(1);
+            if (gVersusMode && (gGameState == GSTATE_PLAY)) {
+                Pfx_MarkScene(); // (all four scenes, see Versus_SetAside)
+                sPfxViewDone = true;
+                Versus_DrawOnTop();
+            }
             gDPPipeSync(gMasterDisp++);
             gDPSetScissor(gMasterDisp++, G_SC_NON_INTERLACE, SCREEN_MARGIN, SCREEN_MARGIN, SCREEN_WIDTH - SCREEN_MARGIN,
                           SCREEN_HEIGHT - SCREEN_MARGIN);

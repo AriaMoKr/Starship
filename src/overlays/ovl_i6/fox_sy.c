@@ -1728,15 +1728,12 @@ void SectorY_SyShogun_Update(SyShogun* this) {
                 }
             }
 
-            if (D_edisplay_801615D0.x > 0.0f) {
-                gPlayer[0].flags_228 = PFLAG_228_4;
-            } else {
-                gPlayer[0].flags_228 = PFLAG_228_5;
-            }
-
         } else {
             this->swork[30] = 0;
         }
+        // (to the last of them that is still there: that's the one that was drawn last)
+        for (i = ARRAY_COUNT(gBosses) - 1; (i > 0) && (gBosses[i].obj.status < OBJ_ACTIVE); i--) {}
+        Object_PointBackTo(&gBosses[i].obj.pos);
     }
 }
 
@@ -1959,9 +1956,10 @@ void SectorY_SyShogun_Draw(SyShogun* this) {
             Matrix_Scale(gGfxMatrix, this->fwork[34], this->fwork[34], this->fwork[34], MTXF_APPLY);
             Matrix_RotateX(gGfxMatrix, -this->obj.rot.x * M_DTOR, MTXF_APPLY);
             Matrix_RotateZ(gGfxMatrix, -this->obj.rot.z * M_DTOR, MTXF_APPLY);
-            sp98 = gPlayer[0].cam.eye.x - this->obj.pos.x;
-            sp94 = gPlayer[0].cam.eye.y - this->obj.pos.y;
-            sp90 = gPlayer[0].cam.eye.z - (this->obj.pos.z + gPathProgress);
+            // (@coop: to the camera of the view that is drawn, not always to Player 1's)
+            sp98 = gPlayer[gPlayerNum].cam.eye.x - this->obj.pos.x;
+            sp94 = gPlayer[gPlayerNum].cam.eye.y - this->obj.pos.y;
+            sp90 = gPlayer[gPlayerNum].cam.eye.z - (this->obj.pos.z + gPathProgress);
             sp8C = -Math_Atan2F(sp98, sp90);
             sp9C = sqrtf(SQ(sp90) + SQ(sp98));
             sp88 = Math_Atan2F(sp94, sp9C);

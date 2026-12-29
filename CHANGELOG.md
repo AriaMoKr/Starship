@@ -2,10 +2,27 @@
 
 ## Not released yet
 
-- **Playing together: the sounds inside the ship are right in training and on Solar, too.** In training everybody sees through
-  Player 1's eyes, but only Player 1 heard the pick-ups, lock-ons and alarms. On Solar the heat only wears down Player 1's ship, and
-  now its alarms sound only there.
-- **Co-op:** a new ship no longer starts with a wing blinking red when the one before it was shot down by a hit on a wing.
+- **Co-op: Players 2 to 4 get what only Player 1 had,** in split screen and over the network:
+  - The arrows at the edge of the picture show each player where the boss is (on Corneria and in Sector Y) and where the way goes on.
+    Player 1's arrow to the boss went by somebody else's view.
+  - When a target is gone, everybody's lock-on mark goes with it. Enemies in the open levels dodge everybody's lock-on.
+  - Meteo's small rocks and Aquas's bubbles come up around all players.
+  - On Zoness it gets dark for whoever is under water, not for everybody as soon as Player 1 is.
+  - Titania's ground no longer covers the shadows of the others' tanks for moments.
+  - In the open levels "HIT +2" and the like fly along with whoever looks at them, and don't drift away.
+  - What is flat faces everybody: Titania's cacti, Solar's rocks, the splashes on Zoness, the glow of Sector Y's boss, and what Andross's
+    brain throws. From the side there was little to see of them.
+- **Co-op: the heat on Solar wears down every ship,** each by how low it flies. It was only Player 1's. The ships share the heat: with
+  two of them, each loses its shields half as fast as one alone, because everybody needs silver rings now. Over the network you hear
+  the alarm of your own ship.
+- **Co-op:** ships get dark again under bridges and under Corneria's carrier, and hovering tanks stir up dust. With four players,
+  Player 1's last explosion in the open levels is as big as when playing alone, and the third and fourth gamepad no longer set off
+  tools of the game's makers on the final bill and in the ending. A new ship no longer starts with a wing blinking red when the one
+  before it was shot down by a hit on a wing.
+- **Post effects work without anti-aliasing, too,** when you play alone or in versus mode: there they did nothing. So do the scanlines
+  over split screen. In versus mode all four players get the effects now, not only Player 1.
+- **Playing together, in training:** everybody sees through Player 1's eyes there, but only Player 1 heard the pick-ups, lock-ons and
+  alarms. Now everybody does.
 - **Playing together:** two games with the same version number can only join each other if they were built from the same sources.
   This matters for test versions; those of one release always fit together.
 - **Windows:** the question about a newer version says what Yes does: it opens the download page, where you get the zip. In the

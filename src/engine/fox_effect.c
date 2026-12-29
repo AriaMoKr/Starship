@@ -33,11 +33,19 @@ const char D_800D7230[] = "Enm->wrk3=<%d>\n";
 const char D_800D7240[] = "a=<%d>\n";
 const char D_800D7248[] = "a=<%d>\n";
 
+// In open levels these texts fly along with whoever sees them. @coop: how far each player has flown since a text came up. (All of them saw it
+// fly along with Player 1, so it drifted away)
+static struct {
+    f32 x;
+    f32 z;
+} sBonusTextWay[ARRAY_COUNT(gBonusText)][4];
+
 s32 BonusText_Display(f32 xPos, f32 yPos, f32 zPos, s32 hits) {
     s32 i;
 
     for (i = 0; i < ARRAY_COUNT(gBonusText); i++) {
         if (gBonusText[i].hits == BONUS_TEXT_FREE) {
+            memset(sBonusTextWay[i], 0, sizeof(sBonusTextWay[i]));
             gBonusText[i].hits = hits;
             gBonusText[i].pos.x = xPos;
             gBonusText[i].pos.y = yPos;
@@ -52,6 +60,7 @@ s32 BonusText_Display(f32 xPos, f32 yPos, f32 zPos, s32 hits) {
 void BonusText_Update(void) {
     BonusText* bonus;
     s32 i;
+    s32 j;
 
     for (i = 0, bonus = &gBonusText[0]; i < ARRAY_COUNT(gBonusText); i++, bonus++) {
         if (bonus->hits != BONUS_TEXT_FREE) {
@@ -67,6 +76,10 @@ void BonusText_Update(void) {
             } else if (gPlayer[0].state == PLAYERSTATE_ACTIVE) {
                 bonus->pos.x += gPlayer[0].vel.x;
                 bonus->pos.z += gPlayer[0].vel.z;
+                for (j = 0; j < gCamCount; j++) {
+                    sBonusTextWay[i][j].x += gPlayer[j].vel.x;
+                    sBonusTextWay[i][j].z += gPlayer[j].vel.z;
+                }
             }
 
             if (bonus->timer < 45) {
@@ -94,6 +107,12 @@ void BonusText_Draw(BonusText* bonus) {
     f32 sp50;
 
     if (bonus->timer <= 45) {
+        const s32 i = bonus - gBonusText;
+
+        if (gPlayerNum != 0) { // (@coop: from where Player 1 has it, to where it is for whoever looks)
+            Matrix_Translate(gGfxMatrix, sBonusTextWay[i][gPlayerNum].x - sBonusTextWay[i][0].x, 0.0f,
+                             sBonusTextWay[i][gPlayerNum].z - sBonusTextWay[i][0].z, MTXF_APPLY);
+        }
         Matrix_Translate(gGfxMatrix, bonus->pos.x, bonus->pos.y, bonus->pos.z + gPathProgress, MTXF_APPLY);
         Matrix_MultVec3f(gGfxMatrix, &sp60, &sp54);
 

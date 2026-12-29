@@ -490,7 +490,7 @@ f32 D_display_800CA28C = 2.0f;
 f32 D_display_800CA290 = 13.0f;
 f32 D_display_800CA294 = -10.0f;
 f32 sReticleScales[] = { 0.0f, 0.0f, 0.0f, 0.0f };
-f32 sPlayerShadowing = 0.0f;
+f32 sPlayerShadowing[4] = { 0.0f }; // (@coop: each has their own)
 
 void Display_LandmasterMuzzleFlash(Player* player) {
     // @port: Tag the transform.
@@ -996,18 +996,21 @@ void Display_DrawPlayer(Player* player, s32 reflectY) {
 }
 
 void Display_PlayerShadow_Draw(Player* player) {
-    Math_SmoothStepToF(&sPlayerShadowing, player->shadowing, 1.0f, 10.0f, 0.0f);
+    // @coop: once a step, by the first view that shows it. (The next view took back how a shadow gets paler under a bridge)
+    if (Coop_FirstDraw(&player->shadowing)) {
+        Math_SmoothStepToF(&sPlayerShadowing[player->num & 3], player->shadowing, 1.0f, 10.0f, 0.0f);
+
+        if ((gGroundSurface == SURFACE_WATER) && (player->groundPos.y < 10.0f)) {
+            player->shadowing = 90;
+        } else {
+            player->shadowing = 180;
+        }
+    }
     RCP_SetupDL(&gMasterDisp, SETUPDL_66);
-    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 0, 0, 0, (s32) sPlayerShadowing);
+    gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 0, 0, 0, (s32) sPlayerShadowing[player->num & 3]);
 
     if (player->groundPos.y > 30.0f) {
         gSPSetGeometryMode(gMasterDisp++, G_CULL_BACK);
-    }
-
-    if ((gGroundSurface == SURFACE_WATER) && (player->groundPos.y < 10.0f)) {
-        player->shadowing = 90;
-    } else {
-        player->shadowing = 180;
     }
 
     FrameInterpolation_RecordOpenChild("PlayerShadow", player->num);
@@ -2016,6 +2019,20 @@ void Display_CsLevelCompleteHandleCamera(Player* player) {
 
 extern void Pfx_MarkSceneEarly(void);
 
+// The light on a player's ship (in the water's mirror it comes from below). @coop: for each ship its own, because each gets dark by itself
+// under a bridge
+static void Display_SetShipLight(s32 playerNum, bool mirrored) {
+    s32 r = gLight2R;
+    s32 g = gLight2G;
+    s32 b = gLight2B;
+
+    if (gCoopMode) {
+        Coop_GetShipLight(playerNum, &r, &g, &b);
+    }
+    Lights_SetOneLight(&gMasterDisp, gLight2x, mirrored ? (-1 * gLight2y) : gLight2y, gLight2z, r, g, b, gAmbientR,
+                       gAmbientG, gAmbientB);
+}
+
 void Display_Update(void) {
     s32 i;
     Vec3f tempVec;
@@ -2215,8 +2232,14 @@ void Display_Update(void) {
             Matrix_Push(&gGfxMatrix);
             Matrix_Translate(gGfxMatrix, 0.0f, gCameraShakeY, 0.0f, MTXF_APPLY);
             Matrix_SetGfxMtx(&gMasterDisp);
-            Ground_801B58AC(&gMasterDisp, gPathGroundScroll);
-            gPathGroundScroll = 0.0f;
+            // It's drawn, and then moves on. @coop: with the last view (each of them draws it, first to last), or it would be a step ahead
+            // of everything else for the others
+            if ((Coop_DrawingView() >= 0) && (Coop_DrawingView() < (gCamCount - 1))) {
+                Ground_801B58AC(&gMasterDisp, 0.0f);
+            } else {
+                Ground_801B58AC(&gMasterDisp, gPathGroundScroll);
+                gPathGroundScroll = 0.0f;
+            }
             Matrix_Pop(&gGfxMatrix);
         } else if ((gGroundSurface != SURFACE_WATER) || (VR_Showing() == VR_SHOWS_MINIATURE)) {
             // (@ar: the miniature's water is solid: drawn later, it would cover shots, flames and shadows)
@@ -2229,14 +2252,16 @@ void Display_Update(void) {
         gSPVRSolidBegin(gMasterDisp++);
     }
 
-    Lights_SetOneLight(&gMasterDisp, gLight2x, gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR, gAmbientG,
-                       gAmbientB);
+    Display_SetShipLight(0, false);
 
     Display_IgnoreEdges(true);
     for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
         playerPos.x = player->pos.x;
         playerPos.y = player->pos.y;
         playerPos.z = player->trueZpos;
+        if (gCoopMode && (i > 0)) {
+            Display_SetShipLight(i, false);
+        }
         Display_SetSecondLight(&playerPos);
         FrameInterpolation_RecordOpenChild(player, i);
         Display_Player_Update(player, 0);
@@ -2246,14 +2271,16 @@ void Display_Update(void) {
     Display_IgnoreEdges(false);
 
     if (Display_WaterMirrors()) {
-        Lights_SetOneLight(&gMasterDisp, gLight2x, -1 * gLight2y, gLight2z, gLight2R, gLight2G, gLight2B, gAmbientR,
-                           gAmbientG, gAmbientB);
+        Display_SetShipLight(0, true);
         Matrix_Push(&gGfxMatrix);
         Matrix_Scale(gGfxMatrix, 1.0f, -1.0f, 1.0f, MTXF_APPLY);
         for (i = 0, player = &gPlayer[0]; i < gCamCount; i++, player++) {
             playerPos.x = player->pos.x;
             playerPos.y = player->pos.y;
             playerPos.z = player->trueZpos;
+            if (gCoopMode && (i > 0)) {
+                Display_SetShipLight(i, true);
+            }
             FrameInterpolation_RecordOpenChild(player, i);
             Display_Player_Update(player, 1);
             FrameInterpolation_RecordCloseChild();

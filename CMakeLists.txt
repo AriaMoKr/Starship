@@ -378,6 +378,8 @@ include_directories(
 #   libultraship-save-settings.patch   the settings aren't lost any more if the game or the power ends while they are saved
 #   libultraship-ar-fixes.patch        AR: the miniature's ground covers nothing that belongs in front of it, and the
 #                                      miniature can be seen from farther away
+#   libultraship-post-effects.patch    the post effects also work when one picture fills the window (one player, versus mode)
+#                                      without anti-aliasing: they need a frame of their own
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
@@ -388,7 +390,8 @@ set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-quest.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-save-settings.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar-fixes.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar-fixes.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-post-effects.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})

@@ -341,9 +341,9 @@ void SectorX_SxSpyborg_Update(SxSpyborg* this) {
     attack = false;
 
     if (gBossFrameCount < 150) {
-        gLight2RTarget = 20;
-        gLight2GTarget = 20;
-        gLight2BTarget = 20;
+        for (i = 0; i < gCamCount; i++) { // (@coop: it comes over all of them)
+            Play_ShadeShip(i, 5);
+        }
     }
 
     PRINTF("たかおちゃん よう見ときや！\n");                      // Takao-chan, look at it!

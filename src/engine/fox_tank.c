@@ -599,6 +599,15 @@ void func_tank_80045348(Player* player) {
     }
 }
 
+// The dust under a tank that hovers. @coop: the players' tanks take turns, or there would soon be no place left for other effects. (There was
+// none at all with several views, as in versus mode)
+static bool Tank_StirsDust(const Player* player, s32 every) {
+    if ((gGameFrameCount % every) != 0) {
+        return false;
+    }
+    return (gCamCount == 1) || (gCoopMode && (((gGameFrameCount / every) % gCamCount) == player->num));
+}
+
 void func_tank_80045678(Player* player) {
     static u8 D_800C9F3C = 0;
     f32 temp;
@@ -686,14 +695,14 @@ void func_tank_80045678(Player* player) {
             player->gravity = 0.0f;
             Math_SmoothStepToF(&player->vel.y, 0.0f, 0.1f, 2.0f, 0);
         }
-        if ((gCamCount == 1) && ((gGameFrameCount % 2) == 0)) {
+        if (Tank_StirsDust(player, 2)) {
             RAND_ORDER(2);
             Effect_Effect359_Spawn(RAND_FLOAT_CENTERED(20.0f) + player->pos.x, player->groundPos.y + 10.0f,
                                    player->trueZpos - 10.0f, RAND_FLOAT(2.0f) + 3.5f, 255, 16, 1);
         }
     } else {
         D_800C9F3C = 0;
-        if ((gCamCount == 1) && ((gGameFrameCount % 4) == 0) && (player->rollState == 0)) {
+        if (Tank_StirsDust(player, 4) && (player->rollState == 0)) {
             if ((player->unk_16C > 0.2f) && (player->radioDamageTimer == 0)) {
                 RAND_ORDER(2);
                 Effect_Effect359_Spawn(RAND_FLOAT_CENTERED(10.0f) + (player->pos.x - 57.0f),
@@ -1382,10 +1391,7 @@ void func_tank_800481F4(Player* player) {
                 if (temp_v0 != 0) {
                     if (temp_v0 < 0) {
                         if (temp_v0 == -1) {
-                            gLight2colorStep = 40;
-                            gLight2RTarget = 20;
-                            gLight2GTarget = 20;
-                            gLight2BTarget = 20;
+                            Play_ShadeShip(player->num, 40);
                             player->shadowing = 80;
                             if (player->whooshTimer == 0) {
                                 AUDIO_PLAY_SFX(NA_SE_PASS, player->sfxSource, 0);

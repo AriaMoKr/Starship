@@ -677,13 +677,7 @@ void Corneria_CoGranga_Update(CoGranga* this) {
 
         Corneria_CoGranga_1UpCheck(this);
 
-        if (D_edisplay_801615D0.z > 0.0f) {
-            if (D_edisplay_801615D0.x > 0.0f) {
-                gPlayer[0].flags_228 = PFLAG_228_4;
-            } else {
-                gPlayer[0].flags_228 = PFLAG_228_5;
-            }
-        }
+        Object_PointBackTo(&this->obj.pos);
 
         switch (gBossFrameCount) {
             case 20:
@@ -1322,7 +1316,7 @@ void Corneria_Garuda_HandleDamage(Actor* this) {
                 Object_SetInfo(&this->info, this->obj.id);
                 this->state = 100;
                 this->timer_0BC = 10;
-                this->lockOnTimers[TEAM_ID_FOX] = 0;
+                Actor_ClearLockOns(this);
                 this->vel.x = this->vel.y = this->vel.z = 0.0f;
             }
         }
@@ -1808,11 +1802,10 @@ void Corneria_CoCarrier_Update(CoCarrier* this) {
         }
     } else {
         if ((gBossFrameCount > 380) && (gBossFrameCount < 430)) {
-            gLight2colorStep = 5;
-            gLight2RTarget = 20;
-            gLight2GTarget = 20;
-            gLight2BTarget = 20;
-            gPlayer[0].shadowing = 100;
+            for (i = 0; i < gCamCount; i++) { // (it flies over all of them)
+                Play_ShadeShip(i, 5);
+                gPlayer[i].shadowing = 100;
+            }
         }
         Matrix_MultVec3f(gCalcMatrix, &D_i1_801998CC, &sp84[0]);
         Matrix_MultVec3f(gCalcMatrix, &D_i1_801998D8, &sp84[1]);

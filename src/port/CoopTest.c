@@ -23,6 +23,7 @@
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
 //   STARSHIP_COOP_BOT_SPREAD=1       like CALM, but the bots hold lanes far out to the sides (Player 1 far right,
 //                                    Player 2 far left, Players 3 and 4 in between), to test culling for side players
+//   STARSHIP_COOP_BOT_DIVE=<player>  this one (1 to 4) keeps flying as low as possible: under bridges, and through Zoness's waves
 //   STARSHIP_COOP_BOT_FINISH=<n>     after n seconds in the level, it ends as if its boss was beaten (the bots hardly
 //                                    ever manage to beat one)
 //   STARSHIP_COOP_BOT_OUTCOME=<how>  with BOT_FINISH, how it ends: "complete" (the mission's weaker result: another end
@@ -432,6 +433,13 @@ bool CoopTest_OverridePad(s32 port, OSContPad* pad) {
         }
         if (sClimb) {
             pad->stick_y = -50;
+        }
+    }
+    {
+        const char* dive = CoopTest_Env("STARSHIP_COOP_BOT_DIVE");
+
+        if ((dive != NULL) && (atoi(dive) == (port + 1))) {
+            pad->stick_y = 60;
         }
     }
     pad->err_no = 0;

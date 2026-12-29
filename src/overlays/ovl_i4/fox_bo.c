@@ -639,7 +639,7 @@ bool Bolse_8018D278(BoLaserCannon* this) {
     Object_Kill(&this->obj, this->sfxSource);
 
     this->info.bonus = 0;
-    this->lockOnTimers[TEAM_ID_FOX] = 0;
+    Actor_ClearLockOns(this);
     this->info.targetOffset = 0.0f;
 
     return true;
@@ -754,7 +754,7 @@ void Bolse_BoShieldReactor_Update(BoShieldReactor* this) {
         Bolse_8018D4F0(this);
         Bolse_8018D584(this);
     } else {
-        this->lockOnTimers[TEAM_ID_FOX] = 0;
+        Actor_ClearLockOns(this);
         this->info.bonus = 0;
         this->info.targetOffset = 0.0f;
     }

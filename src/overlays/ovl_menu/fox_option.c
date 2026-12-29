@@ -4624,6 +4624,11 @@ void Option_InvoiceDraw(void) {
      * programmers probably used it to know which position values to hardcode in place.
      */
 
+    // (@coop: that's Player 4's)
+    if (CVarGetInteger("gCoopSplitscreen", 0) != 0) {
+        return;
+    }
+
     if (gControllerPress[3].button & R_TRIG) {
         D_menu_801AF410++;
         if (D_menu_801AF410 > 7) {

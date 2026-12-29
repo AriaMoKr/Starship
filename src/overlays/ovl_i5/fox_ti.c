@@ -360,7 +360,8 @@ void Titania_TiFekuda_Update(TiFekuda* this) {
             if (this->health <= 0) {
                 this->health = 0;
                 AUDIO_PLAY_SFX(NA_SE_EN_EXPLOSION_S, this->sfxSource, 4);
-                this->lockOnTimers[TEAM_ID_FOX] = this->itemDrop = 0;
+                Actor_ClearLockOns(this);
+                this->itemDrop = 0;
                 this->info.targetOffset = 0.0f;
                 Actor_Despawn(this);
                 this->info.bonus = 0;
@@ -867,7 +868,7 @@ void Titania_TiRasco_Update(TiRasco* this) {
         Animation_DrawSkeleton(0, aTiRascoSkel, this->vwork, Titania_8018AFD4, Titania_8018B1B4, this,
                                &gIdentityMatrix);
         func_effect_8007D2C8(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z, 10.0f);
-        this->lockOnTimers[TEAM_ID_FOX] = 0;
+        Actor_ClearLockOns(this);
         this->info.targetOffset = 0.0f;
     }
 }
@@ -1694,7 +1695,7 @@ void Titania_TiDesertCrawler_Update(TiDesertCrawler* this) {
     if (this->health > 0) {
         this->info.targetOffset = this->fwork[27];
     } else {
-        this->lockOnTimers[TEAM_ID_FOX] = 0;
+        Actor_ClearLockOns(this);
         this->info.targetOffset = 0.0f;
     }
     this->dmgType = DMG_NONE;
@@ -1918,7 +1919,8 @@ void Titania_TiDelphorHead_Update(TiDelphorHead* this) {
                 if (this->health <= 0) {
                     BonusText_Display(this->obj.pos.x, this->obj.pos.y, this->obj.pos.z + this->fwork[27], 2);
                     gHitCount += 2;
-                    this->lockOnTimers[TEAM_ID_FOX] = this->health = this->itemDrop = 0;
+                    Actor_ClearLockOns(this);
+                    this->health = this->itemDrop = 0;
                     this->info.targetOffset = 0.0f;
                     Actor_Despawn(this);
                     this->info.bonus = 0;

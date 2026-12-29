@@ -1349,8 +1349,8 @@ void ActorAllRange_Update(ActorAllRange* this) {
         }
     }
 
-    if ((this->lockOnTimers[TEAM_ID_FOX] != 0) && (gCurrentLevel != LEVEL_VENOM_2) && (this->aiType < AI360_ENEMY) &&
-        (this->lockOnTimers[TEAM_ID_FOX] < 5) && ((gGameFrameCount % 32) == 0)) {
+    if (Actor_IsLosingLockOn(this) && (gCurrentLevel != LEVEL_VENOM_2) && (this->aiType < AI360_ENEMY) &&
+        ((gGameFrameCount % 32) == 0)) {
         this->iwork[16] = STATE360_10;
     }
 
@@ -2111,7 +2111,7 @@ void ActorAllRange_Update(ActorAllRange* this) {
 
         if ((this->fwork[7] > 0.01f) && (this->fwork[7] < 359.9f)) {
             if ((((gGameFrameCount + 15) % 32) == 0) && (gCurrentLevel != LEVEL_VENOM_2)) {
-                this->lockOnTimers[TEAM_ID_FOX] = 0;
+                Actor_ClearLockOns(this);
             }
         } else {
             Math_SmoothStepToAngle(&this->obj.rot.z, spD0, 0.1f, 3.0f, 0.01f);

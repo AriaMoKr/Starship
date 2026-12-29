@@ -104,6 +104,28 @@ void Object_PlayerSfx(f32* pos, u32 sfxId, s32 playerNum) {
     }
 }
 
+// Nobody is locked on to it any more. (@coop: only Player 1's mark went away)
+void Actor_ClearLockOns(Actor* this) {
+    s32 i;
+
+    for (i = 0; i < ARRAY_COUNT(this->lockOnTimers); i++) {
+        this->lockOnTimers[i] = 0;
+    }
+}
+
+// Somebody has just let go of the button and will lose it in a moment: in the open levels that's when enemies dodge. (@coop: only
+// Player 1 made them)
+bool Actor_IsLosingLockOn(Actor* this) {
+    s32 i;
+
+    for (i = 0; i < ARRAY_COUNT(this->lockOnTimers); i++) {
+        if ((this->lockOnTimers[i] != 0) && (this->lockOnTimers[i] < 5)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Object_Kill(Object* obj, f32* sfxSrc) {
     obj->status = OBJ_FREE;
     Audio_KillSfxBySource(sfxSrc);
@@ -325,7 +347,22 @@ void Effect_Effect346_Setup(Effect346* this, f32 xPos, f32 yPos, f32 zPos) {
     }
 }
 
-void func_enmy_80061A4C(void) {
+// The small rocks in Meteo and the bubbles in Aquas come up around a player. @coop: the players take turns (turn counts up), or only
+// Player 1 would have any. More of them for more players there can't be: in Aquas nearly every place for an effect is taken
+static const Player* Object_ScatterAround(u32 turn) {
+    s32 flying[4];
+    s32 count = 0;
+    s32 i;
+
+    for (i = 0; i < (gCoopMode ? gCamCount : 1); i++) {
+        if ((i == 0) || !gCoopHidden[i]) {
+            flying[count++] = i;
+        }
+    }
+    return &gPlayer[flying[turn % count]];
+}
+
+void func_enmy_80061A4C(const Player* player) {
     s32 i;
     f32 x;
     f32 y;
@@ -333,8 +370,8 @@ void func_enmy_80061A4C(void) {
 
     for (i = 0; i < ARRAY_COUNT(gEffects); i++) {
         if (gEffects[i].obj.status == OBJ_FREE) {
-            x = gPlayer[0].pos.x + RAND_FLOAT_CENTERED(400.0f) + (5.0f * gPlayer[0].vel.x);
-            y = gPlayer[0].pos.y + RAND_FLOAT_CENTERED(400.0f) + (5.0f * gPlayer[0].vel.y);
+            x = player->pos.x + RAND_FLOAT_CENTERED(400.0f) + (5.0f * player->vel.x);
+            y = player->pos.y + RAND_FLOAT_CENTERED(400.0f) + (5.0f * player->vel.y);
             z = -gPathProgress - 500.0f;
             if (gPathVelZ < 0.0f) {
                 z = -gPathProgress + 500.0f;
@@ -346,18 +383,20 @@ void func_enmy_80061A4C(void) {
 }
 
 // For Aquas
-void func_enmy_80061B68(void) {
+void func_enmy_80061B68(const Player* player) {
     s32 i;
+    s32 tries;
     f32 x;
     f32 y;
     f32 z;
 
     for (i = 0; i < ARRAY_COUNT(gEffects); i++) {
         if (gEffects[i].obj.status == OBJ_FREE) {
-            x = gPlayer[0].pos.x + RAND_FLOAT_CENTERED(2000.0f) + (5.0f * gPlayer[0].vel.x);
+            x = player->pos.x + RAND_FLOAT_CENTERED(2000.0f) + (5.0f * player->vel.x);
             y = 0;
-            while (y <= gGroundHeight) {
-                y = gPlayer[0].pos.y + RAND_FLOAT_CENTERED(2000.0f) + (5.0f * gPlayer[0].vel.y);
+            // (@coop: a hundred tries, in case somebody is ever that far below the ground)
+            for (tries = 0; (y <= gGroundHeight) && (tries < 100); tries++) {
+                y = player->pos.y + RAND_FLOAT_CENTERED(2000.0f) + (5.0f * player->vel.y);
             }
             z = -gPathProgress - 3000.0f;
             if (gPathVelZ < 0.0f) {
@@ -737,9 +776,9 @@ void Object_LoadLevelObjects(void) {
     if (gGroundClipMode == 0) {
         for (j = 0; j < gDrawSmallRocks; j++) {
             if (gCurrentLevel == LEVEL_AQUAS) {
-                func_enmy_80061B68();
+                func_enmy_80061B68(Object_ScatterAround(gGameFrameCount + j));
             } else {
-                func_enmy_80061A4C();
+                func_enmy_80061A4C(Object_ScatterAround(gGameFrameCount + j));
             }
         }
     }
@@ -2705,6 +2744,8 @@ void ItemRingCheck_Update(Item* this) {
 }
 
 void ItemPathChange_Update(Item* this) {
+    s32 i;
+
     gLastPathChange = this->obj.id;
 
     if (gPlayer[0].state != PLAYERSTATE_ACTIVE) {
@@ -2718,21 +2759,25 @@ void ItemPathChange_Update(Item* this) {
         gPlayer[0].csState = 0;
         Object_Kill(&this->obj, this->sfxSource);
     } else if (this->state == 0) {
-        if (((this->obj.pos.z + gPathProgress) > -2700.0f) && (fabsf(this->obj.pos.x - gPlayer[0].pos.x) < 1000.0f)) {
-            switch (this->obj.id) {
-                case OBJ_ITEM_PATH_SPLIT_Y:
-                case OBJ_ITEM_PATH_TURN_UP:
-                case OBJ_ITEM_PATH_TURN_DOWN:
-                    break;
-                case OBJ_ITEM_PATH_SPLIT_X:
-                    gPlayer[0].flags_228 = PFLAG_228_4 | PFLAG_228_5;
-                    break;
-                case OBJ_ITEM_PATH_TURN_LEFT:
-                    gPlayer[0].flags_228 = PFLAG_228_5;
-                    break;
-                case OBJ_ITEM_PATH_TURN_RIGHT:
-                    gPlayer[0].flags_228 = PFLAG_228_4;
-                    break;
+        // (@coop: everybody gets the arrows, as they all go the same way)
+        for (i = 0; i < (gCoopMode ? gCamCount : 1); i++) {
+            if (((this->obj.pos.z + gPathProgress) > -2700.0f) &&
+                (fabsf(this->obj.pos.x - gPlayer[i].pos.x) < 1000.0f)) {
+                switch (this->obj.id) {
+                    case OBJ_ITEM_PATH_SPLIT_Y:
+                    case OBJ_ITEM_PATH_TURN_UP:
+                    case OBJ_ITEM_PATH_TURN_DOWN:
+                        break;
+                    case OBJ_ITEM_PATH_SPLIT_X:
+                        gPlayer[i].flags_228 = PFLAG_228_4 | PFLAG_228_5;
+                        break;
+                    case OBJ_ITEM_PATH_TURN_LEFT:
+                        gPlayer[i].flags_228 = PFLAG_228_5;
+                        break;
+                    case OBJ_ITEM_PATH_TURN_RIGHT:
+                        gPlayer[i].flags_228 = PFLAG_228_4;
+                        break;
+                }
             }
         }
 

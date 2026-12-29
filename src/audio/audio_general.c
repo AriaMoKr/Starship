@@ -2606,10 +2606,14 @@ void Audio_SetSfxMapModulation(u8 fMod) {
     }
 }
 
+// How loud the alarm on Solar is: the fewer shields a ship has left, and the lower it flies, the louder
+s32 Audio_HeatAlarmVolume(u8 shields, u8 heightParam) {
+    return MAX(68 - (shields >> 3), 80 - (heightParam * 10));
+}
+
 void Audio_SetHeatAlarmParams(u8 shields, u8 heightParam) {
     // height param is (s32) height / 100 - 1, clamped to [0, 5]
-    u8 alarmVolume;
-    u8 heightVolume;
+    const u8 alarmVolume = Audio_HeatAlarmVolume(shields, heightParam);
 
     // modifies tempo
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 9, 2, 8 + (shields >> 2));
@@ -2621,14 +2625,6 @@ void Audio_SetHeatAlarmParams(u8 shields, u8 heightParam) {
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 10, 1, 19 - (heightParam * 3));
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 11, 1, 19 - (heightParam * 3));
 
-    alarmVolume = 68 - (shields >> 3);
-    heightVolume = 80 - (heightParam * 10);
-    if (heightVolume > alarmVolume) {
-        alarmVolume = heightVolume;
-    }
-    if (!Coop_HearsShip(0)) {
-        alarmVolume = 0; // @lan: (the heat only wears down Player 1's ship, so the alarm is in theirs)
-    }
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 9, 3, alarmVolume);
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 10, 3, alarmVolume);
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 11, 3, alarmVolume);
