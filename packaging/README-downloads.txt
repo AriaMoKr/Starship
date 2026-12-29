@@ -1,12 +1,12 @@
 Starship: Co-op Unleashed, AriaMoKr's fork, v@VERSION@
 ======================================================
 
-Star Fox 64 co-op for PC: VR, split screen and 3D, up to 4 players, on one
+SF64 co-op for PC: VR, split screen and 3D, up to 4 players, on one
 PC or each at a PC of their own in the home network. An unofficial fork of
 RionRage's Co-op Unleashed, which is built on Starship by HarbourMasters.
 Project page: https://github.com/AriaMoKr/Starship
 
-You need your own Star Fox 64 ROM (US 1.0 or 1.1, .z64). None is included.
+You need your own SF64 ROM (US 1.0 or 1.1, .z64). None is included.
 
 
 WINDOWS
@@ -82,4 +82,4 @@ GOOD TO KNOW
 Never pass on sf64.o2r, or a folder that holds it: it's made from your ROM.
 The program is CC0 (LICENSE.txt); the libraries in it have licenses of
 their own (THIRD-PARTY-LICENSES.txt).
-Star Fox 64 is Nintendo's. This project has nothing to do with Nintendo.
+SF64 is Nintendo's. This project has nothing to do with Nintendo.

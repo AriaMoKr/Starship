@@ -87,7 +87,7 @@ RionRage's.
 ### New
 - **An app for the Quest 3 itself**, without a PC, for one player. In test flights on the headset it kept 72 pictures a
   second in every level. See [android/README.md](android/README.md).
-- **Star Fox in your own room (AR)**, in that app: you fly through Corneria as a miniature on your table, the fight with
+- **SF64 in your own room (AR)**, in that app: you fly through Corneria as a miniature on your table, the fight with
   its boss Granga included, and everything else plays in a 3D window in the room. It's off until you switch it on in the
   headset's menu.
 - **VR starts by itself without SteamVR too**, for example with a Quest over Link.
@@ -121,7 +121,7 @@ RionRage's.
 
 ## v1.0 - 2D/3D/VR Combo (23 December 2026)
 
-**VR and split screen at the same time, on one PC.** One pilot flies Star Fox 64 in a VR headset while up to three
+**VR and split screen at the same time, on one PC.** One pilot flies SF64 in a VR headset while up to three
 friends fly with them on the monitor. Everything since v0.9.6.1.
 
 ### New

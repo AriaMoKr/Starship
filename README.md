@@ -1,5 +1,5 @@
 <h1 align="center">Starship: Co-op Unleashed, AriaMoKr's fork</h1>
-<p align="center"><b>Star Fox 64 co-op for PC: VR + split screen + 3D at the same time, up to 4 players on ONE PC</b></p>
+<p align="center"><b>SF64 co-op for PC: VR + split screen + 3D at the same time, up to 4 players on ONE PC</b></p>
 <p align="center"><i>An unofficial fork of RionRage's Co-op Unleashed v1.0, with fixes of its own.</i></p>
 
 <p align="center">
@@ -7,18 +7,16 @@
   <img alt="Status" src="https://img.shields.io/badge/status-unofficial%2C%20work%20in%20progress-orange">
 </p>
 
-<p align="center"><img src="docs/screenshots/four-players.png" alt="Four players flying into Corneria's canyon in a 2x2 grid, each with their own engine and laser colour lighting up the water" width="900"></p>
-
-[**Starship: Co-op Unleashed**](#credits) by **RionRage** lets you play **Star Fox 64 co-op on PC**: local split
+[**Starship: Co-op Unleashed**](#credits) by **RionRage** lets you play **SF64 co-op on PC**: local split
 screen for two, three or four players through the whole campaign, and VR for one of them. Your friends fly the entire
 game with you, alongside Falco, Slippy and Peppy: every planet, every boss and every branching route. It's built on
-[Starship](https://github.com/HarbourMasters/Starship), the Star Fox 64 PC port by HarbourMasters.
+[Starship](https://github.com/HarbourMasters/Starship), the SF64 PC port by HarbourMasters.
 
 This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-changes).
 
 > **Not a release of RionRage or HarbourMasters**, and not supported by them. Please report problems with this build here.
 
-> **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
+> **You need your own SF64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
 
 ## What this fork changes
 
@@ -127,8 +125,6 @@ saves and game data stay.
   and braking lets only you drop back, within limits, and you glide back into formation afterwards. Enemies, radio and
   scripted events still follow the team. Everyone regroups for boss fights. It takes effect right away.
 
-<p align="center"><img src="docs/screenshots/all-range-radar.png" alt="Katina all-range mode with each player's own radar" width="900"></p>
-
 ## Playing over the network
 
 Everybody plays on a PC of their own, in the same home network, and sees only their own view on the whole screen. All of
@@ -191,14 +187,6 @@ it.
 | **Three / Four windows** (one per player) | Player 1 in the main window and every other player in a 16:9 window of their own, for several monitors or TVs. |
 | **Two windows** | Players 1 and 2 side by side in the main window, Players 3 and 4 (or Player 3 alone, in 16:9) in a second window. |
 
-<p align="center"><img src="docs/screenshots/three-players.png" alt="Three players in Corneria: Player 1 on top in 16:9, Players 2 and 3 below side by side" width="640"></p>
-
-<p align="center">
-  <img src="docs/screenshots/side-by-side.png" alt="Two players side by side in Corneria: Player 1 with a blue engine, Player 2 with a red one" width="640">
-  <img src="docs/screenshots/over-under-16x9.png" alt="Over and under, 16:9 each" width="420">
-</p>
-<p align="center"><img src="docs/screenshots/two-windows.png" alt="The separate Player 2 window, ready to drag to a second monitor" width="900"></p>
-
 ## Looks: post effects, lights and stereo 3D
 
 All optional, off by default, and for DirectX 11. Press **F1** to find them.
@@ -212,8 +200,6 @@ All optional, off by default, and for DirectX 11. Press **F1** to find them.
 - **Stereo 3D for 3D TVs and projectors.** Side by side or top and bottom, for one to four players in one window, with
   separate depth settings for flying, the cockpit and cutscenes. It's in the **3D** menu. RionRage has only
   checked it on a normal screen so far, not on a real 3D TV.
-
-<p align="center"><img src="docs/screenshots/four-players-city.png" alt="Four players over Corneria City with ambient occlusion, bloom and dynamic lights on" width="900"></p>
 
 Everything else from Starship is still here: high frame rates with smooth interpolation, widescreen, custom mods,
 enhancements and cheats.
@@ -258,12 +244,12 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## FAQ
 
-**Can you play Star Fox 64 co-op?**
-The original game has no co-op campaign; it only has a versus mode. Co-op Unleashed adds one: up to three friends fly
+**Does the original have co-op?**
+No, only a versus mode. Co-op Unleashed adds one: up to three friends fly
 the whole campaign with you on a split screen, as full members of the squadron.
 
-**Is there a Star Fox 64 split-screen mode on PC?**
-Yes, this is one. It runs natively on Windows 10/11 (not in an emulator), with several screen layouts: side by side,
+**Does it need an emulator?**
+No. It runs natively on Windows 10/11, with several screen layouts: side by side,
 over and under, a 2x2 grid, or separate windows for more monitors.
 
 **Does it work on Steam Deck?**
@@ -272,13 +258,13 @@ add `Starship.exe` to Steam as a non-Steam game and force a Proton version for i
 fork's Linux download on a Steam Deck. VR is for Windows and the Quest.
 
 **Is it free? Do I need the game?**
-It's free and open source. You need your own Star Fox 64 ROM (US version); none is included.
+It's free and open source. You need your own SF64 ROM (US version); none is included.
 
 **Does it work with Steam Input and Xbox controllers?**
 Yes. Controller N is Player N, including Steam Input pads.
 
 **How is this different from Starship?**
-[Starship](https://github.com/HarbourMasters/Starship) is HarbourMasters' native PC port of Star Fox 64 for one player.
+[Starship](https://github.com/HarbourMasters/Starship) is HarbourMasters' native SF64 PC port for one player.
 Co-op Unleashed is built on it and adds the co-op campaign, split screen, VR, and per-player HUDs, radars and upgrades.
 This fork adds the changes listed [above](#what-this-fork-changes). Everything Starship offers (high frame rates,
 widescreen, mods) still works.
@@ -327,7 +313,7 @@ public source of RaYRoD-TV/StarFox64-VR. Thanks to all of them.
 RionRage's pages on GitHub (`RionRage/starfox64-starship-coop` and `RionRage/Starship-VR-RionRage`) can't be found since
 26 December 2026. The co-op game's history up to v1.0 is kept in this repository.
 
-It stands entirely on the work of the Starship team and the Star Fox 64 decompilation. Huge thanks to everyone listed
+It stands entirely on the work of the Starship team and the SF64 decompilation. Huge thanks to everyone listed
 below. The original Starship README is kept at [docs/STARSHIP_README.md](docs/STARSHIP_README.md), and this
 repository keeps Starship's full commit history.
 

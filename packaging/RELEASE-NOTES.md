@@ -1,8 +1,8 @@
-**Star Fox 64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players, on one PC or each at a device of their own. There's also an app for the Quest 3 itself, which puts the game into your own room (AR), and a tablet can show that live.**
+**SF64 co-op for PC: VR, split screen and 3D at the same time, up to 4 players, on one PC or each at a device of their own. There's also an app for the Quest 3 itself, which puts the game into your own room (AR), and a tablet can show that live.**
 
 This is RionRage's Co-op Unleashed v1.0 with many fixes and some new things. It isn't a release of RionRage or HarbourMasters.
 
-> **You need your own Star Fox 64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included.
+> **You need your own SF64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included.
 
 ## Which download?
 
