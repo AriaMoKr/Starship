@@ -2,7 +2,7 @@ Starship: Co-op Unleashed, AriaMoKr's fork, v@VERSION@
 ======================================================
 
 SF64 co-op for PC: VR, split screen and 3D, up to 4 players, on one
-PC or each at a PC of their own in the home network. An unofficial fork of
+PC or each at a device of their own in the home network. An unofficial fork of
 RionRage's Co-op Unleashed, which is built on Starship by HarbourMasters.
 Project page: https://github.com/AriaMoKr/Starship
 
@@ -16,9 +16,9 @@ WINDOWS
 2. Start Starship.exe. Windows may warn that it doesn't know the program,
    because it isn't signed. Click "More info", then "Run anyway".
 3. Choose your ROM when the game asks for it. It then makes sf64.o2r from
-   it, which takes about a minute. That only happens once. (If it asks for
-   another ROM after that, answer No: that's only for Japanese or European
-   voices.)
+   it, which takes less than a minute. That only happens once. (If it asks
+   for another ROM after that, answer No: that's only for Japanese or
+   European voices.)
 
 VR: get your headset ready first (Meta Quest Link, Virtual Desktop or
 SteamVR), then start the game. It goes into VR by itself.
@@ -52,8 +52,9 @@ Keyboard: WASD steer, X fire, C bomb, Z bank, Space pause. F11: full screen.
 
 PLAYING TOGETHER OVER THE HOME NETWORK
 --------------------------------------
-Up to four PCs, or a Quest 3 with up to three PCs, play one game together.
-Everybody has their own view on the whole screen.
+Up to four PCs, Android phones or tablets play one game together; one of
+the devices can be a Quest 3. Everybody has their own view on the whole
+screen. (The apps for Android and the Quest are on the project page.)
 
 1. One player waits: F1 > Co-op > Play over the network > Wait for friends.
    Whoever wears a headset has to be this one. Windows may ask whether the

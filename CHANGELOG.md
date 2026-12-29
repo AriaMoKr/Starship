@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v1.5 - AriaMoKr's fork (December 2026)
 
 - **The game as an app for Android phones and tablets,** without a headset, for Android 10 and newer. It makes its game data from your
   own ROM on the device itself. You play with a gamepad, or by touch: the left thumb steers, the right one has the laser, bombs, boost
