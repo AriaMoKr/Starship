@@ -22,8 +22,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 **Co-op**
 
-- **Everybody on a screen of their own.** Up to four PCs in the same home network play one game together, each with its own
-  player's view and sound. One of them can be a Quest 3. See [Playing over the network](#playing-over-the-network).
+- **Everybody on a screen of their own.** Up to four PCs, phones or tablets in the same home network play one game together, each
+  with its own player's view and sound. One of them can be a Quest 3. See [Playing over the network](#playing-over-the-network).
 - **Every player is a target.** Enemy fire, and the hazards in Meteo, on Solar and in the fight with Andross, hit every
   player, not only Player 1. Shots and effects that only some of the players can see no longer vanish.
 - **Every player counts.** On Sector Y's boss, any player's final hit counts, and the extra lives players earn are kept.
@@ -35,6 +35,8 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 **The game itself**
 
+- **It also runs on Android phones and tablets,** for one player, with a gamepad or by touch, also together with friends in the
+  home network. See [android/README.md](android/README.md#on-a-phone-or-tablet).
 - **Macbeth no longer crashes.** The cable of its boss could get longer than the game has room for, mostly when it wasn't
   beaten by the end of the track, and sometimes in the fight before.
 - **Mistakes of the original are corrected**, for example Peppy's place at the end of Katina, the light of the angler fish
@@ -85,13 +87,14 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 | **Windows 10/11** | `Starship-Co-op-…-Windows.zip` | 1 to 4 players, on one PC or over the home network, one of them in VR if you like |
 | **Linux** | `Starship-Co-op-…-Linux.tar.gz` | 1 to 4 players, on one PC or over the home network, without VR. Hardly tried yet |
 | **Quest 3**, without a PC | `Starship-Co-op-…-Quest3.apk` | 1 player, in VR or in your own room (AR), also together with friends at PCs. [How to install it](android/README.md#installing) |
-| **Android tablet**, if you like | `Starship-Live-View-…-Android.apk` | An extra for the Quest 3: your table with the miniature, live. [How it works](android/README.md#a-live-view-on-a-tablet) |
+| **Android phone or tablet** | `Starship-Co-op-…-Android.apk` | 1 player, with a gamepad or by touch, also together with friends in the home network. [How to install it](android/README.md#on-a-phone-or-tablet) |
+| **Android tablet**, beside a Quest 3 | `Starship-Live-View-…-Android.apk` | An extra, not the game itself: your table with the miniature, live. [How it works](android/README.md#a-live-view-on-a-tablet) |
 
 You can also [build it from source](#building-from-source).
 
 1. **Unpack it** into a folder of its own and start `Starship.exe` (on Linux `start.sh`). Windows may warn that it doesn't
    know the program, because it isn't signed: click "More info", then "Run anyway".
-2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes about a minute.
+2. **Point it at your ROM** when asked. The first launch sets the game up from it, which takes less than a minute.
 3. **Plug in a controller for each player**, press **F1**, and in the **Co-op** menu pick the number of players (2, 3
    or 4). Controller 1 is Fox, controller 2 is Player 2, and so on. In VR, the headset's controllers are Player 1's and
    the first gamepad is Player 2's. Steam Input pads work automatically.
@@ -129,9 +132,9 @@ saves and game data stay.
 
 Everybody plays on a PC of their own, in the same home network, and sees only their own view on the whole screen. All of
 them need the same version of the game, and game data from the same version of the ROM. Windows and Linux can be mixed. (Voice
-packs have to be the same, too, and so do mods that change more than the looks and the sound.) Somebody can also play in VR, or
-on a Quest 3 without a PC (see [android/README.md](android/README.md#playing-together-with-friends-at-pcs)): then they have to
-be the one who waits.
+packs have to be the same, too, and so do mods that change more than the looks and the sound.) A phone or tablet can take the place of
+a PC (see [android/README.md](android/README.md#on-a-phone-or-tablet)). Somebody can also play in VR, or on a Quest 3 without a PC
+(see [there](android/README.md#playing-together-with-friends-at-pcs)): then they have to be the one who waits.
 
 1. **One player waits:** F1 > Co-op > Play over the network > **Wait for friends**. Windows may ask whether the game may be
    reached from your network: allow it for private networks.
@@ -282,10 +285,10 @@ Then, in that folder, build it the same way as Starship: follow [docs/BUILDING.m
 cloning. That guide is Starship's own, and the clone commands in it fetch HarbourMasters' Starship, which has neither
 co-op nor VR.
 
-The changes to libultraship are kept as nine patches in `patches/`, and CMake applies them to the `libultraship` submodule
+The changes to libultraship are kept as patches in `patches/`, and CMake applies them to the `libultraship` submodule
 when you configure. `CMakeLists.txt` says what each is for: the first two are Co-op Unleashed and its VR, the others this
-fork's fixes and what the Quest app needs. On Windows it also installs the OpenXR loader through vcpkg. The Quest app is
-built from the same sources: [android/README.md](android/README.md).
+fork's fixes and what the Android apps need. On Windows it also installs the OpenXR loader through vcpkg. The apps for the Quest
+and for phones are built from the same sources: [android/README.md](android/README.md).
 
 [tests/](tests/README.md) has an automatic test that flies every level twice, with another renderer, window and sound the
 second time, and names the first difference. Co-op over the internet will depend on every PC playing the same game.
@@ -294,9 +297,9 @@ The version is in `include/coop_version.h`. The in-game update check reads this 
 (`COOP_GITHUB_REPO` in that file) and offers only a release tagged newer than `v` + `COOP_VERSION`.
 
 **Making a release:** raise `COOP_VERSION`, write [CHANGELOG.md](CHANGELOG.md) and `packaging/RELEASE-NOTES.md`, and push a
-branch named `release/<version>`. GitHub then builds the downloads for Windows and Linux and the apps for the Quest and the
-tablet, and puts them into a draft on the Releases page, which only the owner sees until they publish it. For the apps it needs
-their key, as the repository's secret `ANDROID_KEYSTORE` (see [android/README.md](android/README.md#building)).
+branch named `release/<version>`. GitHub then builds the downloads for Windows and Linux and the Android apps, and puts
+them into a draft on the Releases page, which only the owner sees until they publish it. For the apps it needs their key,
+as the repository's secret `ANDROID_KEYSTORE` (see [android/README.md](android/README.md#building)).
 `packaging/make_downloads.py` packs the downloads; `packaging/make-release.ps1` and the installer in that folder are Co-op
 Unleashed's and aren't used here.
 
