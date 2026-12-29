@@ -139,6 +139,7 @@ s32 Coop_DrawingView(void);                    // @lan: whose view is being draw
 s32 Coop_ViewSlot(void);                       // @coop: 0 to 3, for what a view remembers until its next picture
 const f32* Coop_HeardAt(const f32* sfxSource); // @lan: where this copy's own player hears it from
 void Player_PlayOwnSfx(u32 sfxId, s32 playerNum);
+bool Coop_HearsShip(s32 playerNum);
 void Audio_SwapPlayerNoise(void);
 const f32* Coop_HeardVel(const f32* sfxSource, const f32* sfxVel); // @lan: ... and how it moves there
 void Display_SetSecondLight(Vec3f*);

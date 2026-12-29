@@ -20,6 +20,15 @@ list(GET NATO_PHONETIC_ALPHABET ${PATCH_INDEX} PROJECT_PATCH_WORD)
 set(PROJECT_BUILD_NAME "Barnard ${PROJECT_PATCH_WORD}" CACHE STRING "" FORCE)
 set(PROJECT_TEAM "SonicDcer & Lywx" CACHE STRING "" FORCE)
 
+# @coop: the version above is Starship's. What people see in the details of Starship.exe and of the AppImage is this fork's
+# (include/coop_version.h): 1.4, and 1, 4, 0, 0 for Windows
+file(STRINGS include/coop_version.h COOP_VERSION REGEX "^#define COOP_VERSION ")
+string(REGEX MATCH "[0-9]+([.][0-9]+)*" COOP_VERSION "${COOP_VERSION}")
+string(REPLACE "." ";" COOP_VERSION_NUMBERS "${COOP_VERSION}.0.0.0")
+list(SUBLIST COOP_VERSION_NUMBERS 0 4 COOP_VERSION_NUMBERS)
+list(JOIN COOP_VERSION_NUMBERS ", " COOP_VERSION_NUMBERS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS include/coop_version.h)
+
 if(APPLE)
   enable_language(OBJCXX)
 endif()
@@ -232,6 +241,16 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
 else()
     add_executable(${PROJECT_NAME} ${ALL_FILES})
 endif()
+
+# @lan: a number for the game's own sources. Copies built from others can't play together, whatever their version says (CoopNet.cpp)
+file(GLOB_RECURSE COOP_GAME_FILES CONFIGURE_DEPENDS include/*.h src/audio/*.[ch] src/engine/*.[ch] src/overlays/*.[ch] src/sys/*.[ch]
+     src/port/CoopRecord.* src/port/net/*)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/coop_game_sources.h"
+    COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/coop_game_sources.h"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/game_sources.cmake"
+    DEPENDS ${COOP_GAME_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/game_sources.cmake"
+    COMMENT "A number for the game's sources" VERBATIM)
+target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/coop_game_sources.h")
 
 ################################################################################
 # MSVC runtime library

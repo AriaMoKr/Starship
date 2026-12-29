@@ -1,0 +1,15 @@
+Starship Live View is built with the work of others. The app itself is CC0, like the game:
+https://github.com/AriaMoKr/Starship. In it are:
+
+LiteRT 1.4.2 (once TensorFlow Lite), by Google. It runs the model that finds hands.
+    Apache License 2.0, see LICENSE-LiteRT.txt beside this file. https://ai.google.dev/edge/litert
+
+Selfie multiclass segmentation, by Google, from MediaPipe: the model that finds hands
+(selfie_multiclass_256x256.tflite).
+    Apache License 2.0, the same text.
+    https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
+
+ARCore SDK for Android 1.58.0, by Google. It talks to Google Play Services for AR, if the device has them.
+    Governed by the ARCore Additional Terms of Service: https://developers.google.com/ar/develop/terms
+    Google Play Services for AR are provided by Google and governed by the Google Privacy Policy:
+    https://policies.google.com/privacy

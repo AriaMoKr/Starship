@@ -56,8 +56,8 @@ Up to four PCs, or a Quest 3 with up to three PCs, play one game together.
 Everybody has their own view on the whole screen.
 
 1. One player waits: F1 > Co-op > Play over the network > Wait for friends.
-   Windows may ask whether the game may be reached from your network: allow
-   it for private networks.
+   Whoever wears a headset has to be this one. Windows may ask whether the
+   game may be reached from your network: allow it for private networks.
 2. The others choose "Look for a friend's game" in the same menu and join.
 3. The first player presses "Start together".
 

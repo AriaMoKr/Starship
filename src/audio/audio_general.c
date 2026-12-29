@@ -2390,21 +2390,23 @@ u8* Audio_UpdateFrequencyAnalysis(void) {
     return sFreqAnalyzerBars;
 }
 
-// @lan: at a device of their own everybody hears one engine, as when one plays alone: their own ship's, or Player 1's while they see
-// through Player 1's camera (scenes, waiting, training)
 static bool sEngineOn[4]; // whether the game lets it run, heard here or not
 
-static s32 Audio_EngineHeard(void) {
+// Whether this player's ship is heard here from the inside: its engine, and all that sounds in it (Player_PlayOwnSfx). At one PC they all
+// are, and in Versus, where everybody sees all the views. @lan: else at a device of their own everybody hears one of them, as when one
+// plays alone: their own, or Player 1's while they see through Player 1's camera (scenes, waiting, training)
+bool Coop_HearsShip(s32 playerNum) {
     const s32 own = CoopNet_OwnPlayer();
+    const s32 heard = (gCoopMode && (own > 0) && !gCoopHidden[own]) ? own : 0;
 
-    return (gCoopMode && (own > 0) && !gCoopHidden[own]) ? own : 0;
+    return !CoopNet_IsOn() || gVersusMode || (playerNum == heard);
 }
 
 void Audio_StartPlayerNoise(u8 playerId) {
     u32 sfxId = NA_SE_NONE;
 
     sEngineOn[playerId] = true;
-    if (CoopNet_IsOn() && (playerId != Audio_EngineHeard())) {
+    if (!Coop_HearsShip(playerId)) {
         return;
     }
     sPlayerNoise[playerId].form = gPlayer[playerId].sfx.form;
@@ -2439,7 +2441,7 @@ void Audio_SwapPlayerNoise(void) {
     if (!CoopNet_IsOn() || (CoopNet_OwnPlayer() <= 0)) {
         return;
     }
-    if (Audio_EngineHeard() != 0) {
+    if (!Coop_HearsShip(0)) {
         Audio_StopPlayerNoise(0);
         sEngineOn[0] = first;
     } else if (first) {
@@ -2623,6 +2625,9 @@ void Audio_SetHeatAlarmParams(u8 shields, u8 heightParam) {
     heightVolume = 80 - (heightParam * 10);
     if (heightVolume > alarmVolume) {
         alarmVolume = heightVolume;
+    }
+    if (!Coop_HearsShip(0)) {
+        alarmVolume = 0; // @lan: (the heat only wears down Player 1's ship, so the alarm is in theirs)
     }
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 9, 3, alarmVolume);
     AUDIOCMD_CHANNEL_SET_IO(SEQ_PLAYER_SFX, 10, 3, alarmVolume);

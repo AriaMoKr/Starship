@@ -27,8 +27,10 @@ import json
 import mmap
 import ntpath
 import os
+import random
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -42,6 +44,19 @@ STEPS_A_SECOND = 30
 
 # With --net: every pair of copies has a port of its own
 PORTS = range(47310, 47399)
+
+def free_port(taken):
+    """A port that nobody uses, not even another run of this test at the same time (its copies would join the wrong game)"""
+    for port in random.sample(PORTS, len(PORTS)):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind(("", port))
+            except OSError:
+                continue
+        if port not in taken:
+            return port
+    raise SystemExit("No port is free between %d and %d" % (PORTS[0], PORTS[-1]))
+
 
 # The names CoopTest.c knows. "+2" starts in the level's second part, which the pilots don't get to by themselves
 LEVELS = ["corneria", "meteo", "meteo+2", "sectorx", "sectorx+2", "sectory", "fortuna", "katina", "aquas", "zoness",
@@ -275,7 +290,7 @@ class Flights:
     def __init__(self, options):
         self.options = options
         self.program, self.data = find_game(options.game)
-        self.ports = {}
+        self.ports, self.ports_lock = {}, threading.Lock()
         self.running = set()
         self.lock = threading.Lock()
         self.stopped = False
@@ -322,7 +337,10 @@ class Flights:
         if second:
             env["STARSHIP_COOP_RECORD_OTHER_SOUND"] = "1"
         if self.options.net:
-            port = self.ports.setdefault(level, PORTS[len(self.ports)])
+            with self.ports_lock:  # (the levels start side by side)
+                if level not in self.ports:
+                    self.ports[level] = free_port(self.ports.values())
+                port = self.ports[level]
             env.update({"STARSHIP_NET": "join" if second else "host", "STARSHIP_NET_PORT": str(port),
                         "STARSHIP_NET_COPIES": str(self.options.players)})
             if second:

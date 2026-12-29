@@ -723,6 +723,8 @@ void CoopTest_Monitor(void) {
     static f64 sStart;
     static f64 sLastLog;
     static s32 sUpdates = 0;
+    static u32 sInside[24]; // (STARSHIP_COOP_EARS)
+    static s32 sInsideCount = 0;
     static s32 sLimit = 0;
     static s32 sLastState = -1;
     static s32 sLastLevel = -100;
@@ -857,12 +859,28 @@ void CoopTest_Monitor(void) {
 
     // STARSHIP_COOP_EARS=1: once a second, what the player at this device hears of the ships: for each, whether its engine
     // is on, how the way it moves changes the engine's pitch (1.00: not at all), and where it is (right, up, behind).
-    // Then what sounds, with how far away it is
+    // Then what sounds, with how far away it is, and what has sounded inside the ship since the last line (pick-ups, lock-ons and
+    // warnings; they are short, so every step is looked at)
+    if ((CoopTest_Env("STARSHIP_COOP_EARS") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
+        extern SfxBankEntry sSfxBanks[5][20];
+        u8 e = sSfxBanks[SFX_BANK_SYSTEM][0].next;
+        s32 most = 20;
+
+        while ((e != 0xFF) && (e < 20) && (most-- > 0)) {
+            const u32 id = sSfxBanks[SFX_BANK_SYSTEM][e].sfxId;
+
+            for (i = 0; (i < sInsideCount) && (sInside[i] != id); i++) {}
+            if ((i == sInsideCount) && (i < ARRAY_COUNT(sInside)) && (sSfxBanks[SFX_BANK_SYSTEM][e].state >= 3)) {
+                sInside[sInsideCount++] = id;
+            }
+            e = sSfxBanks[SFX_BANK_SYSTEM][e].next;
+        }
+    }
     if ((CoopTest_Env("STARSHIP_COOP_EARS") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
         ((sUpdates % 30) == 0)) {
         extern PlayerNoiseModulation sPlayerNoise[4];
         extern SfxBankEntry sSfxBanks[5][20];
-        char ears[640];
+        char ears[800];
         s32 el = snprintf(ears, sizeof(ears), "ears step %d play %d:", gGameFrameCount, gPlayState);
         s32 bank;
 
@@ -884,6 +902,10 @@ void CoopTest_Monitor(void) {
                 e = sSfxBanks[bank][e].next;
             }
         }
+        for (i = 0; (i < sInsideCount) && (el < (s32) sizeof(ears) - 24); i++) {
+            el += snprintf(ears + el, sizeof(ears) - el, "%s %08X", (i == 0) ? " | inside" : "", sInside[i]);
+        }
+        sInsideCount = 0;
         CoopTest_File(ears);
     }
 

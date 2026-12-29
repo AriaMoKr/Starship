@@ -766,6 +766,7 @@ void DrawGameMenu() {
 
 // @vrcoop: the headset's settings (Starship-VR, RionRage's Steam Frame edition). The rest (post effects, lights, draw
 // distance, fade-in, ground flicker fix) are the co-op game's own menus, the same for the headset and the monitor
+#ifdef ENABLE_VR // (there's no VR on Linux)
 #ifndef VR_STANDALONE
 static const char* vrModes[] = { "Auto (when a headset is ready)", "Always", "Never" };
 #endif
@@ -829,6 +830,7 @@ void DrawVRMenu() {
         ImGui::EndMenu();
     }
 }
+#endif
 
 #ifdef VR_STANDALONE
 // @ar: the game in the player's own room
@@ -1993,9 +1995,11 @@ void GameMenuBar::DrawElement() {
 
         ImGui::SetCursorPosY(0.0f);
 
+#ifdef ENABLE_VR
         DrawVRMenu();
 
         ImGui::SetCursorPosY(0.0f);
+#endif
 
 #ifdef VR_STANDALONE
         DrawARMenu();

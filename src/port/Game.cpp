@@ -28,6 +28,7 @@ extern "C" void SaveState_Run(void);
 #include <windows.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <unistd.h>
+#include <spdlog/spdlog.h>
 #endif
 
 // @coop: set when the player count changed: once the window closes and everything is saved, the game starts again
@@ -54,6 +55,9 @@ static void Coop_Relaunch([[maybe_unused]] char** argv) {
     const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (length > 0) {
         exe[length] = '\0';
+        // A thread writes the log, and the last part of the file is still in memory. Both end here
+        spdlog::default_logger()->flush();
+        spdlog::shutdown(); // (waits until the thread is through)
         execv(exe, argv);
     }
 #endif

@@ -23,6 +23,7 @@
 #include <libultraship.h>
 #include <spdlog/spdlog.h>
 
+#include "coop_game_sources.h" // (made by the build)
 #include "coop_version.h"
 #include "port/notification/notification.h"
 #include "port/vr/VRManager.h"
@@ -89,7 +90,8 @@ double StepTime() {
     return std::max<int>(gVIsPerFrame, 1) * 1000.0 / 60.0;
 }
 
-// Copies can only play together if their game has the same rules
+// Copies can only play together if their game has the same rules: the same version, built from the same sources of the game. (Two
+// builds with one version number, such as a draft of a release and the release, can differ)
 uint32_t Rules() {
     uint32_t rules = 2166136261u;
     auto add = [&](std::string_view text) {
@@ -99,6 +101,7 @@ uint32_t Rules() {
         rules = (rules ^ 0xFF) * 16777619u;
     };
     add(COOP_VERSION);
+    rules = (rules ^ COOP_GAME_SOURCES) * 16777619u;
     for (const Setting& setting : kShared) {
         add(setting.name);
     }
@@ -386,7 +389,8 @@ class Session {
                     game.name = TakeText(in);
                     const std::string version = TakeText(in);
                     game.address = from.Text();
-                    game.why = !sameRules                 ? "another version of the game: " + version
+                    game.why = version != COOP_VERSION    ? "another version of the game: " + version
+                               : !sameRules               ? "another build of version " COOP_VERSION
                                : !sameRom                 ? "another version of the ROM"
                                : !sameVoices              ? "another voice pack"
                                : playing                  ? "playing already"
@@ -509,7 +513,8 @@ class Session {
         if (rules != Rules()) {
             Refuse(from, itsId, (version != COOP_VERSION)
                                     ? "The two games are different versions: " COOP_VERSION " there, " + version + " here"
-                                    : std::string("The two games aren't built from the same source"));
+                                    : std::string("Both games are version " COOP_VERSION ", but not the same build. Get both "
+                                                  "from the same release"));
             return;
         }
         if (itsRom != rom) {

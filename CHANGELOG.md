@@ -1,5 +1,19 @@
 # Changelog
 
+## Not released yet
+
+- **Playing together: the sounds inside the ship are right in training and on Solar, too.** In training everybody sees through
+  Player 1's eyes, but only Player 1 heard the pick-ups, lock-ons and alarms. On Solar the heat only wears down Player 1's ship, and
+  now its alarms sound only there.
+- **Co-op:** a new ship no longer starts with a wing blinking red when the one before it was shot down by a hit on a wing.
+- **Playing together:** two games with the same version number can only join each other if they were built from the same sources.
+  This matters for test versions; those of one release always fit together.
+- **Windows:** the question about a newer version says what Yes does: it opens the download page, where you get the zip. In the
+  details of `Starship.exe` stands this version's number, not 2.0.0, and Windows calls the game by its name when it asks whether it
+  may be reached from the network.
+- **Linux:** the VR menu is gone, as there's no VR there. The log is no longer cut short when the game starts itself again.
+- **The lists of other people's work** name everything that's in the downloads, now also for the tablet's app.
+
 ## v1.4 - AriaMoKr's fork (December 2026)
 
 - **Play together in the home network,** everybody at a device of their own, with their own view on the whole screen and

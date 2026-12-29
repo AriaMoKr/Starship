@@ -237,8 +237,9 @@ its place, how late the miniature was. No pictures.
   for an earlier one. `Films.java` writes photos and videos, and `FilmSound.java` finds the sound that belongs to a video's
   pictures. `Hands.java` finds hands with a model for people from Google's MediaPipe ("selfie multiclass"), which Google's LiteRT
   runs on the tablet's graphics chip or processor, and `InFront.java` carries their outline over to the pictures in between. Both
-  are under the [Apache License 2.0](view/src/main/assets/LICENSE-LiteRT.txt). The model (16 MB) isn't in the repository: the first
-  build gets it from Google and compares its checksum. Its version for tests (`:view:assembleDebug`) can take files in place of the camera, and imitate the AR service
+  are under the [Apache License 2.0](view/src/main/assets/LICENSE-LiteRT.txt); a [list](view/src/main/assets/THIRD-PARTY-LICENSES.txt)
+  in the app names them and Google's ARCore SDK. The model (16 MB) isn't in the repository: the first build gets it from Google and
+  compares its checksum. The app's version for tests (`:view:assembleDebug`) can take files in place of the camera, and imitate the AR service
   (`TestFeed.java`).
 - `src/port/vr/VREyes.h` and the game's `Eyes.java` find the markers with the headset's left camera: Java looks for them, and C++
   knows where the head was at that moment. On the PC, `TEST_EYES=<file>` names the markers' corners in the room instead.

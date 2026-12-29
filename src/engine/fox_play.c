@@ -7645,9 +7645,9 @@ void Play_UpdateLevel(void) {
                 }
                 if (gPlayer[0].heal == 0) {
                     if (gPlayer[0].shields == 50) {
-                        AUDIO_PLAY_SFX(NA_SE_SHIELD_WARNING1, gDefaultSfxSource, 4);
+                        Player_PlayOwnSfx(NA_SE_SHIELD_WARNING1, 0);
                     } else if (gPlayer[0].shields == 100) {
-                        AUDIO_PLAY_SFX(NA_SE_SHIELD_WARNING0, gDefaultSfxSource, 4);
+                        Player_PlayOwnSfx(NA_SE_SHIELD_WARNING0, 0);
                     }
                 }
             }
@@ -7816,6 +7816,11 @@ static void Coop_SpawnPlayer(s32 n) {
     gShieldTimer[n] = 0;
     gHasShield[n] = 0;
     gControllerRumbleTimers[n] = 0;
+    // What the ship before this one was in the middle of when it went down: a wing blinking red or losing pieces, a turn half asked
+    // for. (Nothing counted these down since then, so the new ship went on with them)
+    gRightWingFlashTimer[n] = gLeftWingFlashTimer[n] = gRightWingDebrisTimer[n] = gLeftWingDebrisTimer[n] = 0;
+    gUturnDownTimers[n] = gUturnBrakeTimers[n] = gLoopDownTimers[n] = gLoopBoostTimers[n] = 0;
+    gMuzzleFlashScale[n] = gShieldAlpha[n] = 0.0f;
 
     gCoopHidden[n] = false;
     Coop_TrackJoin(n);

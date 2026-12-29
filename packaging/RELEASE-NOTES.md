@@ -26,7 +26,7 @@ Versus matches work, too; there everybody sees all the views. Everybody needs v1
 Also new:
 
 - **Windows: Xbox controllers that stayed silent on some PCs work now.**
-- **Co-op: Players 2 to 4 see everything as Player 1 does.** In the open levels the ground could go missing under them, and planets in their sky, when Player 1 was in another part of the level. Friends in the cockpit view were no ships for them, and hits flashed on the wrong ship. In split screen, too.
+- **Co-op: Players 2 to 4 now see their own surroundings**, in split screen, too. In the open levels the ground could go missing under them, and planets in their sky, when Player 1 was in another part of the level. Friends who fly in the cockpit view now show up as ships, and a hit flashes on the ship that was hit. A few small things still go by Player 1, such as the arrows that point to some bosses.
 - **Macbeth:** the train no longer goes astray past the end of its track.
 - **Linux:** the game now starts on a plain Ubuntu or Debian desktop, where a library was missing before. It starts again by itself when the number of players changes, and save states (F5 and F7) work there, too.
 
@@ -76,6 +76,7 @@ The two apps belong together: update the one on the Quest and the one on the tab
 
 - Tested on Windows 11 and on a Quest 3, there also with the PC version over Link, and the tablet's app on a Galaxy Tab S7. Other headsets and tablets haven't been tried.
 - Playing over the network is new. It has been played between one Quest 3 and one PC. Three and four players, and Windows with Linux, have only been tried with several copies on one PC. Two headsets can't play together yet, and nobody has tried it over the internet.
+- When you play together on the Quest 3 in your own room, everything is in the 3D window. The miniature on the table is only there when you play alone.
 - Playing over the network isn't encrypted, and whoever is in your home network can join while you wait for friends.
 - The tablet finds bare hands by itself, with a model from Google that's part of the app. That's why it has 22 MB now. Sleeves and most other things are still covered by the miniature. The button "Hands" switches it off.
 - If the tablet has Google Play Services for AR, the app uses that to follow its movement. On a weak 2.4 GHz Wi-Fi the miniature can stand still or vanish for a moment.

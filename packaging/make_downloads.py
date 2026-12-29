@@ -156,10 +156,10 @@ def licenses(build):
     share, deps = os.path.join(build, "vcpkg", "installed", "x64-windows-static", "share"), os.path.join(build, "_deps")
     found = [("libultraship", os.path.join(REPO, "libultraship", "LICENSE")),
              ("Fast3D, the renderer in libultraship", os.path.join(REPO, "libultraship", "src", "graphic", "Fast3D", "LICENSE.txt")),
-             ("Torch", os.path.join(REPO, "tools", "Torch", "LICENSE")),
-             ("StormLib", os.path.join(REPO, "tools", "Torch", "lib", "StormLib", "LICENSE"))]
-    for n in ("bzip2", "fmt", "glew", "jsoncpp", "libogg", "libpng", "libvorbis", "libzip", "nlohmann-json", "openxr-loader", "sdl2",
-              "spdlog", "tinyxml2", "zlib"):
+             ("Torch", os.path.join(REPO, "tools", "Torch", "LICENSE"))]
+    # (Torch's StormLib isn't built in, and nothing uses vcpkg's libpng)
+    for n in ("bzip2", "fmt", "glew", "jsoncpp", "libogg", "libvorbis", "libzip", "nlohmann-json", "openxr-loader", "sdl2", "spdlog",
+              "tinyxml2", "zlib"):
         found.append((n, os.path.join(share, n, "copyright")))
     for n, f in (("dr_libs", "LICENSE"), ("imgui", "LICENSE.txt"), ("prism", "LICENSE"), ("threadpool", "LICENSE.txt"), ("yaml-cpp", "LICENSE")):
         found.append((n, os.path.join(deps, n + "-src", f)))
@@ -167,8 +167,12 @@ def licenses(build):
            ("stb_image", "Public domain (or MIT), by Sean Barrett, https://github.com/nothings/stb\n"),
            ("sse2neon", "MIT license, https://github.com/DLTcollab/sse2neon (only in the app for the Quest)\n"),
            ("portable-file-dialogs", "WTFPL, by Sam Hocevar, https://github.com/samhocevar/portable-file-dialogs\n"),
-           ("Zstandard", "BSD license, https://github.com/facebook/zstd (only in the Linux version, which holds the text itself, in\n"
-            "usr/share/doc/libzstd1)\n")]
+           ("Zstandard, libbsd, libmd, libXau and libXdmcp", "Only in the Linux version, which holds the license texts itself: start\n"
+            "\"starship.appimage --appimage-extract\" and look into squashfs-root/usr/share/doc.\n"
+            "Zstandard: BSD license, https://github.com/facebook/zstd\n"
+            "libbsd: BSD, ISC and similar licenses, https://libbsd.freedesktop.org\n"
+            "libmd: BSD, ISC and similar licenses, https://www.hadrons.org/software/libmd\n"
+            "libXau, libXdmcp: MIT license of The Open Group, https://gitlab.freedesktop.org/xorg/lib\n")]
     # Single files in Torch and libultraship. Some have their license at the top, the others name one
     torch, general = os.path.join(REPO, "tools", "Torch", "lib"), os.path.join(REPO, "packaging", "licenses")
     own += [("CLI11", from_header(os.path.join(torch, "CLI11.hpp"), "CLI11 2.3.2 Copyright", "POSSIBILITY OF SUCH DAMAGE.") + "\n"),

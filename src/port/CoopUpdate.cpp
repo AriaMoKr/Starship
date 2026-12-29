@@ -5,7 +5,8 @@
 //   Yes    - Windows: downloads the release's *Setup.exe, checks it against the checksum GitHub lists for it, starts it
 //            with /UPDATE, and closes the game; the installer waits for the game to exit, updates it in place
 //            (settings, saves and the extracted game data are kept), and starts it again. Steam Deck / Linux (Proton),
-//            or a release without a checksum: opens the release page instead.
+//            or a release without a Setup.exe (this fork's have none) or without its checksum: opens the release page
+//            instead.
 //   No     - asks again next time.
 //   Cancel - skips that version (asks again when a newer one comes out).
 // Nothing is shown when there's no update or GitHub can't be reached (or the repository is still private).
@@ -258,16 +259,15 @@ void CheckForUpdate(bool manual) {
 
     std::wstring msg = L"A new version is available: " + Widen(name) + L"\n(you have " COOP_VERSION_LABEL L")\n\n";
     if (!canInstall) {
-        msg += L"Open the download page now?\n\n";
-        if (wine) {
-            msg += L"On Steam Deck / Linux, download the Steam Deck package there and run its install.sh again; "
-                   L"your settings and saves are kept.\n\n";
-        }
+        msg += L"Open the download page now? Get the zip for Windows there and unpack it over this game's folder. Your "
+               L"settings, saves and game data are kept.\n\n"
+               L"Yes = open the page\n";
     } else {
         msg += L"Update now? The game closes, updates itself (your settings, saves and game data are kept) and "
-               L"starts again.\n\n";
+               L"starts again.\n\n"
+               L"Yes = update now\n";
     }
-    msg += L"Yes = update now     No = remind me next time     Cancel = skip this version";
+    msg += L"No = remind me next time\nCancel = skip this version";
 
     int answer = MessageBoxW(nullptr, msg.c_str(), L"" COOP_PRODUCT_NAME L" - update available",
                              MB_YESNOCANCEL | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
