@@ -1889,6 +1889,8 @@ extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
 
 #else
 
+#include "port/handheld/Handheld.h"
+
 extern "C" bool VR_IsActive(void) {
     return false;
 }
@@ -1904,8 +1906,13 @@ extern "C" int32_t VR_VirtualGamepadId(void) {
     return -1;
 }
 
+// (@mobile: on a phone or tablet the game pauses while the menu is open, as in the headset)
 extern "C" bool VR_MenuOpen(void) {
+#ifdef HANDHELD
+    return Handheld::MenuOpen();
+#else
     return false;
+#endif
 }
 
 extern "C" bool VR_PhotoButton(void) {
@@ -1959,11 +1966,14 @@ void* GetMirrorTexture(int*, int*) {
     return nullptr;
 }
 bool MenuOpen() {
-    return false;
+    return VR_MenuOpen();
 }
 void OpenMenu() {
 }
 void CloseMenu() {
+#ifdef HANDHELD
+    Handheld::CloseMenu();
+#endif
 }
 void ShowNote(double) {
 }

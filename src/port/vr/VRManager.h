@@ -14,8 +14,8 @@
 #include "VRShows.h"
 
 // @quest: the game runs on the headset itself: there is no monitor, nor other players on one. (A PC build with VR_OPENGL
-// does as if, to try the Quest's way of drawing there)
-#if defined(__ANDROID__) || defined(VR_OPENGL)
+// does as if, to try the Quest's way of drawing there. The app for phones and tablets has no VR: HANDHELD)
+#if (defined(__ANDROID__) && defined(ENABLE_VR)) || defined(VR_OPENGL)
 #define VR_STANDALONE 1
 #endif
 

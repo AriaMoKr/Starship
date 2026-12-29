@@ -8,9 +8,13 @@
 #include "macros.h"
 #include <libultraship/libultraship.h>
 #include "port/vr/VRManager.h"
+#include "port/handheld/Handheld.h"
 #include "port/net/CoopNet.h"
 
 extern "C" bool gCoopRestartAfterExit;
+#ifdef HANDHELD
+extern "C" float gLusUiScale; // (libultraship's Gui.cpp)
+#endif
 extern "C" void SaveState_Request(int what);
 
 namespace Notification {
@@ -88,6 +92,9 @@ static void CoopRestartTick() {
 // @vrcoop: nor in VR. In the headset's menu the trigger is the mouse button, so two quick pulls beside the menu would do
 // it, and the game would restart for everybody.
 static void CoopDoubleTapPlayers() {
+#ifdef HANDHELD
+    return; // @mobile: (a finger on the screen isn't meant for this)
+#endif
     if (VR::IsActive() || CoopNet_IsOn() || !CVarGetInteger("gCoopDoubleTap", 1) ||
         !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         return;
@@ -134,7 +141,13 @@ void Window::Draw() {
     CoopRestartTick();
     auto vp = ImGui::GetMainViewport();
 
+#ifdef HANDHELD
+    const float margin = 30.0f + Handheld::ScreenInset(); // @mobile: (beside a camera in the screen, and under the buttons at the top)
+    const float top = 54.0f * gLusUiScale;
+#else
     const float margin = 30.0f;
+    const float top = margin;
+#endif
     const float padding = 10.0f;
 
     int position = CVarGetInteger("gNotifications.Position", 0);
@@ -143,10 +156,10 @@ void Window::Draw() {
     ImVec2 basePosition;
     switch (position) {
         case 0: // Top Left
-            basePosition = ImVec2(vp->Pos.x + margin, vp->Pos.y + margin);
+            basePosition = ImVec2(vp->Pos.x + margin, vp->Pos.y + top);
             break;  
         case 1: // Top Right
-            basePosition = ImVec2(vp->Pos.x + vp->Size.x - margin, vp->Pos.y + margin);
+            basePosition = ImVec2(vp->Pos.x + vp->Size.x - margin, vp->Pos.y + top);
             break;
         case 2: // Bottom Left
             basePosition = ImVec2(vp->Pos.x + margin, vp->Pos.y + vp->Size.y - margin);
@@ -186,7 +199,12 @@ void Window::Draw() {
             ImGuiWindowFlags_NoScrollbar
         );
 
-        ImGui::SetWindowFontScale(CVarGetFloat("gNotifications.Size", 1.8f)); // Make this adjustable
+#ifdef HANDHELD
+        const float size = 1.15f; // @mobile: (the letters there are large already)
+#else
+        const float size = 1.8f;
+#endif
+        ImGui::SetWindowFontScale(CVarGetFloat("gNotifications.Size", size)); // Make this adjustable
 
         ImVec2 notificationPos;
         switch (position) {

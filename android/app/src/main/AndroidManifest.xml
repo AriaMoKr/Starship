@@ -16,7 +16,7 @@
     <!-- Only for the home network, and only when it's switched on in the menu: @ar: the live view on a tablet, @lan: playing
          together with friends -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- @lan: to hear friends who look for a game to join, and to keep the Wi-Fi quick then (StarshipActivity.keepWiFiAwake) -->
+    <!-- @lan: to hear friends who look for a game to join, and to keep the Wi-Fi quick then (GameActivity.keepWiFiAwake) -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- @ar: and for that the headset's cameras find the printed markers on the table. The headset asks the player first. Nothing

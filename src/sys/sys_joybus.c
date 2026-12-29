@@ -1,5 +1,6 @@
 #include "sys.h"
 #include "port/net/CoopNet.h"
+#include "port/handheld/TouchPad.h"
 
 OSContPad gControllerHold[4];
 OSContPad gControllerPress[4];
@@ -106,6 +107,9 @@ void Controller_ReadData(void) {
     } else {
         osContStartReadData(&gSerialEventQueue);
         osContGetReadData(sNextController);
+#ifdef HANDHELD
+        TouchPad_Read(&sNextController[0]); // @mobile: the buttons on the screen
+#endif
     }
     // @lan: what this copy's own player presses goes out to the others now, one step before it's used. (Test pilots think
     // for all players in every copy, so that they stay the same everywhere; only the own one's buttons count)

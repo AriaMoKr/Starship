@@ -1,0 +1,107 @@
+// The game as an app for phones and tablets, with a gamepad or by touch (see ../README.md). Nothing of the headset's app is in it
+plugins {
+    id 'com.android.application'
+}
+
+def repoRoot = file('../..')
+def assetsDir = layout.buildDirectory.dir('generated/game-assets')
+// The same version as the PC game: 1.1 gives the code 10100, 1.1.2 gives 10102 (a device only takes higher ones)
+def coopVersion = (new File(repoRoot, 'include/coop_version.h').text =~ /(?m)^#define COOP_VERSION "([\d.]+)"/)[0][1]
+def coopVersionCode = (coopVersion.tokenize('.')*.toInteger() + [0, 0, 0]).take(3).inject(0) { code, part -> code * 100 + part }
+
+// The app holds starship.o2r, the port's own files, and the lists that it reads a ROM by (config.yml and assets/yaml). It never holds
+// sf64.o2r: the app makes that on the device, from the player's own ROM
+def copyAssets = tasks.register('copyAssets', Copy) {
+    from(repoRoot) {
+        include 'starship.o2r'
+    }
+    from(new File(repoRoot, 'packaging')) {
+        include 'THIRD-PARTY-LICENSES.txt'
+    }
+    into(assetsDir)
+    into('recipes') {
+        from(repoRoot) {
+            include 'config.yml', 'assets/yaml/us/**'
+        }
+    }
+    doFirst {
+        delete assetsDir
+        if (!new File(repoRoot, 'starship.o2r').exists()) {
+            throw new GradleException('starship.o2r is missing in the main folder. The PC build makes it: ' +
+                                      'cmake --build <build folder> --target GeneratePortO2R')
+        }
+    }
+}
+
+android {
+    namespace 'io.github.ariamokr.starship.mobile'
+    compileSdk 35
+    ndkVersion '27.3.13750724'
+
+    defaultConfig {
+        // The device knows the app, its saves and its settings by this name: it must never change
+        applicationId 'io.github.ariamokr.starship.mobile'
+        minSdk 29
+        targetSdk 34
+        versionCode coopVersionCode
+        versionName coopVersion
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DUSE_OPENGLES=ON', '-DANDROID_HEADSET=OFF'
+                abiFilters 'arm64-v8a'
+                // Keeps this computer's folder names out of the app
+                def prefixMap = "-ffile-prefix-map=${repoRoot.absolutePath.replace('\\', '/')}=.".toString()
+                cFlags prefixMap
+                cppFlags prefixMap
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += assetsDir
+            java.srcDirs += '../game/java' // (the game's start and end, and SDL's part: the headset's app has them, too)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress 'o2r'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // For installing it without a store: signed with the debug key of the computer that builds it. The device takes an
+            // update only from the same key
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true // (packed: that makes the download smaller)
+        }
+    }
+
+    lint {
+        disable 'ExpiredTargetSdkVersion', 'OldTargetApi', 'LockedOrientationActivity', 'SourceLockedOrientationActivity', 'SetTextI18n',
+                'HardcodedText'
+        checkReleaseBuilds false
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn copyAssets
+}

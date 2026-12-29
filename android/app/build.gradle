@@ -65,7 +65,9 @@ android {
     sourceSets {
         main {
             assets.srcDirs += assetsDir
-            java.srcDirs += '../markers/java' // (what finds the live view's printed markers: the tablet's app has it, too)
+            // The game's start and end with SDL's part, which the app for phones has, too, and what finds the live view's printed
+            // markers, as in the tablet's app
+            java.srcDirs += ['../game/java', '../markers/java']
         }
     }
 

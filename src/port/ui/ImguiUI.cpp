@@ -1,4 +1,6 @@
 #include "ImguiUI.h"
+#include "port/handheld/Handheld.h"
+#include "port/handheld/TouchPad.h"
 #include "UIWidgets.h"
 #include "ResolutionEditor.h"
 
@@ -30,6 +32,12 @@ extern "C" {
 #include <sf64context.h>
 }
 
+// @mobile: what the headset itself and a phone or tablet have in common: there's no window, no keyboard, and one way each for the
+// picture and the sound
+#if defined(VR_STANDALONE) || defined(HANDHELD)
+#define ON_DEVICE 1
+#endif
+
 namespace GameUI {
 std::shared_ptr<GameMenuBar> mGameMenuBar;
 std::shared_ptr<Ship::GuiWindow> mConsoleWindow;
@@ -45,6 +53,12 @@ void SetupGuiElements() {
     auto& style = ImGui::GetStyle();
     style.FramePadding = ImVec2(4.0f, 6.0f);
     style.ItemSpacing = ImVec2(8.0f, 6.0f);
+#ifdef HANDHELD
+    // @mobile: for a finger
+    style.FramePadding = ImVec2(6.0f, 10.0f);
+    style.GrabMinSize = 20.0f;
+    style.ScrollbarSize = 18.0f;
+#endif
     style.Colors[ImGuiCol_MenuBarBg] = UIWidgets::Colors::DarkGray;
 
     mGameMenuBar = std::make_shared<GameMenuBar>("gOpenMenuBar", CVarGetInteger("gOpenMenuBar", 0));
@@ -53,6 +67,8 @@ void SetupGuiElements() {
     if (gui->GetMenuBar() && !gui->GetMenuBar()->IsVisible()) {
 #if defined(__SWITCH__) || defined(__WIIU__)
         Notification::Emit({ .message = "Press - to access enhancements menu", .remainingTime = 10.0f });
+#elif defined(HANDHELD)
+        Notification::Emit({ .message = "The menu is behind the button at the top, or \"back\" on a gamepad", .remainingTime = 8.0f });
 #elif !defined(VR_STANDALONE) // @quest: the headset shows notes like this only in the menu itself
         Notification::Emit({ .message = "Press F1 to access enhancements menu", .remainingTime = 10.0f });
 #endif
@@ -81,6 +97,11 @@ void SetupGuiElements() {
 
     mAdvancedResolutionSettingsWindow = std::make_shared<AdvancedResolutionSettings::AdvancedResolutionSettingsWindow>("gAdvancedResolutionEditorEnabled", "Advanced Resolution Settings");
     gui->AddGuiWindow(mAdvancedResolutionSettingsWindow);
+#ifdef HANDHELD
+    auto touchPad = std::make_shared<TouchPad::Window>("", true, "Buttons on the screen");
+    gui->AddGuiWindow(touchPad);
+    touchPad->Show();
+#endif
     mNotificationWindow = std::make_shared<Notification::Window>("gNotifications", "Notifications Window");
     gui->AddGuiWindow(mNotificationWindow);
     mNotificationWindow->Show();
@@ -326,7 +347,7 @@ void DrawSettingsMenu(){
                 Audio_SetVolume(AUDIO_TYPE_SFX, (u8) val);
             }
 
-#ifndef VR_STANDALONE // @quest: the headset has one kind of sound output, in stereo
+#ifndef ON_DEVICE // @quest: the headset has one kind of sound output, in stereo
             static std::unordered_map<Ship::AudioBackend, const char*> audioBackendNames = {
                     { Ship::AudioBackend::WASAPI, "Windows Audio Session API" },
                     { Ship::AudioBackend::SDL, "SDL" },
@@ -374,7 +395,7 @@ void DrawSettingsMenu(){
             ImGui::EndMenu();
         }
         
-#ifdef VR_STANDALONE
+#ifdef ON_DEVICE
         // @quest: only what the game data already has: more languages are added on a PC
         if (!GameEngine::HasVersion(SF64_VER_JP) &&
             (GameEngine::HasVersion(SF64_VER_EU) || GameEngine::HasVersion(SF64_VER_EU_SPA))) {
@@ -420,12 +441,21 @@ void DrawSettingsMenu(){
         
         UIWidgets::Spacer(0);
 
+#ifdef HANDHELD
+        TouchPad::DrawMenu();
+
+        UIWidgets::Spacer(0);
+#endif
+
         if (UIWidgets::BeginMenu("Controller")) {
+#ifdef HANDHELD
+            ImGui::Dummy(ImVec2(220.0f, 0.0f));
+#endif
             UIWidgets::WindowButton("Controller Mapping", "gInputEditorWindow", GameUI::mInputEditorWindow);
 
             UIWidgets::Spacer(0);
 
-#ifndef VR_STANDALONE // @quest: the headset's menu has a pointer
+#ifndef ON_DEVICE // @quest: the headset's menu has a pointer
             UIWidgets::CVarCheckbox("Menubar Controller Navigation", "gControlNav", {
                 .tooltip = "Allows controller navigation of the SOH menu bar (Settings, Enhancements,...)\nCAUTION: This will disable game inputs while the menubar is visible.\n\nD-pad to move between items, A to select, and X to grab focus on the menu bar\n\nIt does nothing in VR, where the headset has a menu of its own"
             });
@@ -443,10 +473,24 @@ void DrawSettingsMenu(){
 
     ImGui::SetCursorPosY(0.0f);
     if (UIWidgets::BeginMenu("Graphics")) {
-#ifndef VR_STANDALONE // @quest: about the game's window; the headset's picture is in the VR menu
+#ifndef ON_DEVICE // @quest: about the game's window; the headset's picture is in the VR menu
         UIWidgets::WindowButton("Resolution Editor", "gAdvancedResolutionEditorEnabled", GameUI::mAdvancedResolutionSettingsWindow);
 
         UIWidgets::Spacer(0);
+#endif
+#ifdef HANDHELD
+        UIWidgets::CVarSliderFloat("Size of the menu", "gMobile.MenuSize", 0.7f, 1.6f, 1.0f, {
+            .format = "%.2f",
+            .step = 0.05f,
+        });
+        if (UIWidgets::CVarSliderFloat("Resolution", "gInternalResolution", 0.4f, 1.0f, 1.0f, {
+            .tooltip = "The share of the screen's own resolution that the game is drawn in. Less makes it faster, and the battery "
+                       "lasts longer",
+            .format = "%.2f",
+            .step = 0.05f,
+        })) {
+            Ship::Context::GetInstance()->GetWindow()->SetResolutionMultiplier(CVarGetFloat("gInternalResolution", 1.0f));
+        }
 #endif
 
         // Previously was running every frame, and nothing was setting it? Maybe a bad copy/paste?
@@ -455,14 +499,19 @@ void DrawSettingsMenu(){
 #ifndef __WIIU__
 #ifndef VR_STANDALONE // @quest: (as above)
         UIWidgets::CVarCheckbox("Auto resolution (keep 60 FPS)", "gAutoResolution", {
+#ifdef HANDHELD
+            .tooltip = "When there are fewer than 60 pictures a second, the resolution goes down a little at a time until "
+                       "they're back at 60 (no lower than 720p). The setting above stays as it is",
+#else
             .tooltip = "When the game window drops below 60 frames a second, its resolution goes down a little at a "
                        "time until it's back at 60 (no lower than 720p). Your Internal Resolution setting isn't "
                        "changed. In VR the headset's frames count instead, and the headset keeps its resolution unless "
                        "the window is already at 720p",
+#endif
             .defaultValue = true,
         });
 #endif
-#ifdef VR_STANDALONE // @quest: the headset's graphics chip has no more than 4
+#ifdef ON_DEVICE // @quest: the headset's graphics chip has no more than 4
         if (UIWidgets::CVarSliderInt("MSAA: %d", "gMSAAValue", 1, 4, 1, {
             .tooltip = "Smoother edges, with 2 or 4 samples for every pixel. Costs speed"
         })) {
@@ -486,7 +535,7 @@ void DrawSettingsMenu(){
                        "distance, instead of popping in. It's a fine dither pattern, not see-through blending, so "
                        "nothing ever shows through anything else. Enemies and other objects are not faded."
         });
-#ifdef VR_STANDALONE
+#ifdef ON_DEVICE
         UIWidgets::CVarCombobox("Ground flicker fix", "gZFightingMode", groundFlickerModes, {
             .tooltip = "Keeps flat details on the ground (roads, markings) from flickering against it",
             .defaultIndex = 1,
@@ -496,7 +545,11 @@ void DrawSettingsMenu(){
 #ifndef VR_STANDALONE // @quest: about the game's window (the headset has its own refresh rate, in the VR menu)
         { // FPS Slider
             const int minFps = 30;
+#ifdef HANDHELD
+            static int maxFps = 144;
+#else
             static int maxFps = 360;
+#endif
             int currentFps = 0;
         #ifdef __WIIU__
             UIWidgets::Spacer(0);
@@ -574,6 +627,7 @@ void DrawSettingsMenu(){
         UIWidgets::PaddedEnhancementCheckbox("Match Refresh Rate", "gMatchRefreshRate", true, false);
         UIWidgets::Tooltip("Matches interpolation value to the refresh rate of your display.");
 
+#ifndef HANDHELD
         if (Ship::Context::GetInstance()->GetWindow()->GetWindowBackend() == Ship::WindowBackend::FAST3D_DXGI_DX11) {
             UIWidgets::PaddedEnhancementCheckbox("Render parallelization","gRenderParallelization", true, false, {}, {}, {}, true);
             UIWidgets::Tooltip(
@@ -633,6 +687,7 @@ void DrawSettingsMenu(){
             UIWidgets::PaddedEnhancementCheckbox("Allow multi-windows", "gEnableMultiViewports", true, false, false, "", UIWidgets::CheckboxGraphics::Cross, true);
             UIWidgets::Tooltip("Allows windows to be able to be dragged off of the main game window. Requires a reload to take effect.");
         }
+#endif // HANDHELD
 #endif
 
         UIWidgets::PaddedEnhancementCheckbox("Enable Alternative Assets", "gEnhancements.Mods.AlternateAssets");
@@ -690,7 +745,12 @@ static void ResetOrQuit(bool reset) {
 }
 
 static void AskOrDo(bool reset) {
-    if (VR::IsActive()) {
+#ifdef HANDHELD
+    const bool ask = true; // @mobile: (a finger easily hits the wrong line)
+#else
+    const bool ask = VR::IsActive();
+#endif
+    if (ask) {
         sAskReset = reset;
         sAskNow = true;
     } else {
@@ -740,17 +800,39 @@ static void DrawQuestion() {
     ImGui::EndPopup();
 }
 
+extern "C" void SaveState_Request(int what);
+extern "C" bool SaveState_Have(void);
+
 void DrawGameMenu() {
     if (UIWidgets::BeginMenu("Starship")) {
 #ifdef VR_STANDALONE
         ImGui::TextDisabled(COOP_PRODUCT_NAME " " COOP_VERSION_LABEL ", on the headset itself");
+        if (UIWidgets::MenuItem("Reset")) {
+#elif defined(HANDHELD)
+        ImGui::TextDisabled(COOP_PRODUCT_NAME " " COOP_VERSION_LABEL);
+        if (UIWidgets::MenuItem("Back to the game")) {
+            VR::CloseMenu();
+        }
+        // (a game together goes on with everybody's buttons: nobody can take it back to an earlier moment)
+        ImGui::BeginDisabled((gGameState != GSTATE_PLAY) || CoopNet_IsOn());
+        if (UIWidgets::MenuItem("Keep this moment")) {
+            SaveState_Request(1);
+            VR::CloseMenu();
+        }
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!SaveState_Have() || CoopNet_IsOn());
+        if (UIWidgets::MenuItem("Go back to that moment")) {
+            SaveState_Request(2);
+            VR::CloseMenu();
+        }
+        ImGui::EndDisabled();
         if (UIWidgets::MenuItem("Reset")) {
 #else
         if (UIWidgets::MenuItem("Reset", "F4")) {
 #endif
             AskOrDo(true);
         }
-#if !defined(__SWITCH__) && !defined(__WIIU__) && !defined(VR_STANDALONE)
+#if !defined(__SWITCH__) && !defined(__WIIU__) && !defined(ON_DEVICE)
 
         if (UIWidgets::MenuItem("Toggle Fullscreen", "F11")) {
             Ship::Context::GetInstance()->GetWindow()->ToggleFullscreen();
@@ -1255,7 +1337,7 @@ static void DrawPfxLights() {
     }
 }
 
-#ifdef VR_STANDALONE
+#ifdef ON_DEVICE
 // @quest: of the post effects, OpenGL ES has the lights only
 void DrawPostFxMenu() {
     if (UIWidgets::BeginMenu("Lights")) {
@@ -1480,8 +1562,13 @@ static void DrawNetMenu() {
                 }
                 break;
             case Net::State::Hosting:
+#ifdef HANDHELD
+                ImGui::TextWrapped("Waiting for friends. They open \"Play over the network\" too (on a PC it's in the Co-op menu) and "
+                                   "choose \"Look for a friend's game\".");
+#else
                 ImGui::TextWrapped("Waiting for friends. On their PC they open Co-op, Play over the network, and choose "
                                    "\"Look for a friend's game\".");
+#endif
                 players();
                 if (!net.own.empty()) {
                     ImGui::TextDisabled("Your address, if they don't find you:");
@@ -1506,7 +1593,9 @@ static void DrawNetMenu() {
                 }
                 break;
             case Net::State::Looking: {
+#ifndef HANDHELD
                 static char sAddress[40] = "";
+#endif
                 if (net.found.empty()) {
                     ImGui::TextWrapped("Looking for games in your network...");
                     if (net.looksFor > 8.0) {
@@ -1526,12 +1615,22 @@ static void DrawNetMenu() {
                                                                : game.why.c_str());
                 }
                 UIWidgets::Spacer(0);
+#ifdef HANDHELD
+                if (ImGui::Button("Type its address")) {
+                    Handheld::AskText("The address of your friend's game", "192.168.", [](const std::string& address) {
+                        if (!address.empty()) {
+                            Net::Join(address);
+                        }
+                    });
+                }
+#else
                 ImGui::SetNextItemWidth(170.0f);
                 ImGui::InputTextWithHint("##address", "or its address: 192.168...", sAddress, sizeof(sAddress));
                 ImGui::SameLine();
                 if (ImGui::Button("Join")) {
                     Net::Join(sAddress);
                 }
+#endif
                 if (ImGui::Button("Stop")) {
                     Net::Leave();
                 }
@@ -1567,7 +1666,7 @@ static void DrawNetMenu() {
     ImGui::EndMenu();
 }
 
-#ifndef VR_STANDALONE // @quest: 3D TVs, players on a monitor, the updater and save states are the PC's
+#ifndef ON_DEVICE // @quest: 3D TVs, players on a monitor, the updater and save states are the PC's
 static const char* stereoFormats[] = { "Side by side", "Top and bottom" };
 
 // Two players' screen layout: in the Co-op menu, and in the 3D menu
@@ -1647,9 +1746,6 @@ void DrawStereoMenu() {
         ImGui::EndMenu();
     }
 }
-
-extern "C" void SaveState_Request(int what);
-extern "C" bool SaveState_Have(void);
 
 void DrawCoopMenu() {
     if (UIWidgets::BeginMenu("Co-op")) {
@@ -1789,7 +1885,7 @@ void DrawCheatsMenu() {
                 .tooltip = "Press Down on the D-PAD to instantly self destruct."
             });
 #endif
-#ifndef VR_STANDALONE
+#ifndef ON_DEVICE
         UIWidgets::CVarCheckbox("Split-screen co-op", "gCoopSplitscreen", {
                 .tooltip = "Up to 4 players fly the campaign together (see the Co-op menu). "
                            "Takes effect when the next level starts."
@@ -1969,7 +2065,7 @@ void DrawDebugMenu() {
         UIWidgets::WindowButton("Stats", "gStatsEnabled", GameUI::mStatsWindow, {
             .tooltip = "Shows the stats window, with your FPS and frametimes, and the OS you're playing on"
         });
-#ifndef VR_STANDALONE // @quest: needs a keyboard
+#ifndef ON_DEVICE // @quest: needs a keyboard
         UIWidgets::WindowButton("Console", "gConsoleEnabled", GameUI::mConsoleWindow, {
             .tooltip = "Enables the console window, allowing you to input commands, type help for some examples"
         });
@@ -1980,7 +2076,20 @@ void DrawDebugMenu() {
 }
 
 void GameMenuBar::DrawElement() {
+#ifdef HANDHELD
+    // @mobile: the game behind the menu steps back a little, and the menu keeps clear of a camera in the screen
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(0, 0, 0, 110));
+    // (and the window where buttons are assigned fits the screen, whatever its size)
+    const float top = ImGui::GetFrameHeight() + 4.0f;
+    const float room = screen.x - Handheld::InsetLeft() - Handheld::InsetRight();
+    ImGui::SetWindowPos("Input Editor", ImVec2(Handheld::InsetLeft() + std::max(0.0f, (room - 760.0f) * 0.5f), top));
+    ImGui::SetWindowSize("Input Editor", ImVec2(std::min(room, 760.0f), screen.y - top - 4.0f));
+#endif
     if(ImGui::BeginMenuBar()){
+#ifdef HANDHELD
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + Handheld::InsetLeft());
+#endif
         DrawMenuBarIcon();
 
         DrawGameMenu();
@@ -2011,6 +2120,12 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 #endif
 
+#ifdef HANDHELD
+        DrawNetMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+#endif
+
         DrawCheatsMenu();
 
         ImGui::SetCursorPosY(0.0f);
@@ -2019,7 +2134,7 @@ void GameMenuBar::DrawElement() {
 
         ImGui::SetCursorPosY(0.0f);
 
-#ifndef VR_STANDALONE
+#ifndef ON_DEVICE
         DrawStereoMenu();
 
         ImGui::SetCursorPosY(0.0f);
@@ -2032,6 +2147,16 @@ void GameMenuBar::DrawElement() {
         ImGui::SetCursorPosY(0.0f);
 
         DrawDebugMenu();
+
+#ifdef HANDHELD
+        // (a way out for a finger, where one looks for it)
+        const float width = ImGui::GetFrameHeight() * 1.8f;
+        Handheld::TopRowNeeds(ImGui::GetCursorPosX() - Handheld::InsetLeft() + width);
+        ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - Handheld::InsetRight() - width, 0.0f));
+        if (ImGui::Button(ICON_FA_TIMES, ImVec2(width, 0.0f))) {
+            VR::CloseMenu();
+        }
+#endif
 
         ImGui::EndMenuBar();
     }

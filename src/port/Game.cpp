@@ -97,9 +97,9 @@ extern "C"
 int main(int argc, char *argv[]) {
 #endif
     GameEngine::Create();
-#ifdef VR_STANDALONE
+#if defined(VR_STANDALONE) || defined(HANDHELD)
     if (!GameEngine::HasGameData()) {
-        return 0; // @quest: the player has left the note that says so
+        return 0; // @quest: the player has read the note that says so
     }
 #endif
     Main_SetVIMode();

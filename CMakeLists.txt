@@ -380,6 +380,8 @@ include_directories(
 #                                      miniature can be seen from farther away
 #   libultraship-post-effects.patch    the post effects also work when one picture fills the window (one player, versus mode)
 #                                      without anti-aliasing: they need a frame of their own
+#   libultraship-mobile.patch          for phones and tablets: the menu as a panel on top of the picture, in the size that a finger
+#                                      needs, and the lights there too
 # The last patch that is already in shows how far this libultraship got; only the ones after it are applied.
 set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-coop-unleashed.patch
@@ -391,7 +393,8 @@ set(LUS_PATCHES
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-save-settings.patch
     ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-ar-fixes.patch
-    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-post-effects.patch)
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-post-effects.patch
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-mobile.patch)
 list(LENGTH LUS_PATCHES LUS_PATCH_COUNT)
 set(LUS_PATCHES_IN 0)
 set(LUS_PATCH_INDEX ${LUS_PATCH_COUNT})
@@ -441,10 +444,16 @@ if (WIN32)
         target_compile_definitions(${PROJECT_NAME} PRIVATE VR_OPENGL=1)
     endif()
 elseif (ANDROID)
-    # @quest: OpenXR on OpenGL ES. The loader comes with the app's Java part (android/app/build.gradle)
-    find_package(OpenXR CONFIG REQUIRED)
-    target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
+    option(ANDROID_HEADSET "The app for a headset. Off: the one for phones and tablets" ON)
+    if (ANDROID_HEADSET)
+        # @quest: OpenXR on OpenGL ES. The loader comes with the app's Java part (android/app/build.gradle)
+        find_package(OpenXR CONFIG REQUIRED)
+        target_link_libraries(${PROJECT_NAME} PRIVATE OpenXR::openxr_loader)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_VR=1)
+    else()
+        # @mobile: nothing of the headset's is in it, as on Linux (android/mobile/build.gradle)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE HANDHELD=1)
+    endif()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
@@ -532,7 +541,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
         android
         log
         EGL
-        mediandk # @ar: the video encoder, for the live view on a tablet
+        $<$<BOOL:${ANDROID_HEADSET}>:mediandk> # @ar: the video encoder, for the live view on a tablet
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
@@ -569,6 +578,23 @@ option(BUILD_STORMLIB "Build with StormLib support" OFF)
 option(BUILD_SM64 "Build with Super Mario 64 support" OFF)
 option(BUILD_MK64 "Build with Mario Kart 64 support" OFF)
 option(BUILD_FZERO "Build with F-Zero X support" OFF)
+# @coop: Torch, which reads the ROM, copied all of it for every piece that it found, and never looked at the copy. Without that, the
+# game's first start takes about a quarter of the time. It makes the same files, so a Torch that can't be patched does no harm
+set(TORCH_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/patches/torch-rom-copy.patch)
+execute_process(COMMAND git apply --reverse --check ${TORCH_PATCH}
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools/Torch
+                RESULT_VARIABLE TORCH_PATCH_ALREADY_APPLIED OUTPUT_QUIET ERROR_QUIET)
+if(NOT TORCH_PATCH_ALREADY_APPLIED EQUAL 0)
+    execute_process(COMMAND git apply --whitespace=nowarn ${TORCH_PATCH}
+                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools/Torch
+                    RESULT_VARIABLE TORCH_PATCH_RESULT)
+    if(TORCH_PATCH_RESULT EQUAL 0)
+        message(STATUS "Applied torch-rom-copy.patch to Torch")
+    else()
+        message(WARNING "Couldn't apply ${TORCH_PATCH} to Torch: it will read a ROM more slowly")
+    endif()
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TORCH_PATCH})
 add_subdirectory(tools/Torch)
 if(ANDROID)
     # Torch sets its own compile options: keep this computer's folder names out of the app here too

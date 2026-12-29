@@ -51,9 +51,9 @@ extern "C" void gSPInvalidateTexCache(Gfx* pkt, uintptr_t texAddr) {
             texAddr = (uintptr_t) res->GetRawPointer();
         }
     }
-#ifdef VR_STANDALONE
-    // @quest: the list is drawn for each eye of each picture, four to six times per game step, and with this command in it
-    // the texture would be prepared again every time. It's enough to forget the old one now: nothing is drawn before the
+#if defined(VR_STANDALONE) || defined(HANDHELD)
+    // @quest: the list is drawn for each eye of each picture, four to six times per game step (@mobile: once for each picture, two
+    // to four times), and with this command in it the texture would be prepared again every time. It's enough to forget the old one now: nothing is drawn before the
     // whole step is through
     if (texAddr != 0) {
         if (auto window = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow())) {

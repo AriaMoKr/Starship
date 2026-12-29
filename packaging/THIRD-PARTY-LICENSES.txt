@@ -1222,7 +1222,7 @@ Public domain (or MIT), by Sean Barrett, https://github.com/nothings/stb
 sse2neon
 ==============================================================================
 
-MIT license, https://github.com/DLTcollab/sse2neon (only in the app for the Quest)
+MIT license, https://github.com/DLTcollab/sse2neon (only in the Android apps)
 
 ==============================================================================
 portable-file-dialogs

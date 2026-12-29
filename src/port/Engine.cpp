@@ -42,6 +42,7 @@
 
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/vr/VRManager.h"
+#include "port/handheld/Handheld.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
@@ -108,7 +109,7 @@ GameEngine::GameEngine() {
 #endif
 
     std::vector<std::string> archiveFiles;
-#ifdef VR_STANDALONE
+#if defined(VR_STANDALONE) || defined(HANDHELD)
     // @quest: (a test flight has a folder of its own, but the game data is in the app's)
     const std::string main_path = Ship::Context::LocateFileAcrossAppDirs("sf64.o2r");
 #else
@@ -129,9 +130,10 @@ GameEngine::GameEngine() {
 
     if (std::filesystem::exists(main_path)) {
         archiveFiles.push_back(main_path);
-#ifdef VR_STANDALONE
+#if defined(VR_STANDALONE) || defined(HANDHELD)
     } else {
         // @quest: nothing can be extracted on the headset: Create says what is missing and where it goes
+        // @mobile: the app has read the ROM before it starts the game (SetupActivity.java)
     }
 #else
     } else if (std::filesystem::exists(installedRom) && GenAssetFileFromPath(installedRom)) {
@@ -185,6 +187,11 @@ GameEngine::GameEngine() {
     this->context->InitConsoleVariables(); // without this line the controldeck constructor failes in
                                            // ShipDeviceIndexMappingManager::UpdateControllerNamesFromConfig()
 
+#ifdef HANDHELD
+    this->context->GetConfig()->SetBool("Window.Fullscreen.Enabled", true); // (without it, the system's bars stay)
+    Handheld::BeforeWindow();
+#endif
+
     auto defaultMappings = std::make_shared<Ship::ControllerDefaultMappings>(
         // KeyboardKeyToButtonMappings - use built-in LUS defaults
         std::unordered_map<CONTROLLERBUTTONS_T, std::unordered_set<Ship::KbScancode>>(),
@@ -228,6 +235,9 @@ GameEngine::GameEngine() {
     // @quest: the headset's processor is less even; more sound waiting to be played keeps it from crackling (Starship-VR)
     const int32_t desiredBuffered = 2400;
     // The headset has two channels, and its menu no choice (a PC's settings file may ask for 5.1)
+    audioChannelsSetting = AudioChannelsSetting::audioStereo;
+#elif defined(HANDHELD)
+    const int32_t desiredBuffered = 2400; // @mobile: (as in the headset)
     audioChannelsSetting = AudioChannelsSetting::audioStereo;
 #else
     const int32_t desiredBuffered = 1680;
@@ -377,7 +387,7 @@ bool GameEngine::GenAssetFileFromPath(const std::string& romPath) {
     return extractor->GenerateOTR();
 }
 
-#ifdef VR_STANDALONE
+#if defined(VR_STANDALONE) || defined(HANDHELD)
 // @quest: whether the game data is there and can be read. (Voice packs in mods/ have a game version too, but only sound)
 bool GameEngine::HasGameData() {
     const auto archives = Ship::Context::GetInstance()->GetResourceManager()->GetArchiveManager()->GetArchives();
@@ -388,7 +398,9 @@ bool GameEngine::HasGameData() {
     }
     return false;
 }
+#endif
 
+#ifdef VR_STANDALONE
 // @quest: without the game data the game can't start. Says so in the headset, until the player quits
 static void VR_ShowGameDataNote() {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
@@ -419,6 +431,14 @@ void GameEngine::Create() {
         VR_ShowGameDataNote();
         return; // (and the program ends: Game.cpp)
     }
+#elif defined(HANDHELD)
+    if (!HasGameData()) {
+        // @mobile: the app makes sure that the file is there, but it can be damaged. Without it, the next start asks for the ROM
+        ShowMessage("The game data can't be read", "Start the game again and choose your ROM once more.");
+        std::error_code ignored;
+        std::filesystem::remove(Ship::Context::GetPathRelativeToAppDirectory("sf64.o2r"), ignored);
+        return;
+    }
 #endif
     instance->AudioInit();
     DisplayListPatch::Run();
@@ -429,7 +449,11 @@ void GameEngine::Create() {
 #endif
     PortEnhancements_Init();
     CoopUpdate_StartCheck(false); // @coop: offer newer releases from GitHub
+#ifdef HANDHELD
+    Handheld::AfterWindow();
+#else
     VR_StartIfAsked();
+#endif
 }
 
 // @vrcoop: which program answers when the game asks OpenXR for a headset
@@ -549,8 +573,8 @@ void GameEngine::Destroy() {
 #ifdef __SWITCH__
     Ship::Switch::Exit();
 #endif
-#ifdef VR_STANDALONE
-    // @quest: the app's process ends right after this (StarshipActivity.java), and a thread of its own writes the log
+#if defined(VR_STANDALONE) || defined(HANDHELD)
+    // @quest: the app's process ends right after this (GameActivity.java), and a thread of its own writes the log
     Ship::Context::GetInstance()->GetLogger()->flush();
 #endif
 }

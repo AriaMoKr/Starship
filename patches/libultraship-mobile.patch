@@ -1,0 +1,167 @@
+diff --git a/src/graphic/Fast3D/interpreter.cpp b/src/graphic/Fast3D/interpreter.cpp
+index 5fc7e5b..ec8cf2f 100644
+--- a/src/graphic/Fast3D/interpreter.cpp
++++ b/src/graphic/Fast3D/interpreter.cpp
+@@ -4617,8 +4617,13 @@ void Interpreter::StartFrame() {
+     mStereoStrength = mStereo ? std::clamp(CVarGetFloat("gStereoStrength", 0.4f), 0.0f, 1.0f) * 0.06f : 0.0f;
+     // @coop: post effects work on a frame, not on the window. When one picture filled the window (one player, versus mode) there was
+     // none, so they did nothing, and neither did the scanlines over split screen. With anti-aliasing there is one anyway. (Only
+-    // Direct3D 11 has these effects, and in the headset each eye has a frame)
+-    mPostFxFrame = CVarGetInteger("gPostFx", 0) && (mMsaaLevel <= 1) && (mRapi->GetNativeDevice() != nullptr) && !mVrEnabled;
++    // Direct3D 11 has all these effects, and OpenGL ES the lights. In the headset each eye has a frame)
++#ifdef USE_OPENGLES
++    const bool effects = CVarGetInteger("gPfxLights", 0) != 0;
++#else
++    const bool effects = mRapi->GetNativeDevice() != nullptr;
++#endif
++    mPostFxFrame = CVarGetInteger("gPostFx", 0) && effects && (mMsaaLevel <= 1) && !mVrEnabled;
+ 
+     mWapi->GetDimensions(&mGfxCurrentWindowDimensions.width, &mGfxCurrentWindowDimensions.height, &mCurWindowPosX,
+                          &mCurWindowPosY);
+diff --git a/src/window/gui/Gui.cpp b/src/window/gui/Gui.cpp
+index 820c94f..e0afae2 100644
+--- a/src/window/gui/Gui.cpp
++++ b/src/window/gui/Gui.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <cmath>
+ #include <cstring>
++#include <filesystem>
+ #include <utility>
+ #include <string>
+ #include <vector>
+@@ -56,6 +57,9 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARA
+ // @vrcoop: Auto resolution (the game lowers this when the monitor drops below 60 fps)
+ extern "C" {
+ float gLusAutoResolutionScale = 1.0f;
++// @mobile: on a phone or tablet: how many pixels one of a PC's is there, for the menus. The game sets it before the window is
++// made. (0: on anything else)
++float gLusUiScale = 0.0f;
+ }
+ 
+ namespace Ship {
+@@ -121,9 +125,18 @@ void Gui::Init(GuiWindowInitData windowImpl) {
+     mImGuiIo->ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NoMouseCursorChange;
+ 
+     // Add Font Awesome and merge it into the default font.
+-    mImGuiIo->Fonts->AddFontDefault();
+     // This must match the default font size, which is 13.0f.
+     float baseFontSize = 13.0f;
++    // @mobile: the system's own font, made in the size that it's shown in
++    const char* systemFont = "/system/fonts/Roboto-Regular.ttf";
++    if ((gLusUiScale > 0.0f) && std::filesystem::exists(systemFont)) {
++        baseFontSize = roundf(16.0f * gLusUiScale);
++        mImGuiIo->Fonts->AddFontFromFileTTF(systemFont, baseFontSize);
++    } else {
++        ImFontConfig config;
++        config.SizePixels = baseFontSize = (gLusUiScale > 0.0f) ? roundf(13.0f * gLusUiScale) : 13.0f;
++        mImGuiIo->Fonts->AddFontDefault((gLusUiScale > 0.0f) ? &config : nullptr);
++    }
+     // FontAwesome fonts need to have their sizes reduced by 2.0f/3.0f in order to align correctly
+     float iconFontSize = baseFontSize * 2.0f / 3.0f;
+     static const ImWchar sIconsRanges[] = { ICON_MIN_FA, ICON_MAX_16_FA, 0 };
+@@ -135,9 +148,11 @@ void Gui::Init(GuiWindowInitData windowImpl) {
+                                                           &iconsConfig, sIconsRanges);
+ 
+ #if defined(__ANDROID__)
+-    // Scale everything by 2 for Android
+-    ImGui::GetStyle().ScaleAllSizes(2.0f);
+-    mImGuiIo->FontGlobalScale = 2.0f;
++    if (gLusUiScale <= 0.0f) {
++        // Scale everything by 2 for Android
++        ImGui::GetStyle().ScaleAllSizes(2.0f);
++        mImGuiIo->FontGlobalScale = 2.0f;
++    }
+ #endif
+ 
+     auto imguiIniPath = Context::GetPathRelativeToAppDirectory("imgui.ini");
+@@ -585,6 +600,9 @@ void Gui::DrawMenu() {
+ 
+     for (auto& windowIter : mGuiWindows) {
+         windowIter.second->Update();
++        if ((gLusUiScale > 0.0f) && (mPanel != nullptr)) {
++            continue; // @mobile: they are in the panel that lies on top
++        }
+         windowIter.second->Draw();
+     }
+ 
+@@ -832,6 +850,9 @@ void Gui::EndDraw() {
+     DrawGame();
+     // End the frame
+     EndFrame();
++    if (mOnTop) {
++        mOnTop();
++    }
+     // Draw the ImGui floating windows.
+     DrawFloatingWindows();
+     // Check if the CVars need to be saved, and do it if so.
+@@ -844,7 +865,8 @@ void Gui::EndDraw() {
+ // the game's picture on the monitor was new in every frame, so it took the focus and closed any menu that had just been
+ // opened, and it wasn't shown yet, so the other players saw grey. The pointer also started from the window's place on the
+ // desktop, and the monitor's mouse moved it. Now the monitor doesn't notice the panel, and doesn't show its menu.
+-void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel) {
++void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel, float scale,
++                    bool showPointer) {
+     ImGuiBackendNewFrame(); // (the renderer's own things, the same for both)
+     ImGuiContext* monitor = ImGui::GetCurrentContext();
+     const ImGuiStyle style = ImGui::GetStyle();
+@@ -866,10 +888,12 @@ void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, b
+     io.BackendFlags = mImGuiIo->BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset;
+     io.BackendRendererUserData = mImGuiIo->BackendRendererUserData;
+     io.FontDefault = mImGuiIo->FontDefault;
+-    io.FontGlobalScale = mImGuiIo->FontGlobalScale;
++    // (on a phone the font was made in the size that it has with that scale)
++    io.FontGlobalScale = mImGuiIo->FontGlobalScale / ((gLusUiScale > 0.0f) ? gLusUiScale : 1.0f);
+     io.DisplaySize = ImVec2(width, height);
++    io.DisplayFramebufferScale = ImVec2(scale, scale);
+     io.DeltaTime = elapsed < 0.0001f ? 0.0001f : elapsed > 0.1f ? 0.1f : elapsed;
+-    io.MouseDrawCursor = true;
++    io.MouseDrawCursor = showPointer;
+     io.AddMousePosEvent(pointerX, pointerY);
+     io.AddMouseButtonEvent(ImGuiMouseButton_Left, pointerDown);
+     if (wheel != 0.0f) {
+@@ -904,6 +928,10 @@ void Gui::DrawPanel(float width, float height, float pointerX, float pointerY, b
+     CheckSaveCvars();
+ }
+ 
++void Gui::SetOnTop(std::function<void()> draw) {
++    mOnTop = std::move(draw);
++}
++
+ // @vrcoop: the panel was closed. The next one starts afresh, with no menu left open in it
+ void Gui::ClosePanel() {
+     if (mPanel == nullptr) {
+diff --git a/src/window/gui/Gui.h b/src/window/gui/Gui.h
+index b7bb911..31bd0d3 100644
+--- a/src/window/gui/Gui.h
++++ b/src/window/gui/Gui.h
+@@ -5,6 +5,7 @@
+ #include <imgui.h>
+ #include <imgui_internal.h>
+ #include <chrono>
++#include <functional>
+ #include <memory>
+ #include <string>
+ #include <map>
+@@ -78,8 +79,12 @@ class Gui {
+     void EndDraw();
+     // @vrcoop: draws the menus alone into the currently bound render target, for a floating panel in VR. The pointer is
+     // given in panel pixels.
+-    void DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel);
++    // @mobile: scale: how many of the target's pixels one of the panel's is, both ways
++    void DrawPanel(float width, float height, float pointerX, float pointerY, bool pointerDown, float wheel,
++                   float scale = 1.0f, bool showPointer = true);
+     void ClosePanel();
++    // @mobile: called when the window's picture is complete, before it's shown: what's drawn then lies on top of it
++    void SetOnTop(std::function<void()> draw);
+     void HandleWindowEvents(WindowEvent event);
+     void SaveConsoleVariablesNextFrame();
+     bool SupportsViewports();
+@@ -146,6 +151,7 @@ class Gui {
+     ImGuiContext* mPanel = nullptr;         // @vrcoop: the headset's menu, while it's open
+     std::chrono::steady_clock::time_point mPanelDrawn;
+     bool mGamepadMenuOff = false;
++    std::function<void()> mOnTop; // @mobile
+ 
+   private:
+     GuiWindowInitData mImpl;

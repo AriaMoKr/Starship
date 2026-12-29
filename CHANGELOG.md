@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- **The game as an app for Android phones and tablets,** without a headset, for Android 10 and newer. It makes its game data from your
+  own ROM on the device itself. You play with a gamepad, or by touch: the left thumb steers, the right one has the laser, bombs, boost
+  and brake, and a short tap on "Roll" does a barrel roll. Outside of the flight the buttons say what they do then: "Skip", "OK",
+  "Back". They go as soon as you use a gamepad. The menu is made for fingers and works with a gamepad, too, and the game waits for you
+  when you switch to another app. On a phone or tablet you can also play together with friends in your home network, at PCs or with a
+  Quest 3. How well it runs depends on the device; the resolution goes down by itself when it's too slow.
+- **The first start is much shorter:** reading your ROM takes about a quarter of the time (on one PC 12 seconds instead of 47).
 - **Co-op: Players 2 to 4 get what only Player 1 had,** in split screen and over the network:
   - The arrows at the edge of the picture show each player where the boss is (on Corneria and in Sector Y) and where the way goes on.
     Player 1's arrow to the boss went by somebody else's view.
@@ -23,8 +30,8 @@
   over split screen. In versus mode all four players get the effects now, not only Player 1.
 - **Playing together, in training:** everybody sees through Player 1's eyes there, but only Player 1 heard the pick-ups, lock-ons and
   alarms. Now everybody does.
-- **Playing together:** two games with the same version number can only join each other if they were built from the same sources.
-  This matters for test versions; those of one release always fit together.
+- **Playing together:** everybody needs v1.5. Two games with the same version number can only join each other if they were built from
+  the same sources, too. This matters for test versions; those of one release always fit together.
 - **Windows:** the question about a newer version says what Yes does: it opens the download page, where you get the zip. In the
   details of `Starship.exe` stands this version's number, not 2.0.0, and Windows calls the game by its name when it asks whether it
   may be reached from the network.

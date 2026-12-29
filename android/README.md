@@ -1,10 +1,13 @@
-# The game as an app for the Quest
+# The game as an app for the Quest, and for phones and tablets
 
-The same game as on the PC, running on the headset itself, without a PC. For the Quest 3; the Quest 2, Pro and 3S are
-allowed in the app but untested.
+Three apps are made from this folder:
 
-One player: the headset draws only the pilot who wears it, so split screen and its menu are left out. So are the ROM
-picker, the choice of renderer, save states and the update check.
+- **For the Quest 3:** the same game as on the PC, running on the headset itself, without a PC. Most of this page is about it. The
+  Quest 2, Pro and 3S are allowed in the app but untested. One player: the headset draws only the pilot who wears it, so split
+  screen and its menu are left out. So are the ROM picker, the choice of renderer, save states and the update check.
+- **For phones and tablets:** the same game without a headset, with a gamepad or by touch. See
+  [On a phone or tablet](#on-a-phone-or-tablet).
+- **The live view:** an extra for the Quest 3. See [A live view on a tablet](#a-live-view-on-a-tablet).
 
 ## Building
 
@@ -20,11 +23,13 @@ picker, the choice of renderer, save states and the update check.
    ./gradlew assembleRelease
    ```
 
-   The app is then `app/build/outputs/apk/release/app-release.apk`. CMake applies the patches to libultraship as on the PC,
-   and downloads the libraries that a PC takes from its system or from vcpkg.
+   The apps are then `app/build/outputs/apk/release/app-release.apk` for the Quest, `mobile/build/outputs/apk/release/mobile-release.apk`
+   for phones and tablets, and `view/build/outputs/apk/release/view-release.apk`, the live view. `:app:assembleRelease` builds only the
+   first one, and so on. CMake applies the patches to libultraship as on the PC, and downloads the libraries that a PC takes from its
+   system or from vcpkg.
 
-The app is signed with the debug key of the computer that builds it (`~/.android/debug.keystore`). Keep that file, and keep it
-to yourself: the headset accepts an update only from the same key, and removing the app first deletes its saves.
+The apps are signed with the debug key of the computer that builds them (`~/.android/debug.keystore`). Keep that file, and keep it
+to yourself: a device accepts an update only from the same key, and removing an app first deletes its saves.
 
 GitHub builds the apps, too, with `.github/workflows/main.yml` and without a cable or an SDK of your own. For apps that can
 update yours it needs the same key: `base64 -w0 ~/.android/debug.keystore` turns the file into text, which becomes the
@@ -40,7 +45,7 @@ or the one you've built. The headset needs developer mode. Connect it with a USB
 headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r Starship-Co-op-v1.4-Quest3.apk
+adb install -r Starship-Co-op-v1.5-Quest3.apk
 ```
 
 The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
@@ -218,6 +223,38 @@ Google Play Services for AR runs on the tablet itself and is Google's (the app s
 policy). The app keeps notes of its last starts in `Android/data/io.github.ariamokr.starship.view/files/logs`: how well it knew
 its place, how late the miniature was. No pictures.
 
+## On a phone or tablet
+
+The same game for Android phones and tablets, for one player. It runs on Android 10 or newer with a 64-bit ARM processor. This is new:
+how well it runs depends on the device. When it's too slow, the resolution goes down by itself.
+
+1. Install `Starship-Co-op-…-Android.apk` from the [releases page](https://github.com/AriaMoKr/Starship/releases/latest). When you open
+   the file on the device, Android asks whether that app may install others. Or use a PC: `adb install -r <the file>`.
+2. Copy your ROM to the device: the US version, 1.0 or 1.1, as `.z64`, `.n64` or `.v64`, also in a `.zip`.
+3. Start the app and press **Choose your ROM**. It reads the ROM there and then, which can take a minute, but only once. Nothing is
+   sent anywhere. (It also takes an `sf64.o2r` that the PC version has made.)
+
+**With a gamepad,** by Bluetooth or on a cable: A is the laser (hold it to charge), X a bomb, the right trigger boosts, the left one
+brakes, the shoulder buttons tilt (twice: a barrel roll). The right stick answers the radio (to the right) and changes to the cockpit
+(up). Under Settings > Controller you can change that.
+
+**By touch:** the left thumb steers, from wherever it comes down. The right one has the laser, with bomb, brake and boost around it.
+"Roll" above the thumbs tilts the ship while you hold it, and a short tap does a barrel roll. At the top are the radio, the pause and
+the cockpit. Outside of the flight there are only buttons that do something then, and they say what: "Skip" in the intro, "OK" and "Back"
+in the menus. (As in the original, a planet's briefing can only be skipped once you've played there.) When you use a gamepad, the
+buttons go. Under Settings > Buttons on the screen you can change their size, their height and how well they can be seen.
+
+- **The menu** opens with the button at the top of the screen (it fades, a touch brings it back), with the system's "back", or with
+  "back" on the gamepad. Use a finger, or move the pointer with the left stick: A picks, the right stick scrolls, B closes the menu. The
+  game waits meanwhile, and also when you go to another app: START goes on then.
+- **Keep this moment** in the first menu remembers where you are, and **Go back to that moment** takes you there again, until you quit.
+- **Playing together** with friends in the home network works as on a PC, see the [main README](../README.md#playing-over-the-network):
+  "Play over the network" is in the menu's top row. You can wait for the others, or join them. Whoever wears a headset has to be the one
+  who waits.
+- **Saves** (`default.sav`), settings (`starship.cfg.json`), logs and mods are in
+  `Android/data/io.github.ariamokr.starship.mobile/files`, where a PC reaches them over USB. Never share an app or a folder that holds
+  `sf64.o2r`: it's made from the ROM.
+
 ## How it's built
 
 - `src/port/vr/VRManager.cpp` is the VR for PC and headset. What differs is in `VRGraphicsD3D11.h` (PC) and
@@ -253,8 +290,13 @@ its place, how late the miniature was. No pictures.
 - `TestFlight.java` lets a PC start test flights over the cable: it takes the switches of `src/port/CoopTest.c` from a file
   in the app's folder, for one start only. `tests/quest_level_test.py` flies all levels that way and shows how smoothly
   each one runs ([tests/](../tests/README.md)).
-- `make_icon.py` made the app's icon from the project's `logo.png`.
-- `app/src/main/java/org/libsdl/app` is SDL 2.32.8's own, unchanged.
+- The app for phones and tablets is in `mobile`; `HANDHELD` marks what is only for it in the game's code. `StartActivity.java` goes on to
+  the game, or to `SetupActivity.java`, which makes the game data from the ROM with `src/port/handheld/Setup.cpp`. The menu for fingers
+  and gamepads is in `Handheld.cpp` there, and the buttons on the screen in `TouchPad.cpp`. `patches/libultraship-mobile.patch` lets the
+  library lay the menu over the picture, in the size that the screen needs.
+- `game` is for both games: `GameActivity.java` is their start and end.
+- `make_icon.py` made the app's icon from the project's `logo.png`, and `make_phone_icon.py` the one for phones from that.
+- `game/java/org/libsdl/app` is SDL 2.32.8's own, unchanged.
 
 After RionRage's edition of Starship-VR, which goes back to
 [SgtBilko76's](https://github.com/SgtBilko76/Starship-VR).

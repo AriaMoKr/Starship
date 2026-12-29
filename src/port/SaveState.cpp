@@ -158,7 +158,11 @@ extern "C" void SaveState_Run(void) {
         sState.resize(data.size + bss.size);
         memcpy(sState.data(), data.start, data.size);
         memcpy(sState.data() + data.size, bss.start, bss.size);
+#ifdef HANDHELD
+        Note("saved", "the menu takes you back to it"); // @mobile
+#else
         Note("saved", "F7 loads it");
+#endif
         SPDLOG_INFO("Save state: saved {} KB", sState.size() / 1024);
         return;
     }

@@ -1,0 +1,12 @@
+diff --git a/src/Companion.cpp b/src/Companion.cpp
+index eb4b2b2..8b8dddf 100644
+--- a/src/Companion.cpp
++++ b/src/Companion.cpp
+@@ -1623,7 +1623,6 @@ std::optional<YAML::Node> Companion::AddAsset(YAML::Node asset) {
+         }
+     }
+ 
+-    auto rom = this->GetRomData();
+     auto factory = this->GetFactory(type);
+ 
+     if(!factory.has_value()) {

@@ -1,5 +1,6 @@
 // VR: what the game is doing, for the headset's 3D settings (flying, inside the cockpit, cutscenes)
 #include "global.h"
+#include "port/handheld/Handheld.h"
 
 // VR: the title intro's scene (fox_title.c): Great Fox traveling, the team running, take-off and so on
 extern s32 sCutsceneState;
@@ -216,6 +217,12 @@ bool VR_MenuPauses(void) {
         const bool goOn = sPaused && (gPlayState == PLAY_PAUSE);
 
         sPaused = false;
+#ifdef HANDHELD
+        // @mobile: whoever comes back from another app finds the game paused, and goes on with START
+        if (Handheld_WasAway() && VR_CanPause() && !VR_WithOthers()) {
+            return true;
+        }
+#endif
         return goOn;
     }
     if (!sPaused && VR_CanPause() && !VR_WithOthers()) {

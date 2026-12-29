@@ -611,6 +611,10 @@ namespace UIWidgets {
     bool BeginMenu(const char* label, const ImVec4& color) {
         bool dirty = false;
         PushStyleMenu(color);
+#ifdef HANDHELD
+        // @mobile: a long menu scrolls. It would push itself up over the bar with the other menus' names, and a finger couldn't get there
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - ImGui::GetFrameHeight() - 6.0f));
+#endif
         if (ImGui::BeginMenu(label)) {
             dirty = true;
         }

@@ -254,7 +254,7 @@ std::vector<uint32_t> Socket::Own() {
 
 void KeepWiFiAwake(bool on) {
 #ifdef __ANDROID__
-    // (StarshipActivity.java)
+    // (GameActivity.java, in both apps)
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
     jobject activity = (jobject)SDL_AndroidGetActivity();
     if ((env != nullptr) && (activity != nullptr)) {

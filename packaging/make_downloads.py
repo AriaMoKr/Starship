@@ -2,8 +2,8 @@
 
   make_downloads.py windows <folder> <out folder>   the folder with Starship.exe -> Starship-Co-op-v<version>-Windows.zip
   make_downloads.py linux <folder> <out folder>     the folder with starship.appimage -> Starship-Co-op-v<version>-Linux.tar.gz
-  make_downloads.py android <folder> <out folder>   the folder android after its build -> the apps for the Quest and the tablet,
-                                                    looked through and named for a release. Needs Android's build tools
+  make_downloads.py android <folder> <out folder>   the folder android after its build -> the apps for the Quest and for phones and
+                                                    tablets, looked through and named for a release. Needs Android's build tools
                                                     (ANDROID_HOME) and Java
   make_downloads.py licenses <build folder>         writes packaging/THIRD-PARTY-LICENSES.txt again (needs a Windows build
                                                     folder; only when a library was added or updated)
@@ -25,7 +25,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = "Starship-Co-op"
 
 # Module of the Android project: its ID, and what's behind the version in the download's name
-APPS = {"app": ("io.github.ariamokr.starship", NAME, "Quest3"), "view": ("io.github.ariamokr.starship.view", "Starship-Live-View", "Android")}
+APPS = {"app": ("io.github.ariamokr.starship", NAME, "Quest3"), "mobile": ("io.github.ariamokr.starship.mobile", NAME, "Android"),
+        "view": ("io.github.ariamokr.starship.view", "Starship-Live-View", "Android")}
 # The certificate (SHA-256) of the key that these apps are signed with. It isn't a secret, every one of them has it inside. A device
 # takes an update only from the same key: signed with another one, a release could never update anybody's app. Whoever makes
 # their own version needs an own key and an own ID, and puts them here
@@ -134,7 +135,7 @@ def android(folder, out):
             strange = [n for n in z.namelist() if re.search(r"sf64|\.(z64|n64|v64|sav|ra0)$|\.cfg\.json$", n, re.I)]
             if strange:
                 sys.exit(f"{path}: this doesn't belong into a download: {strange}")
-            if module == "app":
+            if module != "view":
                 port_files(z.read("assets/starship.o2r"))
             count = len(z.namelist())
         ready.append((path, os.path.join(out, f"{name}-v{version()}-{kind}.apk"), count))
@@ -165,7 +166,7 @@ def licenses(build):
         found.append((n, os.path.join(deps, n + "-src", f)))
     own = [("SDL_GameControllerDB (gamecontrollerdb.txt)", "zlib license, https://github.com/mdqinc/SDL_GameControllerDB\n"),
            ("stb_image", "Public domain (or MIT), by Sean Barrett, https://github.com/nothings/stb\n"),
-           ("sse2neon", "MIT license, https://github.com/DLTcollab/sse2neon (only in the app for the Quest)\n"),
+           ("sse2neon", "MIT license, https://github.com/DLTcollab/sse2neon (only in the Android apps)\n"),
            ("portable-file-dialogs", "WTFPL, by Sam Hocevar, https://github.com/samhocevar/portable-file-dialogs\n"),
            ("Zstandard, libbsd, libmd, libXau and libXdmcp", "Only in the Linux version, which holds the license texts itself: start\n"
             "\"starship.appimage --appimage-extract\" and look into squashfs-root/usr/share/doc.\n"
