@@ -2390,11 +2390,21 @@ u8* Audio_UpdateFrequencyAnalysis(void) {
     return sFreqAnalyzerBars;
 }
 
+// @lan: at a device of their own everybody hears one engine, as when one plays alone: their own ship's, or Player 1's while they see
+// through Player 1's camera (scenes, waiting, training)
+static bool sEngineOn[4]; // whether the game lets it run, heard here or not
+
+static s32 Audio_EngineHeard(void) {
+    const s32 own = CoopNet_OwnPlayer();
+
+    return (gCoopMode && (own > 0) && !gCoopHidden[own]) ? own : 0;
+}
+
 void Audio_StartPlayerNoise(u8 playerId) {
     u32 sfxId = NA_SE_NONE;
 
-    // @lan: at a device of their own everybody hears the engine of their own ship, and only that one: as when one plays alone
-    if (CoopNet_IsOn() && (playerId != CoopNet_OwnPlayer())) {
+    sEngineOn[playerId] = true;
+    if (CoopNet_IsOn() && (playerId != Audio_EngineHeard())) {
         return;
     }
     sPlayerNoise[playerId].form = gPlayer[playerId].sfx.form;
@@ -2422,13 +2432,32 @@ void Audio_StartPlayerNoise(u8 playerId) {
     }
 }
 
+// @lan: this copy's own player has just joined the flight, or left it: from here on the other engine is heard
+void Audio_SwapPlayerNoise(void) {
+    const bool first = sEngineOn[0];
+
+    if (!CoopNet_IsOn() || (CoopNet_OwnPlayer() <= 0)) {
+        return;
+    }
+    if (Audio_EngineHeard() != 0) {
+        Audio_StopPlayerNoise(0);
+        sEngineOn[0] = first;
+    } else if (first) {
+        Audio_StartPlayerNoise(0);
+    }
+}
+
 void Audio_StopPlayerNoise(u8 playerId) {
     u32 sfxId = NA_SE_NONE;
 
-    if ((sPlayerNoise[playerId].form == FORM_NONE) && gCoopMode && (gPlayer != NULL) && (playerId < gCamCount) &&
+    sEngineOn[playerId] = false;
+    if (gCoopMode && (gPlayer != NULL) && (playerId < gCamCount) &&
         (gPlayer[playerId].sfx.srcPos == gPlayer[playerId].sfxSource)) {
-        // @coop: whose engine isn't heard can fly through the water all the same, and that sound goes on by itself
+        // @coop: these go on by themselves. For Player 1 the scenes end them, for the others nobody did
         Audio_KillSfxBySourceAndId(gPlayer[playerId].sfxSource, NA_SE_SPLASH_LEVEL_S);
+        Audio_KillSfxBySourceAndId(gPlayer[playerId].sfxSource, NA_SE_TANK_GO_UP);
+        Audio_KillSfxBySourceAndId(gPlayer[playerId].sfxSource, NA_SE_TANK_BURNER_HALF);
+        Audio_KillSfxBySourceAndId(gPlayer[playerId].sfxSource, NA_SE_TANK_SLIDE);
     }
     switch (sPlayerNoise[playerId].form) {
         case FORM_ARWING:

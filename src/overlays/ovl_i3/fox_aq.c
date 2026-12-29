@@ -638,7 +638,7 @@ void Aquas_801A9ED0(Player* player) {
             }
 
             if ((sp8C != D_i3_801C4190[4]) && (D_i3_801C41B8[5] == 3.0f)) {
-                AUDIO_PLAY_SFX(NA_SE_MAR_LOCKON, gDefaultSfxSource, 4);
+                Player_PlayOwnSfx(NA_SE_MAR_LOCKON, player->num);
                 D_i3_801C41B8[5] = 20.0f;
             }
         }
@@ -1354,7 +1354,7 @@ void Aquas_BlueMarineShoot(Player* player) {
         }
 
         if ((D_i3_801C4190[0] != temp) && (D_i3_801C41B8[5] == 3.0f)) {
-            AUDIO_PLAY_SFX(NA_SE_MAR_LOCKON, gDefaultSfxSource, 4);
+            Player_PlayOwnSfx(NA_SE_MAR_LOCKON, player->num);
             D_i3_801C41B8[5] = 20.0f;
         }
         if (D_i3_801C4190[0] != 0) {

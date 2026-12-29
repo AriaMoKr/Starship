@@ -52,7 +52,7 @@ s32 D_play_80161A58; // unused
 s32 D_play_80161A5C; // saved hit count for venom -> andross
 u16 gScreenFlashTimer;
 u16 gDropHitCountItem;
-s32 sPlayWingSplashSfx;
+s32 sPlayWingSplashSfx[4]; // @coop: for each player
 Environment* sEnvironment;
 
 #define MEM_ARRAY_ALLOCATE(arr, count) ((arr) = Memory_Allocate((count) * sizeof(*(arr))))
@@ -376,7 +376,7 @@ void Player_WaterEffects(Player* player) {
 
         if (player->pos.y < (gGroundHeight + 100.0f)) {
             if ((sp3C.y < gGroundHeight + 80.0f) && ((gGameFrameCount % 2) == 0)) {
-                if (sPlayWingSplashSfx) {}
+                if (sPlayWingSplashSfx[player->num]) {}
                 Effect_Effect372_Spawn1(sp3C.x, gGroundHeight, sp3C.z, 0.1f, 2.0f,
                                         player->rot.y + player->yRot_114 + 20.0f);
             }
@@ -387,12 +387,12 @@ void Player_WaterEffects(Player* player) {
         }
 
         if ((sp30.y < gGroundHeight + 80.0f) || (sp3C.y < gGroundHeight + 80.0f)) {
-            if (!sPlayWingSplashSfx) {
-                sPlayWingSplashSfx = true;
+            if (!sPlayWingSplashSfx[player->num]) {
+                sPlayWingSplashSfx[player->num] = true;
                 AUDIO_PLAY_SFX(NA_SE_SPLASH_LEVEL_S, player->sfxSource, 0);
             }
         } else {
-            sPlayWingSplashSfx = false;
+            sPlayWingSplashSfx[player->num] = false;
             Audio_KillSfxBySourceAndId(player->sfxSource, NA_SE_SPLASH_LEVEL_S);
         }
     }
@@ -7821,7 +7821,9 @@ static void Coop_SpawnPlayer(s32 n) {
     Coop_TrackJoin(n);
     Display_SetupPlayerSfxPos(pn); // (the copy of Player 1 still had Player 1's places for the sound)
     pn->sfxVel[0] = pn->sfxVel[1] = pn->sfxVel[2] = 0.0f; // (coming out of nowhere isn't a movement)
+    Audio_KillSfxBySourceAndId(pn->sfxSource, NA_SE_ARWING_DOWN); // (the fall of the ship before this one went on for 20 s)
     if (CoopNet_OwnPlayer() == n) {
+        Audio_SwapPlayerNoise();
         Audio_StartPlayerNoise(n); // @lan: at one PC only Player 1's engine is heard
     }
     LUSLOG_INFO("[coop] P%d joins (lasers %d, bombs %d)", n + 1, gLaserStrength[n], gBombCount[n]);
@@ -7835,6 +7837,9 @@ static void Coop_HidePlayer(s32 n, s32 respawnDelay) {
     Audio_StopPlayerNoise(n);
     gChargeTimers[n] = 0;
     gCoopHidden[n] = true;
+    if (CoopNet_OwnPlayer() == n) {
+        Audio_SwapPlayerNoise(); // @lan: from here on they see, and hear, what Player 1 does
+    }
     sCoopRespawnTimer[n] = respawnDelay;
     LUSLOG_INFO("[coop] P%d leaves (lasers %d, saved %d, P1 state %d)", n + 1, gLaserStrength[n], sCoopLaser[n],
                 gPlayer[0].state);

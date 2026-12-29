@@ -22,6 +22,9 @@
   vanish because somebody looks elsewhere. On the radar only your own mark blinks. With four players, lasers have their own
   shapes and colours again, and smoke no longer vanishes when Player 4 shoots.
 - **Co-op on one PC:** Player 1's engine no longer sounds too low, or off to the side, when others fly along.
+- **Co-op: sounds end when they should.** For Players 2 to 4 the noise of a ship that was shot down went on for 18 seconds into the
+  next life, the splashing went on over the land, and a tank's jets through the closing scene. And when several ships skim the
+  water, each of them splashes.
 - **Linux:** the game starts on systems without libOpenGL, too, such as a plain Ubuntu or Debian desktop. When the number of
   players changes, it starts again by itself, as on Windows. And save states (F5 and F7) work there.
 

@@ -81,7 +81,8 @@ u32 gWarpRingSfx[] = {
 // A sound inside a player's ship: what it picks up, aims at or warns of. (@lan: at a device of their own nobody hears the others'.
 // At one PC everybody does)
 void Player_PlayOwnSfx(u32 sfxId, s32 playerNum) {
-    if (CoopNet_IsOn() && !gVersusMode && (playerNum != CoopNet_OwnPlayer())) {
+    // (an extra life is everybody's)
+    if (CoopNet_IsOn() && !gVersusMode && (playerNum != CoopNet_OwnPlayer()) && (sfxId != NA_SE_ONE_UP)) {
         return;
     }
     AUDIO_PLAY_SFX(sfxId, gDefaultSfxSource, 4);
@@ -94,7 +95,11 @@ void Object_PlayerSfx(f32* pos, u32 sfxId, s32 playerNum) {
     PRINTF("center_X        %f\n");
     PRINTF("Enm->obj.pos.x  %f\n");
     if (!gVersusMode) {
-        Player_PlayOwnSfx(sfxId, playerNum);
+        if (CoopNet_IsOn() && (playerNum != CoopNet_OwnPlayer()) && (sfxId == NA_SE_LOCK_ON_LASER)) {
+            AUDIO_PLAY_SFX(sfxId, pos, 0); // @lan: (a charged shot is heard from the ship that fires it, like any other shot)
+        } else {
+            Player_PlayOwnSfx(sfxId, playerNum);
+        }
     } else {
         AUDIO_PLAY_SFX(sfxId, pos, playerNum);
     }

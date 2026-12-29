@@ -1344,7 +1344,9 @@ void ActorEvent_ProcessScript(ActorEvent* this) {
 
         case EV_OPC(EVOP_SET_SURFACE):
             if ((gGroundSurface == SURFACE_WATER) && (actorScript[this->aiIndex + 1] != 2)) {
-                Audio_KillSfxBySourceAndId(gPlayer[0].sfxSource, NA_SE_SPLASH_LEVEL_S);
+                for (i = 0; i < gCamCount; i++) { // @coop: (was Player 1's only: the others splashed on over the land)
+                    Audio_KillSfxBySourceAndId(gPlayer[i].sfxSource, NA_SE_SPLASH_LEVEL_S);
+                }
             }
             gGroundSurface = actorScript[this->aiIndex + 1];
             this->aiIndex += 2;
