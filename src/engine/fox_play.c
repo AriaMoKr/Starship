@@ -689,8 +689,8 @@ void Play_GenerateStarfield(void) {
     }
 }
 */
-extern f32 gStarPrevX[3000];
-extern f32 gStarPrevY[3000];
+extern f32 gStarPrevX[4][3000]; // @coop: for each view
+extern f32 gStarPrevY[4][3000];
 
 void Play_GenerateStarfield(void) {
     u32 i;
@@ -709,9 +709,9 @@ void Play_GenerateStarfield(void) {
         gStarOffsetsX[i] = RAND_FLOAT_SEEDED(starfieldWidth);
         gStarOffsetsY[i] = RAND_FLOAT_SEEDED(starfieldHeight);
         gStarFillColors[i] = FILL_COLOR(gStarColors[i % ARRAY_COUNT(gStarColors)]);
-        gStarPrevX[i] = 0.0f;
-        gStarPrevY[i] = 0.0f;
     }
+    memset(gStarPrevX, 0, sizeof(gStarPrevX));
+    memset(gStarPrevY, 0, sizeof(gStarPrevY));
 }
 
 void Play_SetupStarfield(void) {
@@ -1085,9 +1085,9 @@ void Player_ApplyDamage(Player* player, s32 direction, s32 damage) {
     } else {
         if (player->shields != 0) {
             if (player->shields < 50) {
-                AUDIO_PLAY_SFX(NA_SE_SHIELD_WARNING1, gDefaultSfxSource, 4);
+                Player_PlayOwnSfx(NA_SE_SHIELD_WARNING1, player->num);
             } else if (player->shields < 100) {
-                AUDIO_PLAY_SFX(NA_SE_SHIELD_WARNING0, gDefaultSfxSource, 4);
+                Player_PlayOwnSfx(NA_SE_SHIELD_WARNING0, player->num);
             }
         }
         if (damage < 25) {
@@ -6620,9 +6620,9 @@ void Player_Update(Player* player) {
             if ((!gVersusMode || gVsMatchStart) && !player->somersault && (gInputPress->button & U_CBUTTONS) &&
                 ((player->form == FORM_ARWING) || (gVersusMode && (player->form == FORM_LANDMASTER)))) {
                 if (player->alternateView = 1 - player->alternateView) {
-                    AUDIO_PLAY_SFX(NA_SE_VIEW_MOVE_IN, gDefaultSfxSource, 4);
+                    Player_PlayOwnSfx(NA_SE_VIEW_MOVE_IN, player->num);
                 } else {
-                    AUDIO_PLAY_SFX(NA_SE_VIEW_MOVE_OUT, gDefaultSfxSource, 4);
+                    Player_PlayOwnSfx(NA_SE_VIEW_MOVE_OUT, player->num);
                     if (gLevelMode == LEVELMODE_ON_RAILS) {
                         player->camRoll = 0.0f;
                     }
@@ -7819,6 +7819,11 @@ static void Coop_SpawnPlayer(s32 n) {
 
     gCoopHidden[n] = false;
     Coop_TrackJoin(n);
+    Display_SetupPlayerSfxPos(pn); // (the copy of Player 1 still had Player 1's places for the sound)
+    pn->sfxVel[0] = pn->sfxVel[1] = pn->sfxVel[2] = 0.0f; // (coming out of nowhere isn't a movement)
+    if (CoopNet_OwnPlayer() == n) {
+        Audio_StartPlayerNoise(n); // @lan: at one PC only Player 1's engine is heard
+    }
     LUSLOG_INFO("[coop] P%d joins (lasers %d, bombs %d)", n + 1, gLaserStrength[n], gBombCount[n]);
 }
 

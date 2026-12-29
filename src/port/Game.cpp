@@ -26,13 +26,15 @@ extern "C" void SaveState_Run(void);
 
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include <unistd.h>
 #endif
 
 // @coop: set when the player count changed: once the window closes and everything is saved, the game starts again
 // (the new count needs a fresh start). See CoopRestartTick in notification.cpp
 extern "C" bool gCoopRestartAfterExit = false;
 
-static void Coop_Relaunch() {
+static void Coop_Relaunch([[maybe_unused]] char** argv) {
 #ifdef _WIN32
     wchar_t exe[MAX_PATH];
     wchar_t dir[MAX_PATH];
@@ -45,6 +47,14 @@ static void Coop_Relaunch() {
     if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+    }
+#elif defined(__linux__) && !defined(__ANDROID__)
+    // In this one's place: start.sh and the AppImage wait for this process, and clean up when it ends
+    char exe[4096];
+    const ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (length > 0) {
+        exe[length] = '\0';
+        execv(exe, argv);
     }
 #endif
 }
@@ -98,7 +108,7 @@ int main(int argc, char *argv[]) {
     CoopNet_Close();
     GameEngine::Instance->Destroy();
     if (gCoopRestartAfterExit) {
-        Coop_Relaunch();
+        Coop_Relaunch(argv);
     }
     return 0;
 }

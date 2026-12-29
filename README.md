@@ -98,8 +98,9 @@ You can also [build it from source](#building-from-source).
    or 4). Controller 1 is Fox, controller 2 is Player 2, and so on. In VR, the headset's controllers are Player 1's and
    the first gamepad is Player 2's. Steam Input pads work automatically.
 
-**Updates:** when the game starts, it asks GitHub whether this repository has a newer release, and offers to open the
-download page. That can be switched off in the **Co-op** menu (F1). Unpack the new version over the old one: settings,
+**Updates:** when the game starts on Windows, it asks GitHub whether this repository has a newer release, and offers to
+open the download page. That can be switched off in the **Co-op** menu (F1). On Linux it doesn't ask: look at the
+[releases](https://github.com/AriaMoKr/Starship/releases) now and then. Unpack the new version over the old one: settings,
 saves and game data stay.
 
 ## What makes it co-op
@@ -151,13 +152,16 @@ be the one who waits.
 - Windows may also treat your home network as a public one. Make it private: Settings > Network & internet, then the
   network's properties.
 - Any other firewall has to let the game receive UDP on port 47300. On Linux with ufw: `sudo ufw allow 47300/udp`
+- Does the PC that looks for the game run Linux with a firewall of its own? That one can keep the answers away. Then type in
+  the address that the other PC shows, as in step 2.
 
 The first player's settings, cheats and save file count for everybody, as they are at the start, and only their game writes its
 save file. The others keep their own. Everybody keeps their own picture, sound volume and controls. Only how far one can see
 the scenery goes by the first player, too.
 
-Only the first player can pause, with START, and then it stops for everybody. Opening a menu doesn't stop it. When somebody
-leaves, the game together ends, and all go back to their own title screen. Save states (F5) aren't there meanwhile.
+Only the first player can pause, with START, and then it stops for everybody (the others' screens say so). Opening a menu
+doesn't stop it. When somebody leaves, the game together ends, and all go back to their own title screen. Save states (F5)
+aren't there meanwhile.
 
 Every PC works out the whole game by itself, and only the button presses travel, so it needs hardly any data. In a normal
 home network the buttons answer as quickly as when you play alone. If the connection is slow, the game sends them a step

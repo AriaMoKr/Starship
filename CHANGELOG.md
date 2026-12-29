@@ -13,7 +13,17 @@
   controller is Player 1 now. The log also names the gamepads that the game knows of.
 - **Macbeth:** when the train got past the end of its track, the game went on with numbers that nobody had set. Now the track
   goes on straight.
-- **Linux:** save states (F5 and F7) work there, too.
+- **Co-op: Players 2 to 4 see their own surroundings.** In the open levels, such as Katina, the ground was missing under them when
+  Player 1 was in another part of the level. Planets were missing in their sky or stood where none belongs, their stars tipped
+  with Player 1's ship, and trees and houses showed them their empty sides. This was so in split screen, too.
+- **Co-op: whoever flies in the cockpit view is a ship for the others.** They saw a cockpit fly about in its place. And there's a
+  pilot in everybody's ship.
+- **Co-op:** a hit flashes on the ship that was hit, not on everybody's when it was Player 1's. "HIT +2" and the like no longer
+  vanish because somebody looks elsewhere. On the radar only your own mark blinks. With four players, lasers have their own
+  shapes and colours again, and smoke no longer vanishes when Player 4 shoots.
+- **Co-op on one PC:** Player 1's engine no longer sounds too low, or off to the side, when others fly along.
+- **Linux:** the game starts on systems without libOpenGL, too, such as a plain Ubuntu or Debian desktop. When the number of
+  players changes, it starts again by itself, as on Windows. And save states (F5 and F7) work there.
 
 ## v1.3 - AriaMoKr's fork (December 2026)
 

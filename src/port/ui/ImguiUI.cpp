@@ -1733,14 +1733,16 @@ void DrawCoopMenu() {
                            "away. (Same as Cheats > Invincible.)",
                 .defaultValue = false
             });
+#ifdef _WIN32 // (nothing else has the check, see CoopUpdate.cpp)
         UIWidgets::Spacer(0);
         UIWidgets::CVarCheckbox("Check for updates when the game starts", "gCoopCheckUpdates", {
-                .tooltip = "Asks GitHub whether a newer version is out and offers to install it.",
+                .tooltip = "Asks GitHub whether a newer version is out, and offers to open the download page.",
                 .defaultValue = true
             });
         if (ImGui::Button("Check for updates now")) {
             CoopUpdate_StartCheck(true);
         }
+#endif
         UIWidgets::Spacer(0);
         ImGui::Text("Save state");
         if (ImGui::Button("Save state (F5)")) {

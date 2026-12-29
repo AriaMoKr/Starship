@@ -1336,7 +1336,7 @@ void Andross_AndBrain_Draw(AndBrain* this) {
             spAC.z = i * 0.8f;
             Matrix_MultVec3f(gCalcMatrix, &spAC, &spA0);
             Matrix_Translate(gGfxMatrix, spA0.x, 10.0f, spA0.z, MTXF_APPLY);
-            Matrix_RotateY(gGfxMatrix, M_DTOR * -this->obj.rot.y - gPlayer[0].camYaw, MTXF_APPLY);
+            Matrix_RotateY(gGfxMatrix, M_DTOR * -this->obj.rot.y - gPlayer[gPlayerNum].camYaw, MTXF_APPLY); // @coop: (was Player 1's)
 
             for (j = 0; j < 10; j++) {
                 Matrix_Translate(gGfxMatrix, 0.0f, -10.0f, 0.0f, MTXF_APPLY);

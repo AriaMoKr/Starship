@@ -20,11 +20,18 @@ f32 Math_Vec3f_DistXYZ(Vec3f* a, Vec3f* b) {
     return sqrtf(SQXYZ(diff));
 }
 
+// @coop: where the cameras were in the picture before, for each view (see Coop_ViewSlot)
+static Vec3f sPrevEye[4];
+static Vec3f sPrevAt[4];
+static Vec3f sEyeVelocity[4];
+static Vec3f sAtVelocity[4];
+#define prev_eye sPrevEye[slot]
+#define prev_at sPrevAt[slot]
+#define eye_velocity sEyeVelocity[slot]
+#define at_velocity sAtVelocity[slot]
+
 bool should_interpolate_perspective(Vec3f* eye, Vec3f* at) {
-    static Vec3f prev_eye = { 0, 0, 0 };
-    static Vec3f prev_at = { 0, 0, 0 };
-    static Vec3f eye_velocity = { 0, 0, 0 };
-    static Vec3f at_velocity = { 0, 0, 0 };
+    const s32 slot = Coop_ViewSlot();
 
     Vec3f predicted_eye;
     Vec3f predicted_at;

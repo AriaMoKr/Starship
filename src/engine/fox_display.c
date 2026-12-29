@@ -625,10 +625,13 @@ void Display_SetCullingMode(void) {
     }
 }
 
+// @coop: whose ship is being drawn: its hits and repairs flash on its own wings (Player 1's flashed on everybody's)
+static s32 sWingsOf = 0;
+
 bool Display_ArwingWingsOverrideLimbDraw(s32 limbIndex, Gfx** gfxPtr, Vec3f* pos, Vec3f* rot, void* wingData) {
     ArwingInfo* arwing = (ArwingInfo*) wingData;
 
-    if (D_display_800CA22C && (gPlayer[0].dmgEffect == 0)) {
+    if (D_display_800CA22C && (gPlayer[sWingsOf].dmgEffect == 0)) {
         RCP_SetupDL(&gMasterDisp, SETUPDL_29);
         Display_SetCullingMode();
     }
@@ -641,10 +644,10 @@ bool Display_ArwingWingsOverrideLimbDraw(s32 limbIndex, Gfx** gfxPtr, Vec3f* pos
             if (arwing->rightWingState == WINGSTATE_BROKEN) {
                 *gfxPtr = aAwLeftWingBrokenDL;
             }
-            if (D_display_800CA22C && ((gRightWingFlashTimer[0] % 2) != 0)) {
+            if (D_display_800CA22C && ((gRightWingFlashTimer[sWingsOf] % 2) != 0)) {
                 RCP_SetupDL(&gMasterDisp, SETUPDL_34);
                 Display_SetCullingMode();
-                if (gRightWingFlashTimer[0] > 1000) {
+                if (gRightWingFlashTimer[sWingsOf] > 1000) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 32, 32, 255, 255);
                 } else {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
@@ -657,10 +660,10 @@ bool Display_ArwingWingsOverrideLimbDraw(s32 limbIndex, Gfx** gfxPtr, Vec3f* pos
             if (arwing->rightWingState != 2) {
                 *gfxPtr = NULL;
             }
-            if (D_display_800CA22C && ((gRightWingFlashTimer[0] % 2) != 0)) {
+            if (D_display_800CA22C && ((gRightWingFlashTimer[sWingsOf] % 2) != 0)) {
                 RCP_SetupDL(&gMasterDisp, SETUPDL_34);
                 Display_SetCullingMode();
-                if (gRightWingFlashTimer[0] > 1000) {
+                if (gRightWingFlashTimer[sWingsOf] > 1000) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 32, 32, 255, 255);
                 } else {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
@@ -675,10 +678,10 @@ bool Display_ArwingWingsOverrideLimbDraw(s32 limbIndex, Gfx** gfxPtr, Vec3f* pos
             if (arwing->leftWingState == WINGSTATE_BROKEN) {
                 *gfxPtr = aAwRightWingBrokenDL;
             }
-            if (D_display_800CA22C && ((gLeftWingFlashTimer[0] % 2) != 0)) {
+            if (D_display_800CA22C && ((gLeftWingFlashTimer[sWingsOf] % 2) != 0)) {
                 RCP_SetupDL(&gMasterDisp, SETUPDL_34);
                 Display_SetCullingMode();
-                if (gLeftWingFlashTimer[0] > 1000) {
+                if (gLeftWingFlashTimer[sWingsOf] > 1000) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 32, 32, 255, 255);
                 } else {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
@@ -691,10 +694,10 @@ bool Display_ArwingWingsOverrideLimbDraw(s32 limbIndex, Gfx** gfxPtr, Vec3f* pos
             if (arwing->leftWingState != 2) {
                 *gfxPtr = NULL;
             }
-            if (D_display_800CA22C && ((gLeftWingFlashTimer[0] % 2) != 0)) {
+            if (D_display_800CA22C && ((gLeftWingFlashTimer[sWingsOf] % 2) != 0)) {
                 RCP_SetupDL(&gMasterDisp, SETUPDL_34);
                 Display_SetCullingMode();
-                if (gLeftWingFlashTimer[0] > 1000) {
+                if (gLeftWingFlashTimer[sWingsOf] > 1000) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 32, 32, 255, 255);
                 } else {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 255, 0, 0, 255);
@@ -840,13 +843,19 @@ static s32 Display_CockpitVRDepth(void) {
     return 255 * 100 / 216;
 }
 
+// @coop: whether this player sees the level out of their own cockpit in the view that is drawn. (To the others it's a ship like any
+// other. They saw a cockpit fly about in its place)
+static bool Display_InCockpit(const Player* player) {
+    return player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS) && (player->num == gPlayerNum);
+}
+
 void Display_CockpitGlass(void) {
     // @port: Tag the transform.
     FrameInterpolation_RecordOpenChild("Display_CockpitGlass", 0);
 
     Matrix_Push(&gGfxMatrix);
 
-    Matrix_Copy(gGfxMatrix, &D_display_80161418[0]);
+    Matrix_Copy(gGfxMatrix, &D_display_80161418[gPlayerNum]); // @coop: (was always Player 1's)
     Matrix_Translate(gGfxMatrix, 0.0f, D_display_800CA290, D_display_800CA294, MTXF_APPLY);
     Matrix_Scale(gGfxMatrix, D_display_800CA28C, D_display_800CA28C, D_display_800CA28C, MTXF_APPLY);
     Matrix_SetGfxMtx(&gMasterDisp);
@@ -884,8 +893,7 @@ void Display_Arwing(Player* player, s32 reflectY) {
         Matrix_MultVec3f(gGfxMatrix, &sp4C, &D_display_801613E0[1]);
     }
 
-    if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS) &&
-        (fabsf(player->trueZpos + gPathProgress - player->cam.eye.z) < 10.0f)) {
+    if (Display_InCockpit(player) && (fabsf(player->trueZpos + gPathProgress - player->cam.eye.z) < 10.0f)) {
         if (reflectY == 0) {
             sDrawCockpit = true;
             Matrix_Push(&gGfxMatrix);
@@ -921,7 +929,9 @@ void Display_Arwing(Player* player, s32 reflectY) {
             }
             D_display_800CA22C = true;
             gReflectY = reflectY;
+            sWingsOf = player->num;
             Display_ArwingWings(&player->arwing);
+            sWingsOf = 0;
         }
     }
 }
@@ -1216,7 +1226,7 @@ void Display_ArwingLaserCharge(Player* player) {
     if (gChargeTimers[player->num] > 10) {
         RCP_SetupDL(&gMasterDisp, SETUPDL_67);
         Matrix_Copy(gCalcMatrix, &D_display_80161418[player->num]);
-        if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
+        if (Display_InCockpit(player)) {
             Matrix_MultVec3f(gCalcMatrix, &spB8, &sp94);
         } else {
             Matrix_MultVec3f(gCalcMatrix, &spC4, &sp94);
@@ -1234,7 +1244,7 @@ void Display_ArwingLaserCharge(Player* player) {
         
         Matrix_Push(&gGfxMatrix);
 
-        if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
+        if (Display_InCockpit(player)) {
             Matrix_Scale(gGfxMatrix, 3.0f, 3.0f, 3.0f, MTXF_APPLY);
         } else {
             Matrix_Scale(gGfxMatrix, 10.0f, 10.0f, 10.0f, MTXF_APPLY);
@@ -1273,7 +1283,7 @@ void Display_ArwingLaserCharge(Player* player) {
 
         FrameInterpolation_RecordOpenChild("ArwingLaserCharge2", player->num);
 
-        if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
+        if (Display_InCockpit(player)) {
             Matrix_Scale(gGfxMatrix, 0.3f, 0.3f, 0.3f, MTXF_APPLY);
         }
 
@@ -1306,7 +1316,7 @@ void Display_ArwingLaserCharge(Player* player) {
                     gDPSetPrimColor(gMasterDisp++, 0x00, 0x00, 192, 255, 192, 128);
                     gDPSetEnvColor(gMasterDisp++, 64, 255, 64, 128);
                 }
-                if (player->alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
+                if (Display_InCockpit(player)) {
                     Matrix_MultVec3f(gCalcMatrix, &spB8, &sp94);
                 } else {
                     Matrix_MultVec3f(gCalcMatrix, &spC4, &sp94);
@@ -1934,9 +1944,11 @@ void Display_SetupPlayerSfxPos(Player* player) {
     sp2C.y = player->sfxSource[1];
     sp2C.z = player->sfxSource[2];
     Object_SetSfxSourceToPos(player->sfxSource, &sp20);
-    player->sfxVel[0] = player->sfxSource[0] - sp2C.x;
-    player->sfxVel[1] = player->sfxSource[1] - sp2C.y;
-    player->sfxVel[2] = player->sfxSource[2] - sp2C.z;
+    if (Coop_FirstDraw(player->sfxSource)) { // @coop: (the other players' views leave the place as it is)
+        player->sfxVel[0] = player->sfxSource[0] - sp2C.x;
+        player->sfxVel[1] = player->sfxSource[1] - sp2C.y;
+        player->sfxVel[2] = player->sfxSource[2] - sp2C.z;
+    }
     player->sfx.srcVel = player->sfxVel;
     player->sfx.srcPos = player->sfxSource;
     player->sfx.yVel = player->vel.y;
@@ -2022,6 +2034,9 @@ void Display_Update(void) {
 
     // @port: Display player's face at all times.
     gPlayer[0].arwing.drawFace = true;
+    for (i = 1; gCoopMode && (i < gCamCount); i++) {
+        gPlayer[i].arwing.drawFace = true; // @coop: (the others' ships flew without a pilot)
+    }
 
     // @port: set hit count cap to 999 to restore US/JP 1.0 behaviour
 #if 1
@@ -2090,16 +2105,16 @@ void Display_Update(void) {
         Display_MiniatureCamera(&origin, turn);
     }
 
-    static PlayState prevPlayState = 0;
+    static PlayState prevPlayState[4] = { 0 };
     static int camSkipTimes = 0;
 
-    // @coop: only Player 1's camera decides camera cuts; checking both cameras would make them look like
-    // a cut every frame
-    bool bigJump = (gCoopMode && (gPlayerNum != 0)) ? false : !should_interpolate_perspective(&gPlayCamEye, &gPlayCamAt);
+    // @coop: each view looks for camera cuts by itself, and remembers its own camera's last place for that
+    const s32 slot = Coop_ViewSlot();
+    bool bigJump = !should_interpolate_perspective(&gPlayCamEye, &gPlayCamAt);
 
     // @port: Force interpolation camera skip if we're transitioning to or from a pause state.
-    if (((prevPlayState == PLAY_PAUSE) && (gPlayState == PLAY_UPDATE)) ||
-        ((prevPlayState == PLAY_UPDATE) && (gPlayState == PLAY_PAUSE))) {
+    if (((prevPlayState[slot] == PLAY_PAUSE) && (gPlayState == PLAY_UPDATE)) ||
+        ((prevPlayState[slot] == PLAY_UPDATE) && (gPlayState == PLAY_PAUSE))) {
         bigJump = true;
     }
     if (VR_Showing() == VR_SHOWS_MINIATURE) {
@@ -2120,7 +2135,7 @@ void Display_Update(void) {
         gCamera1Skipped = false;
     }
 
-    prevPlayState = gPlayState;
+    prevPlayState[slot] = gPlayState;
 
     camPlayer->camYaw = -Math_Atan2F(gPlayCamEye.x - gPlayCamAt.x, gPlayCamEye.z - gPlayCamAt.z);
     camPlayer->camPitch = -Math_Atan2F(gPlayCamEye.y - gPlayCamAt.y,
@@ -2139,7 +2154,7 @@ void Display_Update(void) {
     Stereo_Mark(STEREO_BEGIN); // @coop: stars, sky and sun are infinitely far away
     VR_SetCameraRoll(camPlayer->camRoll);
     if (gStarCount != 0) {
-        gStarfieldRoll = DEG_TO_RAD(gPlayer[0].camRoll);
+        gStarfieldRoll = DEG_TO_RAD(camPlayer->camRoll); // @coop: (was Player 1's: the others' stars tipped with it)
         Camera_SetStarfieldPos(gPlayCamEye.x, gPlayCamEye.y, gPlayCamEye.z, gPlayCamAt.x, gPlayCamAt.y, gPlayCamAt.z);
         Background_DrawStarfield();
     }

@@ -1508,7 +1508,9 @@ void HUD_PauseScreen_Update(void) {
                     break;
                 }
 
-                Audio_StopPlayerNoise(gPlayer[0].num);
+                for (i = 0; i < gCamCount; i++) { // @lan: (was Player 1's only: everybody hears their own engine)
+                    Audio_StopPlayerNoise(i);
+                }
                 Audio_ClearVoice();
 
                 gRadioState = 0;
@@ -1943,7 +1945,8 @@ void HUD_RadarMark_Draw(s32 type) {
                 }
             }
 
-            if ((playernum == gPlayerNum) && (gGameFrameCount & 2)) {
+            // @coop: (Falco, Slippy and Peppy aren't Players 2 to 4 there, who have marks of their own, above)
+            if ((playernum == gPlayerNum) && (!gCoopMode || (type == RADARMARK_FOX)) && (gGameFrameCount & 2)) {
                 arwingMarkColor = (arwingMarkColor * 2) + 1;
             } else {
                 arwingMarkColor = arwingMarkColor * 2;
@@ -2952,8 +2955,9 @@ void HUD_EdgeArrows_Draw(s32 idx, bool arg1) {
 
     Matrix_Push(&gGfxMatrix);
 
-    if (gPlayer[0].alternateView) {
-        Matrix_RotateZ(gGfxMatrix, M_DTOR * gPlayer[0].camRoll, MTXF_APPLY);
+    // @coop: by the camera of the player whose HUD it is (was Player 1's)
+    if (gPlayer[gPlayerNum].alternateView) {
+        Matrix_RotateZ(gGfxMatrix, M_DTOR * gPlayer[gPlayerNum].camRoll, MTXF_APPLY);
     }
 
     if (D_800D1F88[idx]) {
@@ -3569,6 +3573,7 @@ void HUD_CoopPlayer_Draw(s32 n) {
     // The team score next to the rings, with its own digit roll
     static f32 sScoreRollArr[4][3];
     static s32 sScoreShownArr[4];
+    static f32 sBoostShadeArr[4] = { 255.0f, 255.0f, 255.0f, 255.0f }; // the boost gauge is darker while it cools down
     f32 p1ScoreRoll[3] = { D_hud_80161720[0], D_hud_80161720[1], D_hud_80161720[2] };
     s32 p1ScoreShown = gDisplayedHitCount;
     s32 p1RingIwork[20];
@@ -3737,7 +3742,9 @@ void HUD_CoopPlayer_Draw(s32 n) {
 
     RCP_SetupDL_36();
     if ((gLevelMode != LEVELMODE_TURRET) && (D_hud_80161708 != 0)) {
+        D_800D19AC[4] = sBoostShadeArr[n];
         HUD_BoostGauge_Draw(246.0f, 28.0f);
+        sBoostShadeArr[n] = D_800D19AC[4];
         HUD_BombCounter_Draw(250.0f, 38.0f);
     }
 
@@ -3788,6 +3795,17 @@ void HUD_CoopPlayer_Draw(s32 n) {
 
 void HUD_CoopPlayer2_Draw(void) {
     HUD_CoopPlayer_Draw(1);
+}
+
+// @lan: in the others' pictures, while Player 1 has paused the game
+void HUD_CoopPaused_Draw(void) {
+    static char sText[] = "PLAYER 1 HAS PAUSED THE GAME";
+    const s32 x = (SCREEN_WIDTH - Graphics_GetSmallTextWidth(sText)) / 2;
+
+    Graphics_FillRectangle(&gMasterDisp, x - 8, 104, SCREEN_WIDTH - x + 8, 120, 0, 0, 0, 160);
+    RCP_SetupDL(&gMasterDisp, SETUPDL_76_OPTIONAL);
+    gDPSetPrimColor(gMasterDisp++, 0, 0, 255, 255, 255, 255);
+    Graphics_DisplaySmallText(x, 108, 1.0f, 1.0f, sText);
 }
 
 void HUD_BombCounter_Draw(f32 x, f32 y) {

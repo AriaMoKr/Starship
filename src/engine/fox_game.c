@@ -360,6 +360,7 @@ extern int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t nati
 extern float GameEngine_GetAspectRatio(void);
 extern bool gCoopNoInterpolation;
 void HUD_CoopPlayer_Draw(s32 n);
+void HUD_CoopPaused_Draw(void);
 void HUD_RadioDamage_DrawShared(void);
 void CoopTest_StartLevel(void);
 void CoopTest_Monitor(void);
@@ -1170,7 +1171,14 @@ static void Coop_DrawView(s32 view, bool toScreen) {
         s32 left = OTRGetRectDimensionFromLeftEdge(0);
         s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
         s32 glare = camPlayer;
+        // @ar: the HUD's parts with depth would stand somewhere in the room: all of it is flat, in the window (as in Game_Update,
+        // where the HUD of somebody who plays alone is drawn)
+        const bool flat = toScreen && (VR_Showing() != VR_SHOWS_AROUND);
         bool wasRecording;
+
+        if (flat) {
+            gSPVRScreen(gMasterDisp++, 1);
+        }
 
         // Andross's white-out is only written for Player 1: everyone sees it
         if ((gCurrentLevel == LEVEL_VENOM_ANDROSS) && (gPlayerGlareAlphas[0] > gPlayerGlareAlphas[camPlayer])) {
@@ -1202,6 +1210,12 @@ static void Coop_DrawView(s32 view, bool toScreen) {
                 HUD_CoopPlayer_Draw(view);
             }
         }
+        if ((view > 0) && (CoopNet_IsOn() || gVrBuildingMonitor) && (gPlayState == PLAY_PAUSE) &&
+            (gPlayer[0].state != PLAYERSTATE_STANDBY)) {
+            // @lan: only Player 1's view has the pause screen. At a device of their own, or at the monitor beside a headset, the others
+            // would only see everything stop
+            HUD_CoopPaused_Draw();
+        }
         FrameInterpolation_ResumeRecord(wasRecording);
         Stereo_Mark(STEREO_FLAT);
 
@@ -1210,6 +1224,9 @@ static void Coop_DrawView(s32 view, bool toScreen) {
         if (gFillScreenAlpha > 0) {
             Graphics_FillRectangle(&gMasterDisp, left, 0, right, SCREEN_HEIGHT, gFillScreenRed, gFillScreenGreen,
                                    gFillScreenBlue, gFillScreenAlpha);
+        }
+        if (flat) {
+            gSPVRScreen(gMasterDisp++, 0);
         }
     }
     if (sCoopViewOwnWindow) {
@@ -1493,6 +1510,14 @@ static struct {
 // @lan: whose view is being drawn, or -1
 s32 Coop_DrawingView(void) {
     return sCoopDrawingView;
+}
+
+// @coop: the place of the view that is being drawn (0 to 3), for what a view has to remember until its next picture: how far the
+// horizon had turned, say. With one place for all of them, each view would compare itself with somebody else's
+s32 Coop_ViewSlot(void) {
+    const s32 view = (sCoopDrawingView >= 0) ? sCoopDrawingView : gPlayerNum;
+
+    return ((view >= 0) && (view < COOP_MAX_VIEWS)) ? view : 0;
 }
 
 bool Coop_FirstDraw(const void* obj) {
@@ -1794,7 +1819,9 @@ static void Coop_DrawVrOwn(s32 own) {
         sCoopDrawingView = view;
         FrameInterpolation_RecordOpenChild("CoopView", view);
         gCoopKeepRadarMarks = (view < count - 1);
-        sPfxSlot = 0;
+        // (each view hands its camera and its lights to the renderer at once, long before the picture is drawn. The own view has
+        // the first place, as when one plays alone)
+        sPfxSlot = (view == own) ? 0 : ((view == 0) ? own : view);
         if (view == own) {
             Coop_DrawView(view, true);
         } else {
@@ -1806,6 +1833,7 @@ static void Coop_DrawVrOwn(s32 own) {
     }
     FrameInterpolation_StopRecord();
     sCoopDrawingView = -1;
+    sPfxSlot = 0;
     gCoopKeepRadarMarks = false;
     for (i = 0; i < ARRAY_COUNT(gRadarMarks); i++) {
         gRadarMarks[i].enabled = false;

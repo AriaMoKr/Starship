@@ -144,6 +144,14 @@ def android(folder, out):
         say(to, count)
 
 
+def from_header(path, first, last):
+    """The license at the top of a source file: from the line with the first text to the one with the last, without the comment's marks"""
+    lines = read(path).decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    start = next(i for i, line in enumerate(lines) if first in line)
+    end = next(i for i, line in enumerate(lines) if i >= start and last in line)
+    return "\n".join(re.sub(r"^\s*(//+|/\*|\*/)\s?", "", line).rstrip() for line in lines[start:end + 1])
+
+
 def licenses(build):
     share, deps = os.path.join(build, "vcpkg", "installed", "x64-windows-static", "share"), os.path.join(build, "_deps")
     found = [("libultraship", os.path.join(REPO, "libultraship", "LICENSE")),
@@ -158,7 +166,22 @@ def licenses(build):
     own = [("SDL_GameControllerDB (gamecontrollerdb.txt)", "zlib license, https://github.com/mdqinc/SDL_GameControllerDB\n"),
            ("stb_image", "Public domain (or MIT), by Sean Barrett, https://github.com/nothings/stb\n"),
            ("sse2neon", "MIT license, https://github.com/DLTcollab/sse2neon (only in the app for the Quest)\n"),
-           ("portable-file-dialogs", "WTFPL, by Sam Hocevar, https://github.com/samhocevar/portable-file-dialogs\n")]
+           ("portable-file-dialogs", "WTFPL, by Sam Hocevar, https://github.com/samhocevar/portable-file-dialogs\n"),
+           ("Zstandard", "BSD license, https://github.com/facebook/zstd (only in the Linux version, which holds the text itself, in\n"
+            "usr/share/doc/libzstd1)\n")]
+    # Single files in Torch and libultraship. Some have their license at the top, the others name one
+    torch, general = os.path.join(REPO, "tools", "Torch", "lib"), os.path.join(REPO, "packaging", "licenses")
+    own += [("CLI11", from_header(os.path.join(torch, "CLI11.hpp"), "CLI11 2.3.2 Copyright", "POSSIBILITY OF SUCH DAMAGE.") + "\n"),
+            ("miniz-cpp, with miniz (public domain)",
+             from_header(os.path.join(torch, "miniz", "zip_file.hpp"), "Copyright (c) 2014-2017 Thomas Fussell", "@license") + "\n"),
+            ("StrHash64", from_header(os.path.join(REPO, "libultraship", "src", "utils", "StrHash64.cpp"),
+                                      "Copyright (c) 2006 Anton Samokhvalov", "POSSIBILITY OF SUCH DAMAGE.") + "\n"),
+            ("Font Awesome 4 (the icons in the menu)", "Copyright Dave Gandy, https://fontawesome.com/v4/\n"
+             "This Font Software is licensed under the SIL Open Font License, Version 1.1.\n\n"
+             + read(os.path.join(general, "OFL-1.1.txt")).decode("utf-8")),
+            ("Chocobo1/Hash (SHA-1, to recognize the ROM)", "Copyright 2017-2020 by Mike Tzou (Chocobo1), https://github.com/Chocobo1/Hash\n"
+             "Licensed under the GNU General Public License 3 or later. The sources of this program are at\n"
+             "https://github.com/AriaMoKr/Starship, and those of that library in its submodule tools/Torch.\n\n" + read(os.path.join(general, "GPL-3.0.txt")).decode("utf-8"))]
     line = "=" * 78
     text = ["Starship Co-op is built with the work of others. The game itself is CC0 (LICENSE.txt). These\n"
             "libraries are in the program, each under its own license.\n"]

@@ -431,12 +431,19 @@ bool camera_interpolation = true;
 extern "C" bool gCoopNoInterpolation;
 bool gCoopNoInterpolation = false;
 
+// @lan: how often the recording is paused (FrameInterpolation_PauseRecord, one inside the other)
+static int sPauses = 0;
+
 void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
     // camera_interpolation = shouldInterpolate;
+    if (sPauses > 0) {
+        return; // (what is drawn meanwhile must not switch it on again)
+    }
     is_recording = shouldInterpolate && !gCoopNoInterpolation;
 }
 
 void FrameInterpolation_StartRecord(void) {
+    sPauses = 0;
     OtherCamera_NewStep(); // @ar
     previous_recording = move(current_recording);
     current_recording = {};
@@ -465,11 +472,13 @@ void FrameInterpolation_StopRecord(void) {
 bool FrameInterpolation_PauseRecord(void) {
     bool was = is_recording;
     is_recording = false;
+    sPauses++;
     return was;
 }
 
 void FrameInterpolation_ResumeRecord(bool wasRecording) {
     is_recording = wasRecording;
+    sPauses = (sPauses > 0) ? (sPauses - 1) : 0;
 }
 
 void FrameInterpolation_RecordOpenChild(const void* a, int b) {

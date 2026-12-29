@@ -1,9 +1,9 @@
 Starship: Co-op Unleashed, AriaMoKr's fork, v@VERSION@
 ======================================================
 
-Star Fox 64 co-op for PC: VR, split screen and 3D, up to 4 players on one
-PC. An unofficial fork of RionRage's Co-op Unleashed, which is built on
-Starship by HarbourMasters.
+Star Fox 64 co-op for PC: VR, split screen and 3D, up to 4 players, on one
+PC or each at a PC of their own in the home network. An unofficial fork of
+RionRage's Co-op Unleashed, which is built on Starship by HarbourMasters.
 Project page: https://github.com/AriaMoKr/Starship
 
 You need your own Star Fox 64 ROM (US 1.0 or 1.1, .z64). None is included.
@@ -50,11 +50,29 @@ the left stick down for half a second; a click closes it.
 Keyboard: WASD steer, X fire, C bomb, Z bank, Space pause. F11: full screen.
 
 
+PLAYING TOGETHER OVER THE HOME NETWORK
+--------------------------------------
+Up to four PCs, or a Quest 3 with up to three PCs, play one game together.
+Everybody has their own view on the whole screen.
+
+1. One player waits: F1 > Co-op > Play over the network > Wait for friends.
+   Windows may ask whether the game may be reached from your network: allow
+   it for private networks.
+2. The others choose "Look for a friend's game" in the same menu and join.
+3. The first player presses "Start together".
+
+Everybody needs the same version of the game, and game data from the same
+version of the ROM. If nobody finds the game that waits, a firewall is the
+usual reason. The project page tells what to do, under "Playing over the
+network".
+
+
 UPDATING
 --------
-When a newer version is out, the game says so at its start and offers to
-open the download page. (You can turn that off in the Co-op menu.) Unpack
-the new version over the old one: your settings (starship.cfg.json), saves
+When a newer version is out, the game says so at its start on Windows and
+offers to open the download page. (You can turn that off in the Co-op
+menu.) On Linux, look at the project page now and then. Unpack the new
+version over the old one: your settings (starship.cfg.json), saves
 (default.sav) and game data (sf64.o2r) aren't in the download, so they
 stay as they are.
 

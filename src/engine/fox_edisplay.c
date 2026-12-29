@@ -978,6 +978,7 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
     bool isBanned = (obj->id >= OBJ_SCENERY_CO_BUILDING_5 && obj->id <= OBJ_SCENERY_CO_BUILDING_8 ||
                      obj->id == OBJ_SCENERY_CO_BUILDING_10);
     bool skipRot = false;
+    f32 yRot = obj->rot.y;
 
     if (isBanned) {
         f32 prevRot = obj->rot.y;
@@ -996,7 +997,19 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
         }
 
         skipRot = prevRot != obj->rot.y;
-        Display_FaceWalls(&obj->pos, obj->rot.y); // @ar
+        yRot = obj->rot.y;
+        if (gPlayerNum != 0) {
+            // @coop: these houses only have the two walls that Player 1 sees. In the others' pictures they are turned for their own
+            // cameras. (Only there: how the object stands decides what hits it)
+            static bool sTurned[4][64];
+            bool* turned = &sTurned[Coop_ViewSlot()][((uintptr_t) obj / sizeof(Scenery)) % 64];
+            const bool turn = gPlayer[gPlayerNum].cam.eye.x < obj->pos.x;
+
+            skipRot = *turned != turn;
+            *turned = turn;
+            yRot = turn ? 271.0f : 0.0f;
+        }
+        Display_FaceWalls(&obj->pos, yRot); // @ar
     }
 
     if (drawType == 2) {
@@ -1009,7 +1022,7 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
         if (isBanned && skipRot) {
             FrameInterpolation_ShouldInterpolateFrame(false);
         }
-        Matrix_RotateY(gCalcMatrix, obj->rot.y * M_DTOR, MTXF_APPLY);
+        Matrix_RotateY(gCalcMatrix, yRot * M_DTOR, MTXF_APPLY);
         Matrix_RotateX(gCalcMatrix, obj->rot.x * M_DTOR, MTXF_APPLY);
         Matrix_RotateZ(gCalcMatrix, obj->rot.z * M_DTOR, MTXF_APPLY);
     } else {
@@ -1018,7 +1031,7 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
         if (isBanned && skipRot) {
             FrameInterpolation_ShouldInterpolateFrame(false);
         }
-        Matrix_RotateY(gGfxMatrix, obj->rot.y * M_DTOR, MTXF_APPLY);
+        Matrix_RotateY(gGfxMatrix, yRot * M_DTOR, MTXF_APPLY);
         Matrix_RotateX(gGfxMatrix, obj->rot.x * M_DTOR, MTXF_APPLY);
         Matrix_RotateZ(gGfxMatrix, obj->rot.z * M_DTOR, MTXF_APPLY);
         Matrix_SetGfxMtx(&gMasterDisp);
@@ -1134,6 +1147,14 @@ void Scenery_Draw(Scenery* this, s32 cullDirection) {
 void Sprite_Draw(Sprite* this, s32 arg1) {
     CALL_CANCELLABLE_RETURN_EVENT(ObjectDrawPreSetupEvent, OBJECT_TYPE_SPRITE, this);
     if (arg1 >= 0) {
+        const f32 yRot = this->obj.rot.y;
+
+        if ((gPlayerNum != 0) && (this->info.action == (ObjectFunc) Sprite_UpdateDoodad)) {
+            // @coop: trees and poles are flat, and turned to Player 1's camera. Here to the one of the view that is drawn: from the side
+            // there was nothing to see of them
+            this->obj.rot.y = Math_RadToDeg(Math_Atan2F(gPlayer[gPlayerNum].cam.eye.x - this->obj.pos.x,
+                                                        gPlayer[gPlayerNum].cam.eye.z - (this->obj.pos.z + gPathProgress)));
+        }
         this->obj.pos.y += gCameraShakeY;
         Object_SetMatrix(&this->obj, 0);
         this->obj.pos.y -= gCameraShakeY;
@@ -1145,6 +1166,7 @@ void Sprite_Draw(Sprite* this, s32 arg1) {
                 this->info.draw(&this->obj);
             }
         }
+        this->obj.rot.y = yRot;
     }
 }
 
@@ -1626,26 +1648,6 @@ void Object_ClampSfxSource(f32* sfxSrc) {
     }
 }
 
-void Object_SetSfxSourceToPos(f32* sfxSrc, Vec3f* pos) {
-    Vec3f src;
-    Vec3f dest;
-
-    if (gVersusMode) { // @coop: was gCamCount != 1
-        sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
-    } else {
-        Matrix_RotateY(gCalcMatrix, gPlayer[0].camYaw, MTXF_NEW);
-        Matrix_RotateX(gCalcMatrix, gPlayer[0].camPitch, MTXF_APPLY);
-        src.x = pos->x - gPlayCamEye.x;
-        src.y = pos->y - gPlayCamEye.y;
-        src.z = pos->z + gPathProgress - gPlayCamEye.z;
-        Matrix_MultVec3f(gCalcMatrix, &src, &dest);
-        sfxSrc[0] = dest.x;
-        sfxSrc[1] = dest.y;
-        sfxSrc[2] = dest.z;
-    }
-    Object_ClampSfxSource(sfxSrc);
-}
-
 // @lan: where this copy's own player hears the sounds from. An object's sfxSource is its place in the first view that shows
 // it, mostly Player 1's, and it's part of what is the same in every copy of a game together. So the places in the own view
 // are kept beside it, and only the sound uses them (audio_general.c)
@@ -1653,66 +1655,121 @@ typedef struct {
     const f32* source;
     u32 frame; // when it was drawn
     f32 pos[3];
+    f32 vel[3]; // how far it has moved there since the step before
 } OwnEar;
-static OwnEar sOwnEars[256];
+static OwnEar sOwnEars[1024]; // (far more than there are objects, wherever their addresses put them)
 #define EAR_FRAMES 2 // so long a place counts
 
 static OwnEar* Coop_FindEar(const f32* source, bool make) {
     const uintptr_t key = (uintptr_t) source;
-    u32 slot = (u32) ((key >> 2) ^ (key >> 10));
+    const u32 slot = (u32) ((key >> 2) ^ (key >> 10));
+    OwnEar* unused = NULL;
     s32 i;
 
-    for (i = 0; i < 16; i++, slot++) {
-        OwnEar* ear = &sOwnEars[slot % ARRAY_COUNT(sOwnEars)];
+    for (i = 0; i < 16; i++) {
+        OwnEar* ear = &sOwnEars[(slot + i) % ARRAY_COUNT(sOwnEars)];
+        const bool old = (ear->source == NULL) || ((gSysFrameCount - ear->frame) > EAR_FRAMES);
 
-        if (ear->source == source) {
-            return (make || ((gSysFrameCount - ear->frame) <= EAR_FRAMES)) ? ear : NULL;
-        }
-        if (make && ((ear->source == NULL) || ((gSysFrameCount - ear->frame) > EAR_FRAMES))) {
+        if ((ear->source == source) && !old) {
             return ear;
         }
+        if (old && (unused == NULL)) {
+            unused = ear;
+        }
     }
-    return NULL;
+    return make ? unused : NULL;
+}
+
+static void Coop_HearFrom(const f32* source, const Vec3f* viewPos) {
+    f32 pos[3] = { viewPos->x, viewPos->y, viewPos->z };
+    OwnEar* ear = Coop_FindEar(source, true);
+    s32 i;
+
+    if (ear == NULL) {
+        return;
+    }
+    Object_ClampSfxSource(pos);
+    for (i = 0; i < 3; i++) {
+        if ((ear->source != source) || ((gSysFrameCount - ear->frame) > EAR_FRAMES)) {
+            ear->vel[i] = 0.0f;
+        } else if (ear->frame != gSysFrameCount) {
+            ear->vel[i] = pos[i] - ear->pos[i];
+        }
+        ear->pos[i] = pos[i];
+    }
+    ear->source = source;
+    ear->frame = gSysFrameCount;
 }
 
 static void Coop_HearAt(const f32* source, const Vec3f* viewPos) {
-    OwnEar* ear;
-
-    if ((CoopNet_OwnPlayer() < 0) || (Coop_DrawingView() != CoopNet_OwnPlayer())) {
-        return;
-    }
-    ear = Coop_FindEar(source, true);
-    if (ear != NULL) {
-        ear->source = source;
-        ear->frame = gSysFrameCount;
-        ear->pos[0] = viewPos->x;
-        ear->pos[1] = viewPos->y;
-        ear->pos[2] = viewPos->z;
-        Object_ClampSfxSource(ear->pos);
+    if ((CoopNet_OwnPlayer() >= 0) && (Coop_DrawingView() == CoopNet_OwnPlayer())) {
+        Coop_HearFrom(source, viewPos);
     }
 }
 
 const f32* Coop_HeardAt(const f32* source) {
-    const OwnEar* ear = (CoopNet_OwnPlayer() > 0) ? Coop_FindEar(source, false) : NULL;
+    const OwnEar* ear = (CoopNet_OwnPlayer() >= 0) ? Coop_FindEar(source, false) : NULL;
 
     return (ear != NULL) ? ear->pos : source;
+}
+
+// ... and how it moves there, for the engine's sound that rises and falls with it. vel: what goes with the source itself
+const f32* Coop_HeardVel(const f32* source, const f32* vel) {
+    const OwnEar* ear = (CoopNet_OwnPlayer() >= 0) ? Coop_FindEar(source, false) : NULL;
+
+    return (ear != NULL) ? ear->vel : vel;
+}
+
+// Where something is for a player's camera, near enough for a sound
+static void Object_PlaceForCamera(const Player* player, const Vec3f* eye, const Vec3f* pos, Vec3f* dest) {
+    Vec3f src;
+
+    Matrix_RotateY(gCalcMatrix, player->camYaw, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, player->camPitch, MTXF_APPLY);
+    src.x = pos->x - eye->x;
+    src.y = pos->y - eye->y;
+    src.z = pos->z + gPathProgress - eye->z;
+    Matrix_MultVec3f(gCalcMatrix, &src, dest);
+}
+
+void Object_SetSfxSourceToPos(f32* sfxSrc, Vec3f* pos) {
+    const s32 own = CoopNet_OwnPlayer();
+    Vec3f dest;
+
+    if (gVersusMode) { // @coop: was gCamCount != 1
+        sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
+        return;
+    }
+    if (Coop_DrawingView() >= 0) {
+        // @coop: while a player's view is drawn: by its camera (it was always turned like Player 1's), and the first one counts
+        Object_PlaceForCamera(&gPlayer[gPlayerNum], &gPlayCamEye, pos, &dest);
+        Object_SetSfxSourceToView(sfxSrc, &dest);
+        return;
+    }
+    if (gCoopMode && (gCamCount > 1)) {
+        // ... and between the pictures. (gPlayCamEye is the last view's then, somebody else's)
+        if (own > 0) {
+            const Player* player = &gPlayer[gCoopHidden[own] ? 0 : own]; // (who waits sees through Player 1's camera)
+
+            Object_PlaceForCamera(player, &player->cam.eye, pos, &dest);
+            Coop_HearFrom(sfxSrc, &dest);
+        }
+        Object_PlaceForCamera(&gPlayer[0], &gPlayer[0].cam.eye, pos, &dest);
+    } else {
+        Object_PlaceForCamera(&gPlayer[0], &gPlayCamEye, pos, &dest);
+    }
+    sfxSrc[0] = dest.x;
+    sfxSrc[1] = dest.y;
+    sfxSrc[2] = dest.z;
+    Object_ClampSfxSource(sfxSrc);
 }
 
 void Object_UpdateSfxSource(f32* sfxSrc) {
     Vec3f src = { 0.0f, 0.0f, 0.0f };
     Vec3f dest;
-    s32 pad;
 
-    if (gVersusMode) { // @coop: was gCamCount != 1
-        sfxSrc[0] = sfxSrc[1] = sfxSrc[2] = 0.0f;
-    } else {
-        Matrix_MultVec3f(&D_edisplay_801615F0, &src, &dest);
-        Coop_HearAt(sfxSrc, &dest); // @lan
-        sfxSrc[0] = dest.x;
-        sfxSrc[1] = dest.y;
-        sfxSrc[2] = dest.z;
-    }
-    Object_ClampSfxSource(sfxSrc);
+    Matrix_MultVec3f(&D_edisplay_801615F0, &src, &dest);
+    Object_SetSfxSourceToView(sfxSrc, &dest); // @coop: (it was the last view's place)
 }
 
 void Object_SetSfxSourceToView(f32* sfxSrc, Vec3f* viewPos) {

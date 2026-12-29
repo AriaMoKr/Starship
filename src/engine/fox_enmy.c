@@ -78,6 +78,15 @@ u32 gWarpRingSfx[] = {
     NA_SE_WARP_RING_6, NA_SE_WARP_RING_7, NA_SE_WARP_RING_7, NA_SE_WARP_RING_7,
 };
 
+// A sound inside a player's ship: what it picks up, aims at or warns of. (@lan: at a device of their own nobody hears the others'.
+// At one PC everybody does)
+void Player_PlayOwnSfx(u32 sfxId, s32 playerNum) {
+    if (CoopNet_IsOn() && !gVersusMode && (playerNum != CoopNet_OwnPlayer())) {
+        return;
+    }
+    AUDIO_PLAY_SFX(sfxId, gDefaultSfxSource, 4);
+}
+
 void Object_PlayerSfx(f32* pos, u32 sfxId, s32 playerNum) {
     PRINTF("CHIME SET \n");
     PRINTF("BOMB SET 1\n");
@@ -85,7 +94,7 @@ void Object_PlayerSfx(f32* pos, u32 sfxId, s32 playerNum) {
     PRINTF("center_X        %f\n");
     PRINTF("Enm->obj.pos.x  %f\n");
     if (!gVersusMode) {
-        AUDIO_PLAY_SFX(sfxId, gDefaultSfxSource, 4);
+        Player_PlayOwnSfx(sfxId, playerNum);
     } else {
         AUDIO_PLAY_SFX(sfxId, pos, playerNum);
     }
@@ -2539,7 +2548,7 @@ void ItemSupplyRing_Update(Item* this) {
             } else {
                 this->obj.pos.y += (gPlayer[this->playerNum].pos.y - this->obj.pos.y) * 0.5f;
             }
-            if (gPlayer[0].alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) {
+            if (gPlayer[this->playerNum].alternateView && (gLevelMode == LEVELMODE_ON_RAILS)) { // @coop: (was Player 1's)
                 this->obj.pos.z += (gPlayer[this->playerNum].trueZpos - 300.0f - this->obj.pos.z) * 0.3f;
             } else {
                 this->obj.pos.z += (gPlayer[this->playerNum].trueZpos - this->obj.pos.z) * 0.5f;
@@ -2648,7 +2657,7 @@ void ItemCheckpoint_Update(ItemCheckpoint* this) {
         } else {
             this->obj.pos.y += (gPlayer[this->playerNum].pos.y - this->obj.pos.y) * 0.3f;
         }
-        if (gPlayer[0].alternateView) {
+        if (gPlayer[this->playerNum].alternateView) { // @coop: (was Player 1's)
             this->obj.pos.z += (gPlayer[this->playerNum].trueZpos - 200.0f - this->obj.pos.z) * 0.3f;
         } else {
             this->obj.pos.z += (gPlayer[this->playerNum].trueZpos - 100.0f - this->obj.pos.z) * 0.3f;

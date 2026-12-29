@@ -7,6 +7,7 @@
 #include "port/net/CoopNet.h"
 
 const f32* Coop_HeardAt(const f32* sfxSource); // @lan: (fox_edisplay.c)
+const f32* Coop_HeardVel(const f32* sfxSource, const f32* sfxVel);
 
 void Audio_SetModulationAndPlaySfx(f32* sfxSource, u32 sfxId, f32 freqMod);
 s32 Audio_GetCurrentVoice(void);
@@ -1484,13 +1485,14 @@ void Audio_ChooseActiveSfx(u8 bankId) {
                 yScaled = at[1] / 2.5f;
                 entry->distance = SQ(at[0]) + SQ(yScaled) + SQ(at[2]);
             }
+            const f32 zPos = *(Coop_HeardAt(entry->xPos) + 2); // @lan
             importance = SFX_IMPORT(entry->sfxId);
             if (entry->sfxId & SFX_FLAG_20) {
                 entry->priority = SQ(0xFF - importance) * SQ(76);
             } else {
                 entry->priority = (u32) entry->distance + SQ(0xFF - importance) * SQ(76);
-                if (*entry->zPos > 0.0f) {
-                    entry->priority += (s32) (*entry->zPos * 6.0f);
+                if (zPos > 0.0f) {
+                    entry->priority += (s32) (zPos * 6.0f);
                 }
             }
             if (SFX_RANGE(entry->sfxId) != 0) {
@@ -2154,9 +2156,10 @@ void Audio_UpdatePlayerFreqMod(void) {
         switch (sPlayerNoise[playerId].form) {
             case FORM_ARWING:
                 Audio_UpdateArwingNoise(playerId);
-                sPlayerNoise[playerId].totalMod *=
-                    Audio_UpdateDopplerShift(gPlayer[playerId].sfx.srcPos, gPlayer[playerId].sfx.srcVel, 150.0f,
-                                             &sPlayerNoise[playerId].dopplerShift);
+                sPlayerNoise[playerId].totalMod *= // @lan: (by where this copy's own player hears the ship)
+                    Audio_UpdateDopplerShift((f32*) Coop_HeardAt(gPlayer[playerId].sfx.srcPos),
+                                             (f32*) Coop_HeardVel(gPlayer[playerId].sfx.srcPos, gPlayer[playerId].sfx.srcVel),
+                                             150.0f, &sPlayerNoise[playerId].dopplerShift);
                 break;
             case FORM_LANDMASTER:
                 Audio_UpdateLandmasterNoise(playerId);
@@ -2390,6 +2393,10 @@ u8* Audio_UpdateFrequencyAnalysis(void) {
 void Audio_StartPlayerNoise(u8 playerId) {
     u32 sfxId = NA_SE_NONE;
 
+    // @lan: at a device of their own everybody hears the engine of their own ship, and only that one: as when one plays alone
+    if (CoopNet_IsOn() && (playerId != CoopNet_OwnPlayer())) {
+        return;
+    }
     sPlayerNoise[playerId].form = gPlayer[playerId].sfx.form;
     Audio_ResetPlayerFreqMods();
     switch (sPlayerNoise[playerId].form) {
@@ -2418,6 +2425,11 @@ void Audio_StartPlayerNoise(u8 playerId) {
 void Audio_StopPlayerNoise(u8 playerId) {
     u32 sfxId = NA_SE_NONE;
 
+    if ((sPlayerNoise[playerId].form == FORM_NONE) && gCoopMode && (gPlayer != NULL) && (playerId < gCamCount) &&
+        (gPlayer[playerId].sfx.srcPos == gPlayer[playerId].sfxSource)) {
+        // @coop: whose engine isn't heard can fly through the water all the same, and that sound goes on by itself
+        Audio_KillSfxBySourceAndId(gPlayer[playerId].sfxSource, NA_SE_SPLASH_LEVEL_S);
+    }
     switch (sPlayerNoise[playerId].form) {
         case FORM_ARWING:
             if (gPlayer[playerId].sfx.levelType == LEVELTYPE_SPACE) {

@@ -26,8 +26,9 @@ Versus matches work, too; there everybody sees all the views. Everybody needs v1
 Also new:
 
 - **Windows: Xbox controllers that stayed silent on some PCs work now.**
+- **Co-op: Players 2 to 4 see everything as Player 1 does.** In the open levels the ground could go missing under them, and planets in their sky, when Player 1 was in another part of the level. Friends in the cockpit view were no ships for them, and hits flashed on the wrong ship. In split screen, too.
 - **Macbeth:** the train no longer goes astray past the end of its track.
-- **Linux:** save states (F5 and F7) work there, too.
+- **Linux:** the game now starts on a plain Ubuntu or Debian desktop, where a library was missing before. It starts again by itself when the number of players changes, and save states (F5 and F7) work there, too.
 
 ## New in v1.3
 

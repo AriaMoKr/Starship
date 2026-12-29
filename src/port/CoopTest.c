@@ -38,6 +38,7 @@
 //                                    tried as well. With 2, parts that open up only for moments (Area 6, Aquas, Bolse,
 //                                    Macbeth) get hit directly too
 //   STARSHIP_COOP_STARS=<n>          no more than n stars in the sky (a memory checker takes ages for the VR sky's 9000)
+//   STARSHIP_COOP_EARS=1             once a second cooptest.log tells what the player at this device hears of the ships
 //   STARSHIP_COOP_PADLOG=1           write every button press and stick push of each player to cooptest.log
 //   STARSHIP_COOP_FAKEPADS=<1-3>     plug in that many virtual test gamepads that take turns pushing their stick (pad
 //                                    1 right, pad 2 up, pad 3 left); with STARSHIP_COOP_PADLOG=1 the log shows who
@@ -52,6 +53,7 @@
 // file (see TestFlight.java), and most of the lines are in Android's log too.
 
 #include "global.h"
+#include "sf64audio_provisional.h"
 #include "log/luslog.h"
 #include <stdlib.h>
 #include <string.h>
@@ -851,6 +853,38 @@ void CoopTest_Monitor(void) {
         sLastLevel = gCurrentLevel;
         sLastBoss = gBossActive;
         sLastPhase = gLevelPhase;
+    }
+
+    // STARSHIP_COOP_EARS=1: once a second, what the player at this device hears of the ships: for each, whether its engine
+    // is on, how the way it moves changes the engine's pitch (1.00: not at all), and where it is (right, up, behind).
+    // Then what sounds, with how far away it is
+    if ((CoopTest_Env("STARSHIP_COOP_EARS") != NULL) && (gGameState == GSTATE_PLAY) && (gPlayer != NULL) &&
+        ((sUpdates % 30) == 0)) {
+        extern PlayerNoiseModulation sPlayerNoise[4];
+        extern SfxBankEntry sSfxBanks[5][20];
+        char ears[640];
+        s32 el = snprintf(ears, sizeof(ears), "ears step %d play %d:", gGameFrameCount, gPlayState);
+        s32 bank;
+
+        for (i = 0; (i < gCamCount) && (i < 4); i++) {
+            const f32* at = Coop_HeardAt(gPlayer[i].sfxSource);
+
+            el += snprintf(ears + el, sizeof(ears) - el, " P%d st %d engine %d pitch %.2f at %.0f/%.0f/%.0f", i + 1,
+                           gPlayer[i].state, sPlayerNoise[i].form != FORM_NONE, sPlayerNoise[i].dopplerShift, at[0], at[1],
+                           at[2]);
+        }
+        for (bank = 0; bank < 4; bank++) {
+            u8 e = sSfxBanks[bank][0].next;
+            s32 most = 20;
+
+            while ((e != 0xFF) && (e < 20) && (most-- > 0) && (el < (s32) sizeof(ears) - 32)) {
+                if (sSfxBanks[bank][e].state >= 3) {
+                    el += snprintf(ears + el, sizeof(ears) - el, " %08X@%.0f", sSfxBanks[bank][e].sfxId, sSfxBanks[bank][e].distance);
+                }
+                e = sSfxBanks[bank][e].next;
+            }
+        }
+        CoopTest_File(ears);
     }
 
     // STARSHIP_COOP_TRACE=1: every 6 updates, the path, how many scenery and sprite objects are loaded, and each

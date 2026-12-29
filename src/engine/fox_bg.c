@@ -185,8 +185,9 @@ static Gfx starSetupDL[] = {
 };
 
 // New global variables for storing the previoous positions
-f32 gStarPrevX[3000];
-f32 gStarPrevY[3000];
+// @coop: for each view, see Coop_ViewSlot
+f32 gStarPrevX[4][3000];
+f32 gStarPrevY[4][3000];
 
 // @port: Starfield drawn with triangles, re-engineered by @Tharo & @TheBoy181
 // VR: the flat starfield would only cover a small screen in front of the player. Instead, every star is placed far
@@ -354,6 +355,8 @@ void Background_DrawStarfield(void) {
         float renderMaskWidth = originalWidth * (GameEngine_GetAspectRatio() / originalAspect);
         float marginX = (currentScreenWidth - renderMaskWidth) / 2;
         float renderMaskHeight = currentScreenHeight / 3;
+        f32* prevX = gStarPrevX[Coop_ViewSlot()];
+        f32* prevY = gStarPrevY[Coop_ViewSlot()];
 
         for (i = 0; i < starCount; i++, yStar++, xStar++, color++) {
             // Adjust star positions with field offsets
@@ -389,8 +392,8 @@ void Background_DrawStarfield(void) {
                 vy >= (renderMaskHeight - STAR_MARGIN) && vy <= ((renderMaskHeight * 2) + STAR_MARGIN)) {
                 bool skipInterpolation;
 
-                skipInterpolation = (fabsf(vx - gStarPrevX[i]) > (marginX + renderMaskWidth) / 2.0f) ||
-                                    (fabsf(vy - gStarPrevY[i]) > ((renderMaskHeight * 2)) / 2.0f);
+                skipInterpolation = (fabsf(vx - prevX[i]) > (marginX + renderMaskWidth) / 2.0f) ||
+                                    (fabsf(vy - prevY[i]) > ((renderMaskHeight * 2)) / 2.0f);
 #ifdef __SWITCH__
                 if (gGameState == GSTATE_MAP) {
                     skipInterpolation = true;
@@ -431,8 +434,8 @@ void Background_DrawStarfield(void) {
                     FrameInterpolation_RecordCloseChild();
                 }
 
-                gStarPrevX[i] = vx;
-                gStarPrevY[i] = vy;
+                prevX[i] = vx;
+                prevY[i] = vy;
             }
         }
 
@@ -582,7 +585,7 @@ extern f32 gTestVarF;
 #endif
 // TODO: use SCREEN_WIDTH and _HEIGHT
 
-static f32 bgPrevPosX = 0.0f;
+static f32 bgPrevPosX[4] = { 0.0f }; // @coop: for each view, see Coop_ViewSlot
 static u8 skipInterpolation;
 void Background_DrawBackdrop(void) {
     f32 sp12C;
@@ -638,7 +641,7 @@ void Background_DrawBackdrop(void) {
 
                     Matrix_SetGfxMtx(&gMasterDisp);
 
-                    skipInterpolation = (fabsf(sp13C - bgPrevPosX) > 7280.0f / 2.0f);
+                    skipInterpolation = (fabsf(sp13C - bgPrevPosX[Coop_ViewSlot()]) > 7280.0f / 2.0f);
 
                     // Render the textures across the screen (left to right)
                     for (int i = 0; i < 6; i++) {
@@ -683,7 +686,7 @@ void Background_DrawBackdrop(void) {
                             FrameInterpolation_RecordCloseChild();
                         }
                     }
-                    bgPrevPosX = sp13C;
+                    bgPrevPosX[Coop_ViewSlot()] = sp13C;
                     break;
 
                 case LEVEL_CORNERIA:
@@ -700,7 +703,7 @@ void Background_DrawBackdrop(void) {
                         }
                     }
 
-                    skipInterpolation = (fabsf(sp13C - bgPrevPosX) > 7280.0f / 2.0f);
+                    skipInterpolation = (fabsf(sp13C - bgPrevPosX[Coop_ViewSlot()]) > 7280.0f / 2.0f);
 
                     f32 bgCutsceneFix;
                     if ((gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO) && (gCurrentLevel == LEVEL_CORNERIA)) {
@@ -746,7 +749,7 @@ void Background_DrawBackdrop(void) {
                             FrameInterpolation_RecordCloseChild();
                         }
                     }
-                    bgPrevPosX = sp13C;
+                    bgPrevPosX[Coop_ViewSlot()] = sp13C;
                     Matrix_Pop(&gGfxMatrix);
                 } break;
 
@@ -756,7 +759,7 @@ void Background_DrawBackdrop(void) {
                         sp13C =
                             Math_ModF(Math_RadToDeg(gPlayer[gPlayerNum].camYaw) * (-7280.0f / 360.0f) * 5.0f, 7280.0f);
 
-                        skipInterpolation = (fabsf(sp13C - bgPrevPosX) > 7280.0f / 2.0f);
+                        skipInterpolation = (fabsf(sp13C - bgPrevPosX[Coop_ViewSlot()]) > 7280.0f / 2.0f);
 
                         if (skipInterpolation) {
                             // @port Skip interpolation
@@ -823,7 +826,7 @@ void Background_DrawBackdrop(void) {
                             Matrix_Translate(gGfxMatrix, 0.0f, 0.0f, -290.0f, MTXF_APPLY);
                             Matrix_Push(&gGfxMatrix);
                             Matrix_Scale(gGfxMatrix, 11.0f, 11.0f, 1.0f, MTXF_APPLY);
-                            Matrix_RotateZ(gGfxMatrix, (gPlayer[0].camRoll + (gGameFrameCount * 1.5f)) * M_DTOR,
+                            Matrix_RotateZ(gGfxMatrix, (gPlayer[gPlayerNum].camRoll + (gGameFrameCount * 1.5f)) * M_DTOR,
                                            MTXF_APPLY);
                             Matrix_SetGfxMtx(&gMasterDisp);
                             gSPDisplayList(gMasterDisp++, D_ANDROSS_C039208);
@@ -831,7 +834,7 @@ void Background_DrawBackdrop(void) {
                             if (gDrawBackdrop != 5) {
                                 Matrix_Push(&gGfxMatrix);
                                 Matrix_Scale(gGfxMatrix, 10.0f, 10.0f, 1.0f, MTXF_APPLY);
-                                Matrix_RotateZ(gGfxMatrix, (gPlayer[0].camRoll + (gGameFrameCount * -1.3f)) * M_DTOR,
+                                Matrix_RotateZ(gGfxMatrix, (gPlayer[gPlayerNum].camRoll + (gGameFrameCount * -1.3f)) * M_DTOR,
                                                MTXF_APPLY);
                                 Matrix_SetGfxMtx(&gMasterDisp);
                                 gSPDisplayList(gMasterDisp++, D_ANDROSS_C039208);
@@ -845,7 +848,7 @@ void Background_DrawBackdrop(void) {
                             // @port Pop the transform id.
                             FrameInterpolation_RecordCloseChild();
                         }
-                        bgPrevPosX = sp13C;
+                        bgPrevPosX[Coop_ViewSlot()] = sp13C;
                     }
                     break;
 
@@ -902,14 +905,14 @@ void Background_DrawBackdrop(void) {
 
                     sp13C = Math_ModF(sp13C, 7280.0f);
 
-                    f32 corneriaCamYawDeg = Math_RadToDeg(gPlayer[0].camYaw);
+                    f32 corneriaCamYawDeg = Math_RadToDeg(gPlayer[gPlayerNum].camYaw); // @coop: (was Player 1's)
                     if (gLevelMode == LEVELMODE_ON_RAILS) {
                         if (corneriaCamYawDeg < 180.0f) {
                             sp13C = -(7280.0f - sp13C);
                         }
                     }
 
-                    skipInterpolation = (fabsf(sp13C - bgPrevPosX) > 7280.0f / 2.0f);
+                    skipInterpolation = (fabsf(sp13C - bgPrevPosX[Coop_ViewSlot()]) > 7280.0f / 2.0f);
 
                     RCP_SetupDL_17();
                     Matrix_RotateZ(gGfxMatrix, gPlayer[gPlayerNum].camRoll * M_DTOR, MTXF_APPLY);
@@ -957,7 +960,7 @@ void Background_DrawBackdrop(void) {
                             FrameInterpolation_RecordCloseChild();
                         }
                     }
-                    bgPrevPosX = sp13C;
+                    bgPrevPosX[Coop_ViewSlot()] = sp13C;
                     break;
             }
             break;
@@ -965,8 +968,10 @@ void Background_DrawBackdrop(void) {
         case LEVELTYPE_SPACE:
             if (gPlayer[0].state != PLAYERSTATE_ENTER_WARP_ZONE) {
                 Matrix_Push(&gGfxMatrix);
-                camYawDeg = Math_RadToDeg(gPlayer[0].camYaw);
-                sp130 = Math_RadToDeg(gPlayer[0].camPitch);
+                // @coop: by the camera of the view that is drawn. By Player 1's, a planet was missing in the others' views, or
+                // stood on both sides of the sky, whenever they looked elsewhere
+                camYawDeg = Math_RadToDeg(gPlayer[gPlayerNum].camYaw);
+                sp130 = Math_RadToDeg(gPlayer[gPlayerNum].camPitch);
                 if (((camYawDeg < 110.0f) || (camYawDeg > 260.0f)) && ((sp130 < 40.0f) || (sp130 > 325.0f))) {
                     RCP_SetupDL_36();
                     bgXpos = gStarfieldX; /* @port. Range: 0.0f - 960.0f */
@@ -1337,12 +1342,16 @@ Vtx dynaFloor2Vtx[17 * 17];
 #endif
 
 void AllRangeGround_Draw(void) {
+    // @coop: the pieces around the player whose view is drawn. (By Player 1's place, the ground ended right in front of somebody
+    // who was in another part of the level)
+    const Player* viewer = &gPlayer[gPlayerNum];
+
     for (int i = 0; i < ARRAY_COUNT(sGroundPositions360x_FIX); i++) {
         const f32 maxDistZ = 0.0f;
         const f32 maxDistX = 0.0f;
 
         // UPPER LEFT QUADRANT
-        if (gPlayer[0].pos.x < maxDistX && gPlayer[0].pos.z < maxDistZ) {
+        if (viewer->pos.x < maxDistX && viewer->pos.z < maxDistZ) {
             // upper left corner piece : 8
             // side upper  left piece : 12
             // side lower left piece : 13
@@ -1354,7 +1363,7 @@ void AllRangeGround_Draw(void) {
         }
 
         // LOWER LEFT QUADRANT
-        if (gPlayer[0].pos.x < maxDistX && gPlayer[0].pos.z > maxDistZ) {
+        if (viewer->pos.x < maxDistX && viewer->pos.z > maxDistZ) {
             // lower middle left piece: 5
             // lower middle right piece : 6
             // lower left corner piece: 7
@@ -1366,7 +1375,7 @@ void AllRangeGround_Draw(void) {
         }
 
         // UPPER RIGHT QUADRANT
-        if (gPlayer[0].pos.x > maxDistX && gPlayer[0].pos.z < maxDistZ) {
+        if (viewer->pos.x > maxDistX && viewer->pos.z < maxDistZ) {
             // uppder middle left piece : 9
             // Upper middle right piece : 10
             // upper right corner piece : 11
@@ -1378,7 +1387,7 @@ void AllRangeGround_Draw(void) {
         }
 
         // LOWER RIGHT QUADRANT
-        if (gPlayer[0].pos.x > maxDistX && gPlayer[0].pos.z > maxDistZ) {
+        if (viewer->pos.x > maxDistX && viewer->pos.z > maxDistZ) {
             // lower right corner piece : 4
             // lower middle left piece : 5
             // lower middle right piece : 6
@@ -1454,7 +1463,7 @@ void Background_DrawGround(void) {
     f32 temp_fv1;
     f32 temp_fa0;
 
-    if ((gCurrentLevel != LEVEL_VENOM_2) && ((gPlayer[0].cam.eye.y > 4000.0f) || !gDrawGround)) {
+    if ((gCurrentLevel != LEVEL_VENOM_2) && ((gPlayer[gPlayerNum].cam.eye.y > 4000.0f) || !gDrawGround)) {
         return;
     }
     if ((gCurrentLevel == LEVEL_BOLSE) && gBolseDynamicGround) {

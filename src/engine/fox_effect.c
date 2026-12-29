@@ -133,7 +133,7 @@ void BonusText_Draw(BonusText* bonus) {
                     gSPDisplayList(gMasterDisp++, sLargeBonusDLs[dlIndex][0]);
                     gSPDisplayList(gMasterDisp++, sLargeBonusDLs[dlIndex][1]);
                 }
-            } else {
+            } else if (!gCoopMode || (gCamCount < 2)) { // @coop: (somebody else may have it in front of them)
                 bonus->hits = BONUS_TEXT_FREE;
             }
         }
@@ -1538,7 +1538,7 @@ void Effect_Effect364_Update(Effect364* this) {
 
 void Effect_Effect364_Draw(Effect364* this) {
     //! DEBUG: Hold Z on controller 4 to set up a display list.
-    if (gControllerHold[3].button & Z_TRIG) {
+    if (!gCoopMode && (gControllerHold[3].button & Z_TRIG)) { // @coop: (that's Player 4's)
         RCP_SetupDL(&gMasterDisp, SETUPDL_4);
     }
 
@@ -1551,11 +1551,11 @@ void Effect_Effect364_Draw(Effect364* this) {
                         (gGameFrameCount % 4U) + 3, 220);
     }
     //! DEBUG: Hold Z on controller 4 to set up a display list.
-    if (!(gControllerHold[3].button & A_BUTTON)) {
+    if (gCoopMode || !(gControllerHold[3].button & A_BUTTON)) {
         gSPDisplayList(gMasterDisp++, D_BG_PLANET_2010A30);
     }
     //! DEBUG: Hold Z on controller 4 to set up a display list.
-    if (gControllerHold[3].button & Z_TRIG) {
+    if (!gCoopMode && (gControllerHold[3].button & Z_TRIG)) { // @coop: (that's Player 4's)
         RCP_SetupDL(&gMasterDisp, SETUPDL_64);
     }
 }
@@ -3452,10 +3452,10 @@ void Effect_Effect394_Draw(Effect394* this) {
 
         case 17:
             //! DEBUG: some code used for debugging with the 4th controller
-            if ((gControllerPress[3].button & U_JPAD) && (D_800D18E4 > 0)) {
+            if (!gCoopMode && (gControllerPress[3].button & U_JPAD) && (D_800D18E4 > 0)) {
                 D_800D18E4--;
             }
-            if ((gControllerPress[3].button & D_JPAD) && (D_800D18E4 < 12)) {
+            if (!gCoopMode && (gControllerPress[3].button & D_JPAD) && (D_800D18E4 < 12)) {
                 D_800D18E4++;
             }
 

@@ -1172,7 +1172,7 @@ static void PlayerShot_DrawLaserStock(PlayerShot* shot) {
     Gfx* dList;
 
     dList = D_101AED0;
-    if (gCamCount < 4) {
+    if ((gCamCount < 4) || gCoopMode) { // @coop: (four players had the lasers of the versus mode)
         RCP_SetupDL_21();
         twinLaserSeparation = 9.0f;
         if ((shot->unk_58 == 0) || ((gCurrentLevel == LEVEL_METEO) && (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO))) {
@@ -1739,7 +1739,7 @@ void PlayerShot_UpdateBeam(PlayerShot* shot, s32 index) {
         if (gCurrentLevel == LEVEL_BOLSE) {
             Effect_SpawnTimedSfxAtPos(&shot->obj.pos, NA_SE_EN_REFLECT);
         }
-        if ((gCamCount != 4) && (gCurrentLevel != LEVEL_AQUAS)) {
+        if (((gCamCount != 4) || gCoopMode) && (gCurrentLevel != LEVEL_AQUAS)) {
             // @coop: either co-op player's twin lasers leave two ground hits (was Player 1's only)
             s32 shooter = (gCoopMode && (shot->sourceId >= 0) && (shot->sourceId < gCamCount)) ? shot->sourceId
                                                                                               : TEAM_ID_FOX;

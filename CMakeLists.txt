@@ -116,6 +116,12 @@ add_compile_definitions(
 # Find necessary libraries
 if (UNIX AND NOT APPLE AND NOT ANDROID)
 find_package(OpenGL REQUIRED)
+# libOpenGL and libGL have the same functions, but only libGL is on every system with a desktop: without the other one (Ubuntu's
+# and Debian's GNOME don't bring libopengl0) the game wouldn't start at all. libultraship links what is named here
+find_library(LIBGL_ON_EVERY_DESKTOP NAMES GL)
+if (LIBGL_ON_EVERY_DESKTOP)
+    set(OPENGL_opengl_LIBRARY "${LIBGL_ON_EVERY_DESKTOP}" CACHE FILEPATH "libGL in place of libOpenGL" FORCE)
+endif()
 endif()
 
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/properties.h.in ${CMAKE_CURRENT_SOURCE_DIR}/properties.h @ONLY)
