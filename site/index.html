@@ -1,0 +1,296 @@
+<!doctype html>
+<!-- This page is https://ariamokr.github.io/Starship/. To put a change online: on GitHub, Actions > Page > Run workflow. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starship: Co-op Unleashed, AriaMoKr's fork</title>
+<meta name="description" content="SF64 co-op for up to four players: split screen, VR, phones and tablets, and AR on your own table. An unofficial fork. You need your own ROM.">
+<link rel="canonical" href="https://ariamokr.github.io/Starship/">
+<link rel="icon" href="icon.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="icon-touch.png">
+<meta name="theme-color" content="#faf6ed" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e1c28" media="(prefers-color-scheme: dark)">
+<!-- what chats and social media show when somebody shares the page's address -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ariamokr.github.io/Starship/">
+<meta property="og:title" content="Starship: Co-op Unleashed, AriaMoKr's fork">
+<meta property="og:description" content="SF64 co-op for up to four players: split screen, VR, phones and tablets, and AR on your own table.">
+<meta property="og:image" content="https://ariamokr.github.io/Starship/social-image.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="A sketch: two people at a table, one with a headset and one with a tablet, and a small landscape with paper planes between them.">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: #faf6ed; --card: #fffdf8; --ink: #2c2a38; --soft: #5f5c6d; --line: #ddd3c0; --disc: #dfe9fb;
+    --link: #2350b5; --button: #2f62d8;
+    --hand: "Segoe Print", "Chalkboard SE", "Comic Neue", casual, "Segoe UI", system-ui, sans-serif;
+    --edge: clamp(18px, 4vw, 40px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1e1c28; --card: #292735; --ink: #f3eee3; --soft: #bbb6c6; --line: #464257; --disc: #33415f;
+      --link: #a9c4ff; --button: #3a6be0;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.6 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--link); text-underline-offset: .18em; }
+  a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+  img, svg { display: block; max-width: 100%; }
+  p { margin: 0 0 1em; }
+  .wide { max-width: 1200px; margin: 0 auto; padding: 0 var(--edge); }
+
+  /* the top */
+  nav { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 30px); padding-top: 18px; font-weight: 600; font-size: 1rem; }
+  nav a { color: var(--ink); text-decoration: none; padding: 6px 0; white-space: nowrap; }
+  nav a:hover { text-decoration: underline; }
+  nav .home { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+  nav img { width: 34px; height: 34px; }
+  .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(16px, 3vw, 44px); align-items: center; padding-top: 14px; padding-bottom: 46px; }
+  h1 { margin: 0; }
+  h1 svg { width: min(100%, 430px); height: auto; fill: currentColor; }
+  .fork { margin: 4px 0 22px; font-weight: 600; font-size: 1.2rem; color: var(--soft); }
+  .lead { font-size: clamp(1.15rem, 1rem + .6vw, 1.35rem); line-height: 1.5; max-width: 27em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0 22px; }
+  .button { display: inline-block; padding: 11px 22px; border: 2px solid var(--ink); border-radius: 13px; background: var(--card); color: var(--ink); font-weight: 600; text-decoration: none; }
+  .button:hover { text-decoration: underline; }
+  .button.first { background: var(--button); color: #fff; }
+  .small { font-size: .95rem; color: var(--soft); max-width: 34em; }
+  .scene { position: relative; isolation: isolate; }
+  .scene::before { content: ""; position: absolute; z-index: -1; left: 11%; top: 50%; width: 80%; aspect-ratio: 1; transform: translateY(-53%); border-radius: 50%; background: var(--disc); }
+  .scene img { width: 100%; height: auto; }
+
+  /* the sections */
+  section { padding: 34px 0 30px; }
+  h2 { margin: 0 0 18px; font: 700 clamp(1.55rem, 1.2rem + 1.5vw, 2.1rem)/1.3 var(--hand); text-wrap: balance; }
+  h3 { margin: 0 0 4px; font-size: 1.12rem; line-height: 1.35; }
+  .tiles { display: grid; gap: 28px 24px; margin: 0; padding: 0; list-style: none; }
+  .four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tiles li { position: relative; }
+  .tiles img { width: 100%; height: auto; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 16px; background: #fffdf8; }
+  .tiles p { margin: 0; color: var(--soft); }
+  .tag { position: absolute; left: 12px; top: 12px; padding: 2px 11px; border-radius: 99px; background: #dee9fc; color: #244eaa; font-size: .85rem; font-weight: 600; line-height: 1.5; }
+  .tag.untried { background: #ece6db; color: #5f574c; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 30px 0 0; font-size: .95rem; color: var(--soft); }
+  .legend i { display: inline-block; width: 34px; height: 0; margin-right: 9px; border-top: 3px solid var(--ink); border-radius: 2px; vertical-align: middle; }
+  .legend i.blue { border-color: #4b7ce6; }
+
+  table { width: 100%; border-collapse: collapse; margin: 0 0 22px; }
+  th, td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { padding-top: 0; font-size: .9rem; font-weight: 600; color: var(--soft); border-bottom: 2px solid var(--ink); }
+  tbody th { width: 25%; font-weight: 600; }
+  td:nth-child(2) { width: 31%; }
+  th small { display: block; font-size: .88rem; font-weight: 400; line-height: 1.45; color: var(--soft); }
+  code { font: .88em/1.5 Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px clamp(28px, 5vw, 70px); }
+  ol { margin: 0 0 1em; padding: 0; list-style: none; counter-reset: step; }
+  ol li { position: relative; margin-bottom: 14px; padding-left: 46px; counter-increment: step; }
+  ol li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 30px; height: 30px; border: 2px solid var(--ink); border-radius: 50%; font-weight: 700; font-size: .95rem; line-height: 26px; text-align: center; }
+  ul.plain { margin: 0; padding-left: 1.15em; }
+  ul.plain li { margin-bottom: .55em; }
+  ul.plain li::marker { color: var(--soft); }
+  .long { max-width: 52em; }
+  footer { margin-top: 24px; padding: 26px 0 40px; border-top: 2px solid var(--ink); font-size: .95rem; color: var(--soft); }
+  footer p { max-width: 60em; }
+  footer p:last-child { margin: 0; }
+  footer a { margin-right: 20px; }
+
+  @media (max-width: 1000px) {
+    .four, .three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 800px) {
+    .hero { grid-template-columns: minmax(0, 1fr); padding-bottom: 26px; }
+    .scene { max-width: 620px; }
+    .pair { grid-template-columns: minmax(0, 1fr); }
+    table, tbody, tr, tbody th, td { display: block; width: auto; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
+    tbody th, td, td:nth-child(2) { width: auto; padding: 0 0 3px; border: 0; }
+  }
+  @media (max-width: 560px) {
+    nav .home { display: none; }
+    nav { justify-content: space-between; }
+    .four, .three { grid-template-columns: minmax(0, 1fr); }
+    .button { flex: 1 1 auto; text-align: center; }
+  }
+  @media (max-width: 360px) {
+    nav a:last-child { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wide">
+  <nav aria-label="On this page">
+    <a class="home" href="./"><img src="icon.png" alt="" width="34" height="34">Starship co-op</a>
+    <a href="#ways">Ways to play</a>
+    <a href="#download">Download</a>
+    <a href="#start">First steps</a>
+    <a href="https://github.com/AriaMoKr/Starship">GitHub</a>
+  </nav>
+  <div class="hero">
+    <div>
+      <h1><svg viewBox="1 15 409 176" role="img" aria-label="Starship: Co-op Unleashed"><path d="M47.6 41.7Q47.6 37.3 45.3 35.5Q43 33.8 38.5 33.8Q31 33.8 24.5 37.5Q18 41.2 18 45.7Q18 48.5 20.4 50.5Q22.9 52.5 33.1 55.5Q43.8 58.6 48.9 62.3Q54.1 66 54.1 71.2Q54.1 79.8 40.9 87.1Q27.7 94.3 13.5 94.3Q8.8 94.3 6.1 92.3Q3.3 90.4 3.3 87.6Q3.3 85.3 4.5 83.4Q5.8 81.5 7.5 81.5Q8.6 81.5 9.5 81.8Q14.2 83.8 18.3 83.8Q25.3 83.8 34.1 79.9Q42.8 76 42.8 72.2Q42.8 70.6 40.6 69.2Q38.5 67.7 31.8 65.5Q22 62.3 17.1 60.3Q12.2 58.2 9.6 54.8Q7.1 51.5 7.1 46.8Q7.1 38.4 16.9 31.2Q26.7 23.9 39.9 23.9Q47.5 23.9 51.9 26.9Q56.2 29.9 56.2 33.8Q56.2 41.7 47.6 41.7ZM82 53.5Q81.6 53.5 79.4 63.5Q77.3 73.6 77.3 75.7Q77.3 79.4 78.1 80.8Q78.9 82.3 80.7 82.3Q83.2 82.3 85.5 81.4Q87.8 80.5 91.6 77.5Q93.9 75.5 95.5 75.5Q96.9 75.5 97.6 76.3Q98.4 77 98.4 78Q98.4 82 92 87Q85.7 92 78.6 92Q72.6 92 69.5 88.5Q66.4 85 66.4 78.4Q66.4 72.3 70.9 54.2Q68.1 54.5 66.9 54.5L66 54.5Q63.9 54.5 61.8 53.2Q59.7 51.8 59.7 48.9Q59.7 45.1 63.9 45.1L73.5 44.7Q75.4 39.3 77.5 30.5Q78.8 25 83.2 25Q85.7 25 87.1 26.5Q88.5 28 88.5 29.8Q88.5 30.6 84.7 43.7Q99 42.5 100.4 42.5Q102.7 42.5 103.5 43.2Q104.3 43.9 104.3 45.8Q104.3 49.8 97.5 50.9L82 53.5ZM137.4 75Q125.6 90.5 114.6 90.5Q110.5 90.5 107.6 87.3Q104.7 84.2 104.7 79.2Q104.7 67.3 115.3 53.9Q125.9 40.4 136.7 40.4Q142.1 40.4 143.8 45.9Q149 45.9 149 49.9Q149 51.8 148 56.7Q146.2 66 146.2 71.5Q146.2 77.2 147 79.6Q147.8 81.9 148.2 82.6Q148.5 83.4 150.3 84.2Q152.1 85 152.1 86.5Q152.1 88.8 149.8 90.4Q147.5 91.9 145 91.9Q136.5 91.9 137.4 75ZM134.7 50Q130.1 50 122.9 60.1Q115.6 70.1 115.6 77.1Q115.6 80.8 117.2 80.8Q122.5 80.8 130.2 71.4Q138 62 138 54.9Q138 52.7 136.9 51.3Q135.9 50 134.7 50ZM171.6 67.7L172.4 66.3Q177.8 55.4 184.1 48.6Q190.4 41.8 196.4 41.8Q200.9 41.8 203.8 44.3Q206.7 46.8 206.7 50.2Q206.7 52.4 205.7 54Q204.8 55.5 203 55.5Q200.2 55.5 197.9 53.2Q196.3 51.7 195.4 51.7Q192 51.7 184.1 62.2Q176.2 72.7 174.6 85.7Q174.1 89.5 172.4 91Q170.7 92.5 167.7 92.5Q164.6 92.5 163.3 89Q162 85.5 162 77.5Q162 74.2 162.2 68.6Q162.4 63.4 163.2 55.8Q163.5 53.8 163.6 52.7Q164 48.3 164.5 46.6Q165 45 166.9 43.6Q168.8 42.1 171.1 42.1Q173.5 42.1 174.7 43.5Q176 44.9 176 46.6Q176 48.7 174 55.3Q173.3 57.6 172.8 60.8L171.6 67.7ZM228.2 78.6Q228.1 76.2 220.5 72.7Q211.3 68.2 208.7 65Q206.1 61.8 206.1 58Q206.1 50.1 215.1 44.1Q224 38.2 231.7 38.2Q239.3 38.2 239.3 44.8Q239.3 46.5 237.6 47.9Q235.8 49.3 234.6 49.3Q234.1 49.3 232.9 48.7Q231.6 48 230.9 48Q226.9 48 222.1 50.7Q217.3 53.4 217.3 57Q217.3 58.8 219 60.4Q220.7 62.1 226 64.5Q233.8 68.2 236.2 71.2Q238.7 74.1 238.7 77.7Q238.7 84.3 229.8 88.7Q221 93.1 209.9 93.1Q201.8 93.1 201.8 87.2Q201.8 85 203.5 83.5Q205.2 82 207.3 82Q208.2 82 210 82.6Q211.8 83.3 213.3 83.3Q217.5 83.3 222.1 81.9Q226.8 80.6 228.2 78.6ZM256.1 69.3Q263.6 55.3 269 50.3Q274.4 45.2 280 45.2Q283.8 45.2 286.3 47.8Q288.8 50.5 290 61.5Q290.5 66.8 291.3 70Q292 73.2 293 75.7Q293.9 78.2 295.7 80.4Q297 82.2 297 83.8Q297 85.4 295.5 86.8Q293.9 88.1 291.9 88.1Q287.9 88.1 284.8 83.8Q281.7 79.4 281.1 71.7Q280.4 62.3 279.6 59.7Q278.7 57.1 276.8 57.1Q274.2 57.1 266.7 67.5Q259.2 77.9 255.8 84.2Q253.8 88.9 252.6 90.3Q251.5 91.7 249.9 91.7Q247.1 91.7 245.4 90.3Q243.7 89 243.7 86.5Q243.7 85.3 244.9 78.9Q249.5 54.8 252.4 27.6Q253.1 21 255.2 18.5Q257.2 16 258.9 16Q261.3 16 263.1 17.9Q264.8 19.7 264.8 23Q264.8 28 263.6 34.6Q262.4 41.1 259.1 55.5Q257 64.2 256.1 69.3ZM328.2 23.2Q328.2 26.4 325.4 28.8Q322.5 31.2 320.4 31.2Q317.7 31.2 315.6 29Q313.5 26.8 313.5 24.5Q313.5 21.3 315.6 19.3Q317.6 17.3 321.5 17.3Q324.5 17.3 326.4 19Q328.2 20.8 328.2 23.2ZM306.5 60.2L306.5 60.2Q308 52 308 50.9Q308 47.5 309.4 45.3Q310.9 43.1 313.5 43.1Q316.6 43.1 318.3 44.5Q320 45.9 320 47.7Q320 49.5 318.3 55.1L318 56.1Q315.6 64.8 315.1 70.3Q314.6 75.8 314.6 79.1Q314.6 81.9 315.5 86.5Q315.7 87.3 315.7 87.8Q315.7 88.8 313.7 90.6Q311.8 92.3 309.5 92.3Q303.6 92.3 303.6 83.4Q303.6 75.7 305.7 64.8Q306.2 62.3 306.5 60.2ZM340.2 86.8Q339.4 90 338.7 96.3L336.5 114Q336 118.3 334.4 120Q332.9 121.6 330.6 121.6Q328.6 121.6 326.8 120.1Q325 118.6 325 116.8Q325 113.1 326.1 108.4Q332.8 81.6 333.4 52.9L333.4 52Q333.4 46 333.7 44Q334.1 42 335.7 40.5Q337.3 38.9 340.2 38.9Q345.1 38.9 345.1 46.4Q345.1 49.5 344 56.8L343.5 59.9Q348.6 51.4 355.7 45.7Q362.7 40.1 368.3 40.1Q373.3 40.1 376.9 43.7Q380.4 47.3 380.4 52.7Q380.4 67.2 369.1 79.1Q357.9 91 346.9 91Q341.7 91 340.2 86.8ZM366.6 50.3Q361.1 50.3 352.3 61Q343.6 71.7 343.6 77.8Q343.6 79.4 345.2 80.6Q346.7 81.8 348.8 81.8Q354.5 81.8 361.9 72.9Q369.3 63.9 369.3 55.5Q369.3 52.8 368.4 51.5Q367.6 50.3 366.6 50.3ZM27.2 165.9Q28.9 165.9 28.9 167.6Q28.9 169.8 23.8 172.9Q18.6 176.1 13.8 176.1Q9.5 176.1 5.9 173.3Q2.3 170.5 2.3 165.1Q2.3 159.7 6.1 153.1Q9.8 146.4 15.4 142.3Q20.9 138.1 26.2 138.1Q29.3 138.1 31.2 140Q33.1 141.8 33.1 144.4Q33.1 147.1 32.7 148.3Q32.2 149.4 30.9 150.3Q29.5 151.1 28.6 151.1Q27.7 151.1 27.1 150.5Q26.4 149.9 26.4 148.8Q26.4 148 26.8 146.6Q27.2 145.2 27.2 144.2Q27.2 142.6 26.1 142.6Q22.7 142.6 18.5 146.2Q14.3 149.8 11.3 155.2Q8.3 160.5 8.3 164.6Q8.3 167.3 9.9 169.2Q11.5 171.1 14.5 171.1Q16.3 171.1 19 170.1Q21.7 169.2 24 167.5Q26.3 165.9 27.2 165.9ZM58.3 162.1Q56.7 167.6 52.3 171.4Q47.9 175.1 43.5 175.1Q40.1 175.1 37.8 172.6Q35.6 170 35.6 166.3Q35.6 160.3 39.7 154.4Q43.8 148.6 49.7 148.6Q53.7 148.6 56.2 151.5Q58.7 154.5 58.7 158.6Q58.7 160.4 58.3 162.1L58.3 162.1ZM46.1 154.7Q44.4 156.2 42.9 159.4Q41.3 162.5 41.3 165.8Q41.3 167.7 42 169Q42.7 170.2 43.9 170.2Q46.8 170.2 49.9 166.8Q53.1 163.3 53.1 159Q53.1 156.6 52.1 155.1Q51 153.5 49.2 153.5Q47.5 153.5 46.1 154.7L46.1 154.7ZM72.7 158Q78.1 158 80.4 157.7Q81.4 157.6 82.5 157.6Q83 157.6 84.7 158.2Q86.3 158.7 86.6 159.4Q87 160 87 160.6Q87 162.8 84.3 162.8Q84 162.8 81.9 162.3Q81.5 162.2 81.4 162.2L79.2 162.3Q78.8 162.3 75.7 162.1Q74.7 162 69.8 162.3Q67.1 162.4 66.1 162Q65.2 161.5 65.2 160.3Q65.2 159 66.9 158.4Q68.6 157.8 70.9 157.8Q71.5 157.8 72.7 158ZM116 162.1Q114.4 167.6 110 171.4Q105.6 175.1 101.2 175.1Q97.8 175.1 95.5 172.6Q93.3 170 93.3 166.3Q93.3 160.3 97.4 154.4Q101.5 148.6 107.4 148.6Q111.4 148.6 113.9 151.5Q116.4 154.5 116.4 158.6Q116.4 160.4 116 162.1L116 162.1ZM103.8 154.7Q102.2 156.2 100.6 159.4Q99 162.5 99 165.8Q99 167.7 99.7 169Q100.5 170.2 101.6 170.2Q104.5 170.2 107.7 166.8Q110.8 163.3 110.8 159Q110.8 156.6 109.8 155.1Q108.8 153.5 106.9 153.5Q105.2 153.5 103.8 154.7L103.8 154.7ZM126.3 172.3Q125.9 174 125.5 177.3L124.4 186.5Q124.1 188.8 123.3 189.6Q122.5 190.5 121.3 190.5Q120.3 190.5 119.3 189.7Q118.4 188.9 118.4 188Q118.4 186.1 119 183.6Q122.5 169.6 122.8 154.6L122.8 154.2Q122.8 151 123 150Q123.1 148.9 124 148.1Q124.8 147.4 126.3 147.4Q128.9 147.4 128.9 151.3Q128.9 152.9 128.3 156.7L128.1 158.3Q130.7 153.8 134.4 150.9Q138.1 148 141 148Q143.6 148 145.5 149.8Q147.3 151.7 147.3 154.5Q147.3 162.1 141.4 168.3Q135.6 174.5 129.8 174.5Q127.1 174.5 126.3 172.3ZM140.1 153.3Q137.2 153.3 132.7 158.9Q128.1 164.4 128.1 167.6Q128.1 168.4 128.9 169.1Q129.7 169.7 130.8 169.7Q133.8 169.7 137.6 165.1Q141.5 160.4 141.5 156Q141.5 154.6 141 153.9Q140.6 153.3 140.1 153.3ZM185.1 175.6Q182.7 175.6 179.3 174Q175.9 172.4 174 168.7Q172.2 164.9 172.2 160.5Q172.2 158.3 172.9 154.7L173.6 150.3Q173.8 149.2 174 148.2Q174.3 146.6 174.5 145.1Q174.8 142.5 175.6 141.2Q176.5 139.9 178.2 139.9Q179 139.9 179.9 141.2Q180.8 142.5 180.8 143.2Q180.8 143.7 179.6 148.4Q179.4 149.6 178.7 154.1Q178 158.7 178 160.3Q178 166.3 180.6 168.4Q183.2 170.4 185 170.4Q191 170.4 193.2 167.9Q195.5 165.4 196.1 159.6Q196.3 158.5 196.4 157.6Q196.7 155.2 196.8 153Q197.4 144.8 198.5 142.7Q199.5 140.6 201.5 140.6Q203.9 140.6 203.9 143.7Q203.9 145.6 203 150.7Q202.5 153.8 202.3 156.8Q201.9 163.9 200.3 167.2Q198.8 170.5 194.8 173Q190.8 175.6 185.1 175.6ZM227.8 170.6Q226.7 168.5 226.2 162.7Q225.7 156.7 223.9 156.7Q222.2 156.7 218 162.9Q213.9 169.2 212.9 172.2Q212.7 173.1 212.1 173.6Q211.6 174.2 211 174.2Q207.4 174.2 207.4 171Q207.4 169.9 208.1 166Q209.1 160.9 209.1 153.6Q209.1 152.5 210 151.2Q211 150 212.1 150Q213.4 150 214.1 150.7Q214.9 151.3 214.9 154.3Q214.9 156.5 213.5 162.9Q218.6 151 224.9 151Q230.3 151 231.3 159.5Q232.2 168.3 233.4 168.3Q234 168.3 234.7 168Q235.5 167.7 236 167.7Q237.1 167.7 237.1 169.1Q237.1 170.2 235.6 171.6Q234 172.9 231.7 172.9Q229 172.9 227.8 170.6L227.8 170.6ZM248.4 134.3Q251 134.3 251 137.1Q251 138.4 250.6 139.8Q250.3 141.3 248.7 147.1Q247.5 151.3 246.9 156.2Q246.4 161.2 246.4 164Q246.4 166.9 246.8 171Q246.9 172.1 246.9 172.4Q246.9 173.8 245.9 174.8Q244.9 175.9 243.6 175.9Q242 175.9 241.3 174.3Q240.6 172.7 240.6 168.9Q240.6 160.7 242.5 149.5Q244.5 138.4 245.7 136.3Q246.9 134.3 248.4 134.3ZM274.5 165.9Q274.5 168.4 270.4 171.8Q266.3 175.1 261.1 175.1Q257.2 175.1 254.9 172.7Q252.6 170.2 252.6 165.7Q252.6 159.1 257.2 153.4Q261.9 147.7 267.2 147.7Q269.8 147.7 271.4 149.3Q273 151 273 153.3Q273 157.4 269.1 161.1Q265.1 164.7 259 166.1Q258.3 166.3 258.3 167Q258.3 168.1 259.3 169.1Q260.3 170.2 262 170.2Q266.7 170.2 271.3 165.3Q272.2 164.4 273.1 164.4Q274.5 164.4 274.5 165.9ZM258.8 161.8Q262.5 161 265.3 158.6Q268.1 156.2 268.1 154.2Q268.1 153.5 267.7 152.9Q267.2 152.4 266.6 152.4Q264.5 152.4 262 155.4Q259.5 158.4 258.8 161.8ZM294.4 166.1Q288.3 174.3 282.5 174.3Q280.4 174.3 278.9 172.6Q277.4 171 277.4 168.4Q277.4 162.2 282.9 155.1Q288.4 148.1 294 148.1Q296.9 148.1 297.8 151Q300.5 151 300.5 153.1Q300.5 154.1 300 156.6Q299 161.5 299 164.3Q299 167.3 299.4 168.6Q299.9 169.8 300 170.2Q300.2 170.5 301.2 171Q302.1 171.4 302.1 172.2Q302.1 173.4 300.9 174.2Q299.7 175 298.4 175Q294 175 294.4 166.1ZM293 153.1Q290.6 153.1 286.9 158.4Q283.1 163.6 283.1 167.3Q283.1 169.2 283.9 169.2Q286.6 169.2 290.7 164.3Q294.7 159.4 294.7 155.7Q294.7 154.5 294.2 153.8Q293.7 153.1 293 153.1ZM317.5 168Q317.4 166.8 313.5 165Q308.6 162.6 307.3 161Q306 159.3 306 157.3Q306 153.2 310.6 150.1Q315.3 147 319.3 147Q323.2 147 323.2 150.4Q323.2 151.3 322.3 152Q321.4 152.8 320.8 152.8Q320.6 152.8 319.9 152.4Q319.2 152.1 318.9 152.1Q316.8 152.1 314.3 153.5Q311.8 154.9 311.8 156.8Q311.8 157.7 312.7 158.6Q313.6 159.4 316.3 160.7Q320.4 162.6 321.7 164.2Q322.9 165.7 322.9 167.6Q322.9 171 318.3 173.3Q313.7 175.6 307.9 175.6Q303.7 175.6 303.7 172.5Q303.7 171.4 304.6 170.6Q305.5 169.8 306.6 169.8Q307 169.8 307.9 170.1Q308.9 170.5 309.7 170.5Q311.9 170.5 314.3 169.8Q316.7 169.1 317.5 168ZM332 163.2Q335.9 155.9 338.8 153.3Q341.6 150.6 344.5 150.6Q346.5 150.6 347.8 152Q349.1 153.4 349.7 159.1Q350 161.9 350.4 163.6Q350.8 165.3 351.3 166.6Q351.8 167.9 352.7 169Q353.4 169.9 353.4 170.8Q353.4 171.6 352.6 172.3Q351.8 173 350.7 173Q348.6 173 347 170.7Q345.4 168.5 345.1 164.5Q344.7 159.6 344.3 158.2Q343.8 156.8 342.8 156.8Q341.5 156.8 337.5 162.3Q333.6 167.7 331.9 171Q330.8 173.4 330.2 174.1Q329.6 174.9 328.8 174.9Q327.3 174.9 326.4 174.2Q325.5 173.5 325.5 172.2Q325.5 171.5 326.2 168.2Q328.6 155.6 330.1 141.4Q330.5 138 331.5 136.7Q332.6 135.4 333.5 135.4Q334.7 135.4 335.6 136.4Q336.6 137.3 336.6 139Q336.6 141.7 335.9 145.1Q335.3 148.5 333.6 156Q332.5 160.5 332 163.2ZM377.6 165.9Q377.6 168.4 373.5 171.8Q369.4 175.1 364.3 175.1Q360.3 175.1 358.1 172.7Q355.8 170.2 355.8 165.7Q355.8 159.1 360.4 153.4Q365.1 147.7 370.3 147.7Q373 147.7 374.6 149.3Q376.1 151 376.1 153.3Q376.1 157.4 372.2 161.1Q368.3 164.7 362.2 166.1Q361.5 166.3 361.5 167Q361.5 168.1 362.5 169.1Q363.5 170.2 365.2 170.2Q369.9 170.2 374.5 165.3Q375.4 164.4 376.2 164.4Q377.6 164.4 377.6 165.9ZM361.9 161.8Q365.6 161 368.4 158.6Q371.3 156.2 371.3 154.2Q371.3 153.5 370.8 152.9Q370.4 152.4 369.7 152.4Q367.7 152.4 365.2 155.4Q362.7 158.4 361.9 161.8ZM398.1 166.2Q392 174.8 385.9 174.8Q383.4 174.8 381.9 172.8Q380.4 170.9 380.4 167.8Q380.4 161.7 385.4 155.7Q390.4 149.6 395.5 149.6Q398.5 149.6 399.7 151.2Q401.5 143.5 401.8 141.6Q402.5 138 403 136.8Q403.4 135.7 404.4 135Q405.4 134.4 406.1 134.4Q407.2 134.4 407.9 135.4Q408.5 136.3 408.5 137.8Q408.5 138.5 407.5 141.6Q405.8 146.7 404.4 153.8Q402.9 161 402.9 165.3Q402.9 169.3 404.7 169.3Q405.6 169.3 406.6 168.8Q407.7 168.4 408.1 168.4Q409.2 168.4 409.2 169.7Q409.2 171.3 406.9 172.9Q404.6 174.5 402.5 174.5Q400.2 174.5 399 172.1Q397.8 169.7 398.1 166.2ZM395.5 154.1Q392.4 154.1 389.1 158.8Q385.8 163.5 385.8 167.4Q385.8 169.7 387.4 169.7Q390.3 169.7 394.3 164.6Q398.2 159.5 398.2 156.6Q398.2 155.7 397.5 154.9Q396.7 154.1 395.5 154.1Z"/></svg></h1>
+      <p class="fork">AriaMoKr's fork</p>
+      <p class="lead">SF64 co-op for up to four players: on one PC, in VR, on phones and tablets, or as a miniature on your own table.</p>
+      <p class="buttons">
+        <a class="button first" href="https://github.com/AriaMoKr/Starship/releases/latest">Download</a>
+        <a class="button" href="https://github.com/AriaMoKr/Starship#readme">Source and instructions</a>
+      </p>
+      <p class="small">Free and open source. You need your own SF64 ROM (US 1.0 or 1.1, <code>.z64</code>). No game files are included or downloaded.</p>
+    </div>
+    <div class="scene">
+      <img src="hero.webp" width="1400" height="1192" fetchpriority="high" alt="A sketch: two people sit at a table, one wears a headset, the other has a tablet on a stand and a gamepad. On the table lies a small landscape with a river, houses and two paper planes, and the tablet shows the same landscape. Four printed markers lie around it.">
+    </div>
+  </div>
+</header>
+
+<main class="wide">
+  <section id="ways">
+    <h2>On your own</h2>
+    <ul class="tiles four">
+      <li>
+        <img src="ways/screen.webp" width="800" height="600" loading="lazy" alt="Sketch: somebody with a gamepad at a desk with a monitor, a tablet and a phone.">
+        <h3>On the screen</h3>
+        <p>On a PC, a tablet or a phone, with a gamepad or by touch.</p>
+      </li>
+      <li>
+        <img src="ways/vr.webp" width="800" height="600" loading="lazy" alt="Sketch: somebody with a headset sits in a large paper plane above a landscape, with other planes around.">
+        <h3>In VR</h3>
+        <p>The game is all around you: on the Quest 3 by itself, or with a headset at the PC.</p>
+      </li>
+      <li>
+        <img src="ways/ar-headset.webp" width="800" height="600" loading="lazy" alt="Sketch: somebody with a headset at a table, on which a small landscape with a paper plane stands.">
+        <h3>AR with the headset</h3>
+        <p>Two of the levels stand on your own table. You see them through the headset.</p>
+      </li>
+      <li>
+        <img src="ways/ar-tablet.webp" width="800" height="600" loading="lazy" alt="Sketch: somebody with a gamepad at an empty table. Only the tablet on it shows the landscape.">
+        <h3>AR with a tablet or phone <span class="tag">new</span></h3>
+        <p>The table stays empty. The level appears in the camera's picture.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Together</h2>
+    <ul class="tiles three">
+      <li>
+        <img src="ways/split.webp" width="800" height="600" loading="lazy" alt="Sketch: four people with gamepads in front of a TV whose picture is divided into four.">
+        <h3>One PC, one screen</h3>
+        <p>Two to four players share it, each with a view of their own.</p>
+      </li>
+      <li>
+        <img src="ways/vr-split.webp" width="800" height="600" loading="lazy" alt="Sketch: one person with a headset, and two on a couch in front of a TV with two pictures.">
+        <h3>One PC, VR and the screen at once</h3>
+        <p>One flies in the headset, up to three more on the screen.</p>
+      </li>
+      <li>
+        <img src="ways/home.webp" width="800" height="600" loading="lazy" alt="Sketch: a house with four rooms, in each somebody with a device of their own, all connected to the router.">
+        <h3>Everybody on their own device</h3>
+        <p>Up to four in the home network: Quest, PC, tablet, phone.</p>
+      </li>
+      <li>
+        <img src="ways/one-table.webp" width="800" height="600" loading="lazy" alt="Sketch: one person with a headset and one with a tablet at the same table, with the same landscape between them.">
+        <h3>Headset and tablet at one table <span class="tag">new</span></h3>
+        <p>Both show the same level at the same place. The printed markers tell them where.</p>
+      </li>
+      <li>
+        <img src="ways/two-tablets.webp" width="800" height="600" loading="lazy" alt="Sketch: two people at an empty table with markers, one with a tablet and one with a phone. Both show asteroids above the table.">
+        <h3>Tablets and phones at one table <span class="tag untried">not tried yet</span></h3>
+        <p>The same without a headset. Here it's a flight through asteroids.</p>
+      </li>
+      <li>
+        <img src="ways/live.webp" width="800" height="600" loading="lazy" alt="Sketch: somebody stands with a tablet and films the player with the headset. The tablet shows the player and the landscape on the table.">
+        <h3>Somebody films it</h3>
+        <p>The tablet shows the player, the room and the level in one picture.</p>
+      </li>
+    </ul>
+    <p class="legend"><span><i></i>Dark lines: really there</span> <span><i class="blue"></i>Blue lines: only in the headset or on the screen</span> <span>These are sketches, not pictures of the game.</span></p>
+  </section>
+
+  <section id="download">
+    <h2>Which file do I need?</h2>
+    <table role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">You have</th><th scope="col" role="columnheader">File</th><th scope="col" role="columnheader">What you get</th></tr></thead>
+      <tbody role="rowgroup">
+        <tr role="row"><th scope="row" role="rowheader">Windows 10 or 11</th><td role="cell"><code>Starship-Co-op-…-Windows.zip</code></td><td role="cell">1 to 4 players, on one PC or over the home network, one of them in VR if you like</td></tr>
+        <tr role="row"><th scope="row" role="rowheader">Linux <small>Ubuntu 24.04, Debian 13 or newer</small></th><td role="cell"><code>Starship-Co-op-…-Linux.tar.gz</code></td><td role="cell">1 to 4 players, on one PC or over the home network, without VR. Hardly tried yet</td></tr>
+        <tr role="row"><th scope="row" role="rowheader">An Android phone or tablet <small>Android 10 or newer, 64-bit ARM</small></th><td role="cell"><code>Starship-Co-op-…-Android.apk</code></td><td role="cell">1 player, with a gamepad or by touch, on the screen or on your own table, also together with friends in the home network</td></tr>
+        <tr role="row"><th scope="row" role="rowheader">A Quest 3 <small>In developer mode, and a PC once to set it up</small></th><td role="cell"><code>Starship-Co-op-…-Quest3.apk</code></td><td role="cell">1 player without a PC, in VR or in your own room, also together with friends in the home network</td></tr>
+        <tr role="row"><th scope="row" role="rowheader">A printer, for AR</th><td role="cell"><code>Starship-Live-View-markers.pdf</code></td><td role="cell">Four markers for the table. They keep the miniature in its place, and several players can share it</td></tr>
+        <tr role="row"><th scope="row" role="rowheader">A Quest 3, and an Android tablet to film it <small>Android 10 or newer</small></th><td role="cell"><code>Starship-Live-View-…-Android.apk</code></td><td role="cell">An extra, not the game itself: the tablet shows your table with the miniature, live, and takes photos and videos</td></tr>
+      </tbody>
+    </table>
+    <p class="buttons"><a class="button first" href="https://github.com/AriaMoKr/Starship/releases/latest">Go to the downloads</a></p>
+    <p class="small">There, the files are at the end of the page, under "Assets".</p>
+  </section>
+
+  <section id="start" class="pair">
+    <div>
+      <h2>First steps</h2>
+      <ol>
+        <li>Unpack the download into a folder of its own and start <code>Starship.exe</code>, on Linux <code>start.sh</code>. On a phone or tablet, open the file and allow the installation.</li>
+        <li>Choose your ROM. The game sets itself up from it, only once. On a PC that takes less than a minute.</li>
+        <li>On a PC, plug in a controller for each player, press <b>F1</b>, and pick the number of players in the <b>Co-op</b> menu.</li>
+      </ol>
+      <p>Windows may warn that it doesn't know the program, because it isn't signed: click "More info", then "Run anyway".</p>
+      <p>All the steps: <a href="https://github.com/AriaMoKr/Starship#getting-it">on a PC</a>, <a href="https://github.com/AriaMoKr/Starship/blob/main/android/README.md#on-a-phone-or-tablet">on a phone or tablet</a>, and <a href="https://github.com/AriaMoKr/Starship/blob/main/android/README.md#installing">on the Quest 3</a>, which needs a few more.</p>
+    </div>
+    <div>
+      <h2>Good to know</h2>
+      <ul class="plain">
+        <li>It's unofficial and a work in progress. It has been played on Windows 11, a Quest 3 and a Galaxy Tab S7. Other headsets and phones haven't been tried yet.</li>
+        <li>Playing together is made for the home network. Nobody has tried it over the internet yet, and two headsets can't play together.</li>
+        <li>So far, two of the levels can stand on your table. Everything else plays in a window in your room, or on the whole screen.</li>
+        <li>None of the apps sends a picture of your room anywhere.</li>
+        <li>AR on a phone or tablet runs on Google Play Services for AR, which is provided by Google and governed by the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. <a href="https://developers.google.com/ar/devices">Google's list</a> names the devices that can have it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="together" class="pair">
+    <div>
+      <h2>Playing together at home</h2>
+      <p>Up to four devices in the same home network, all with the same version of the game.</p>
+      <ol>
+        <li>One player waits: in the menu (F1 on a PC), Co-op, Play over the network, <b>Wait for friends</b>. Whoever wears a headset has to be this one.</li>
+        <li>The others choose <b>Look for a friend's game</b> in the same menu, and join.</li>
+        <li>The first player presses <b>Start together</b>.</li>
+      </ol>
+      <p>In the apps, "Play over the network" is in the menu's top row. Nobody shows up? <a href="https://github.com/AriaMoKr/Starship#playing-over-the-network">Here's what helps</a>.</p>
+    </div>
+    <div>
+      <h2>Playing at one table</h2>
+      <p>A Quest 3, phones and tablets can show the same miniature at the same place, with everybody's ships in it.</p>
+      <ol>
+        <li>Print the four markers, lay them flat on the table around the place for the game, and switch on AR on every device.</li>
+        <li>Start a game together at home, as described before, and sit side by side.</li>
+        <li>Look at the markers for a moment, each with their own device. Whoever moves the miniature moves it for all.</li>
+      </ol>
+      <p><a href="https://github.com/AriaMoKr/Starship/blob/main/android/README.md#one-table-several-players">More about playing at one table</a>, and <a href="https://github.com/AriaMoKr/Starship/blob/main/android/README.md#on-your-own-table-ar">about AR on a phone or tablet</a>.</p>
+    </div>
+  </section>
+
+  <section id="credits">
+    <h2>Who made it</h2>
+    <p class="long">This is an unofficial fork of <b>Starship: Co-op Unleashed</b> v1.0 by <b>RionRage</b>, who made the co-op campaign and the split screen. The VR comes from <a href="https://github.com/SgtBilko76/Starship-VR"><b>Starship-VR</b></a> by <b>SgtBilko76</b>, in RionRage's edition. This fork adds playing over the home network, the game on phones and tablets, and AR.</p>
+    <p class="long">All of it is built on <a href="https://github.com/HarbourMasters/Starship"><b>Starship</b></a>, the SF64 PC port by <a href="https://www.harbourmasters.org/">HarbourMasters</a>, and on the <a href="https://github.com/sonicdcer/sf64">SF64 decompilation</a>. The project names <a href="https://github.com/AriaMoKr/Starship#credits">everybody who helped</a>. It isn't a release of RionRage or HarbourMasters, and they don't support it.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wide">
+    <p>This project isn't affiliated with or endorsed by Nintendo. It includes no copyrighted Nintendo assets and no ROM: you must provide your own legally dumped copy of the game. We do not condone piracy. The source code is released under CC0 1.0.</p>
+    <p><a href="https://github.com/AriaMoKr/Starship">Source code</a> <a href="https://github.com/AriaMoKr/Starship/blob/main/CHANGELOG.md">Changes</a> <a href="https://github.com/AriaMoKr/Starship/blob/main/LICENSE.md">License</a></p>
+  </div>
+</footer>
+
+</body>
+</html>
