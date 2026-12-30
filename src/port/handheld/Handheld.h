@@ -19,6 +19,10 @@ bool MenuOpen();
 // Closes it, when it has been drawn to its end. (The game gets its buttons back as soon as nothing that was pressed in the menu is down
 // any more: it would take that for a shot)
 void CloseMenu();
+// The game gets no buttons while the player chooses a place on the table (ArTable.h), and until all of them are up afterwards
+void BlockGame();
+// How far a stick is pushed now (SDL_GameControllerAxis), from -1 to 1, without its middle. Of several gamepads the one that's pushed the most
+float Stick(int axis);
 // The share of the screen's width at the left and at the right that a camera or a round corner takes, in the menu's pixels
 float InsetLeft();
 float InsetRight();

@@ -45,6 +45,9 @@ android {
         targetSdk 34
         versionCode coopVersionCode
         versionName coopVersion
+        ndk {
+            abiFilters 'arm64-v8a' // (Google's AR library has others, too. With those a PC's chip would take the game for one that's made for it)
+        }
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_static', '-DUSE_OPENGLES=ON', '-DANDROID_HEADSET=OFF'
@@ -100,6 +103,12 @@ android {
                 'HardcodedText'
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    // Google's AR service, for devices that have it: the game on the player's own table (ArCamera.java). (The library only needs the
+    // other one that it names while it's compiled itself)
+    implementation('com.google.ar:core:1.58.0') { transitive = false }
 }
 
 tasks.named('preBuild') {

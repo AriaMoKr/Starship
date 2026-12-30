@@ -255,6 +255,34 @@ buttons go. Under Settings > Buttons on the screen you can change their size, th
   `Android/data/io.github.ariamokr.starship.mobile/files`, where a PC reaches them over USB. Never share an app or a folder that holds
   `sf64.o2r`: it's made from the ROM.
 
+### On your own table (AR)
+
+The flights through Corneria and Meteo can stand on your table, as a miniature in the picture of the device's camera: the same one that a
+Quest 3 shows in your room. Everything else fills the screen as always. The device needs Google Play Services for AR (ARCore):
+[Google's list](https://developers.google.com/ar/devices) names the ones that can have it.
+
+1. In the menu, under **AR**, switch on **Play on my table (AR)**. The first time, Android asks whether the app may use the camera, and if
+   Google Play Services for AR isn't there yet, Google Play opens.
+2. Point the camera at your table and move it slowly from side to side. After a moment a ground plan lies on it, and a tap puts the game
+   there. Before that, two fingers turn it and make it larger or smaller, and one finger pushes it up or down. With a gamepad: A, the right
+   stick, and the left one. As long as the plan is yellow, how high the table is is only a guess. You can tap all the same: when the table
+   itself is found, the game moves onto it. If the plan slides over the table while you move, it isn't at the right height yet: push it
+   there. Push it far down to play on the floor.
+3. Fly to Corneria. When the flight begins, the miniature is on the table. Walk around it, or put the device on a stand and use a gamepad.
+
+- **Choose its place** in the menu puts it somewhere else, and **Size** is there, too. At 1.0 it's 1 m wide and 2 m long, as in the
+  headset, and the Arwing is about 6 cm wide. The closer you hold the device, the more you see of it.
+- The service needs light. A table on which it can see something is found within seconds, a plain dark one takes it much longer. A few things
+  on it help, for example an open magazine.
+- When the table is out of sight, or the device was moved too fast, the game waits until it knows its way again.
+- On devices that can measure depth with their camera (Google's list calls that the Depth API), the game keeps measuring how high the table
+  is, also during the flight, and stays on it.
+- In a game together with others there's no miniature.
+- The switch stays on, and the camera only starts when it's needed. When you start the app again, it asks for the place at the beginning
+  of the next such flight.
+- The camera's picture stays on the device. The app runs on Google Play Services for AR (ARCore), which is provided by Google and governed
+  by the [Google Privacy Policy](https://policies.google.com/privacy).
+
 ## How it's built
 
 - `src/port/vr/VRManager.cpp` is the VR for PC and headset. What differs is in `VRGraphicsD3D11.h` (PC) and
@@ -294,6 +322,11 @@ buttons go. Under Settings > Buttons on the screen you can change their size, th
   the game, or to `SetupActivity.java`, which makes the game data from the ROM with `src/port/handheld/Setup.cpp`. The menu for fingers
   and gamepads is in `Handheld.cpp` there, and the buttons on the screen in `TouchPad.cpp`. `patches/libultraship-mobile.patch` lets the
   library lay the menu over the picture, in the size that the screen needs.
+- AR on a phone or tablet: `ArTable.cpp` there knows where the miniature stands, and draws it into the camera's picture. It's the headset's
+  miniature: what both share is in `src/port/vr/VRMiniature.h`. `ArCamera.java` runs Google's AR service, and `ArCamera.cpp` is its other end
+  in the game. `Heights.java` works out how high the table is from the depth picture: all the time, because the device's sense of its own
+  height drifts. `STARSHIP_COOP_TEST_TABLE=hand`, `rough`, `drift` or `fly` (see `src/port/CoopTest.c`) shows a made-up room instead of the
+  camera's picture, for tests in an emulator.
 - `game` is for both games: `GameActivity.java` is their start and end.
 - `make_icon.py` made the app's icon from the project's `logo.png`, and `make_phone_icon.py` the one for phones from that.
 - `game/java/org/libsdl/app` is SDL 2.32.8's own, unchanged.

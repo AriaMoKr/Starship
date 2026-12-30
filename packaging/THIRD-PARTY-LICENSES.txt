@@ -1467,6 +1467,16 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ==============================================================================
+ARCore SDK for Android 1.58.0, by Google (only in the app for phones and tablets)
+==============================================================================
+
+It talks to Google Play Services for AR, if the device has them and the player
+switches AR on. Governed by the ARCore Additional Terms of Service:
+https://developers.google.com/ar/develop/terms
+Google Play Services for AR are provided by Google and governed by the Google
+Privacy Policy: https://policies.google.com/privacy
+
+==============================================================================
 Chocobo1/Hash (SHA-1, to recognize the ROM)
 ==============================================================================
 

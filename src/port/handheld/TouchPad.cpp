@@ -1,6 +1,7 @@
 #ifdef HANDHELD
 #include "TouchPad.h"
 #include "Handheld.h"
+#include "ArTable.h"
 
 #include <SDL2/SDL.h>
 
@@ -216,7 +217,7 @@ void Watch(const SDL_Event* event) {
         }
         const bool wereThere = Wanted();
         sUsed = Used::Screen;
-        if (!wereThere || Handheld::MenuOpen()) {
+        if (!wereThere || Handheld::MenuOpen() || ArTable::Places()) {
             return; // (this one only brings them back)
         }
         int on = ButtonAt(x, y);
@@ -270,8 +271,8 @@ void Window::Draw() {
     {
         std::lock_guard lock(sLock);
         LookUp(screen->Size, padThere);
-        ChangeScene(TouchPad_Scene());
-        there = Wanted() && !Handheld::MenuOpen();
+        ChangeScene(ArTable::Lost() ? (int)TOUCH_NOTHING : (int)TouchPad_Scene()); // (the thumbs can stay where they are)
+        there = Wanted() && !Handheld::MenuOpen() && !ArTable::Places();
         if (!there) {
             sTouches.clear();
         }
@@ -341,7 +342,7 @@ void DrawMenu() {
 extern "C" void TouchPad_Read(OSContPad* pad) {
     using namespace TouchPad;
     std::lock_guard lock(sLock);
-    if (Handheld::MenuOpen() || !Wanted()) {
+    if (Handheld::MenuOpen() || ArTable::Places() || !Wanted()) {
         sTouches.clear();
         sTapped = 0;
         for (Roll& roll : sRolls) {

@@ -61,13 +61,13 @@ static void VrLog(bool error, const char* format, ...) {
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/net/CoopNet.h"
 #include <libultraship/bridge.h>
+#include "VRMiniature.h" // (and the maths)
 
 namespace VR {
 
 namespace {
 
 constexpr uint32_t kEyeCount = 2;
-constexpr float kPi = 3.14159265358979f;
 
 // The 3D, tuned in the headset (Steam Frame): depth (game units per meter) and eye spacing (1 = your real eye
 // spacing), separately for flying, inside the cockpit and cutscenes
@@ -242,53 +242,8 @@ template <class Draw> void DrawToSwapchain(Swapchain& sc, Draw draw) {
     xrReleaseSwapchainImage(sc.handle, &release);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Math helpers (row-vector convention, matching the Fast3D interpreter)
-
-void QuatToRows(const XrQuaternionf& q, float r[3][3]) {
-    // Column-vector rotation matrix R; stored so that r[i][j] = R_ij
-    const float x = q.x, y = q.y, z = q.z, w = q.w;
-    r[0][0] = 1 - 2 * (y * y + z * z);
-    r[0][1] = 2 * (x * y - z * w);
-    r[0][2] = 2 * (x * z + y * w);
-    r[1][0] = 2 * (x * y + z * w);
-    r[1][1] = 1 - 2 * (x * x + z * z);
-    r[1][2] = 2 * (y * z - x * w);
-    r[2][0] = 2 * (x * z - y * w);
-    r[2][1] = 2 * (y * z + x * w);
-    r[2][2] = 1 - 2 * (x * x + y * y);
-}
-
 bool InGameplay() {
     return gGameState == GSTATE_PLAY;
-}
-
-// View matrix for a pose, as a row-vector matrix: v_eye = v_world * M, with translation scaled by `scale`
-void PoseToViewMatrix(const XrPosef& pose, float scale, float m[4][4]) {
-    float r[3][3];
-    QuatToRows(pose.orientation, r);
-    const float p[3] = { pose.position.x * scale, pose.position.y * scale, pose.position.z * scale };
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            m[i][j] = r[i][j];
-        }
-        m[i][3] = 0.0f;
-    }
-    for (int j = 0; j < 3; j++) {
-        m[3][j] = -(p[0] * r[0][j] + p[1] * r[1][j] + p[2] * r[2][j]);
-    }
-    m[3][3] = 1.0f;
-}
-
-XrVector3f Rotate(const XrQuaternionf& q, const XrVector3f& v) {
-    float r[3][3];
-    QuatToRows(q, r);
-    return { r[0][0] * v.x + r[0][1] * v.y + r[0][2] * v.z, r[1][0] * v.x + r[1][1] * v.y + r[1][2] * v.z,
-             r[2][0] * v.x + r[2][1] * v.y + r[2][2] * v.z };
-}
-
-XrQuaternionf Conjugate(const XrQuaternionf& q) {
-    return { -q.x, -q.y, -q.z, q.w };
 }
 
 } // namespace
@@ -1890,9 +1845,14 @@ extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
 #else
 
 #include "port/handheld/Handheld.h"
+#include "port/handheld/ArTable.h"
 
 extern "C" bool VR_IsActive(void) {
+#ifdef HANDHELD
+    return ArTable::Shows(); // (@mobile: the miniature on the table is seen from all sides, as in a headset)
+#else
     return false;
+#endif
 }
 
 extern "C" void VR_SetCameraRoll(float degrees) {
@@ -1909,7 +1869,7 @@ extern "C" int32_t VR_VirtualGamepadId(void) {
 // (@mobile: on a phone or tablet the game pauses while the menu is open, as in the headset)
 extern "C" bool VR_MenuOpen(void) {
 #ifdef HANDHELD
-    return Handheld::MenuOpen();
+    return Handheld::MenuOpen() || ArTable::Places() || ArTable::Lost();
 #else
     return false;
 #endif
@@ -1920,10 +1880,18 @@ extern "C" bool VR_PhotoButton(void) {
 }
 
 extern "C" int32_t VR_Showing(void) {
+#ifdef HANDHELD
+    if (ArTable::Shows()) {
+        return VR_SHOWS_MINIATURE;
+    }
+#endif
     return VR_SHOWS_AROUND;
 }
 
-extern "C" void VR_SetMiniatureShare(float) {
+extern "C" void VR_SetMiniatureShare([[maybe_unused]] float share) {
+#ifdef HANDHELD
+    ArTable::SetGameShare(share);
+#endif
 }
 
 extern "C" bool VR_MiniatureCamera(float*, float*, float*) {
@@ -1931,7 +1899,11 @@ extern "C" bool VR_MiniatureCamera(float*, float*, float*) {
 }
 
 extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
+#ifdef HANDHELD
+    ArTable::Viewer(x, y, z);
+#else
     *x = *y = *z = 0.0f;
+#endif
 }
 
 namespace VR {
@@ -1959,6 +1931,9 @@ bool RenderFrame(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&
 void DrawLive(Fast::Interpreter*, Gfx*, const std::unordered_map<Mtx*, MtxF>&, std::chrono::steady_clock::time_point) {
 }
 void BeginGameFrame() {
+#ifdef HANDHELD
+    ArTable::Step();
+#endif
 }
 void EndGameFrame() {
 }
@@ -1966,7 +1941,11 @@ void* GetMirrorTexture(int*, int*) {
     return nullptr;
 }
 bool MenuOpen() {
-    return VR_MenuOpen();
+#ifdef HANDHELD
+    return Handheld::MenuOpen();
+#else
+    return false;
+#endif
 }
 void OpenMenu() {
 }

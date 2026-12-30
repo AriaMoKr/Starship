@@ -6,6 +6,8 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- @lan: playing together with friends in the home network, only when it's chosen in the menu: to talk to their devices, to hear
@@ -13,6 +15,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- @ar: the game on the player's own table, only when it's chosen in the menu. The picture stays on this device -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- No backups: Android's would send the app's whole folder to the cloud, and the game data is in it -->
     <application
@@ -25,6 +29,11 @@
 
         <!-- lets the measuring tools of a PC that this device trusts see how long the app's functions take -->
         <profileable android:shell="true" />
+
+        <!-- @ar: Google's AR service is used if the device has it, and without it the game is there, too -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <!-- (else Android 14 and later turn a large screen upright as soon as an app that lies across it opens the camera) -->
+        <property android:name="android.window.PROPERTY_CAMERA_COMPAT_ALLOW_FORCE_ROTATION" android:value="false" />
 
         <!-- On to the game, or to the question for the ROM if there's no game data yet -->
         <activity

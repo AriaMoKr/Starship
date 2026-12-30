@@ -1,5 +1,6 @@
 #include "ImguiUI.h"
 #include "port/handheld/Handheld.h"
+#include "port/handheld/ArTable.h"
 #include "port/handheld/TouchPad.h"
 #include "UIWidgets.h"
 #include "ResolutionEditor.h"
@@ -101,6 +102,9 @@ void SetupGuiElements() {
     auto touchPad = std::make_shared<TouchPad::Window>("", true, "Buttons on the screen");
     gui->AddGuiWindow(touchPad);
     touchPad->Show();
+    auto table = std::make_shared<ArTable::Window>("", true, "AR");
+    gui->AddGuiWindow(table);
+    table->Show();
 #endif
     mNotificationWindow = std::make_shared<Notification::Window>("gNotifications", "Notifications Window");
     gui->AddGuiWindow(mNotificationWindow);
@@ -2121,6 +2125,10 @@ void GameMenuBar::DrawElement() {
 #endif
 
 #ifdef HANDHELD
+        ArTable::DrawMenu();
+
+        ImGui::SetCursorPosY(0.0f);
+
         DrawNetMenu();
 
         ImGui::SetCursorPosY(0.0f);

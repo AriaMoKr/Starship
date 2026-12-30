@@ -35,10 +35,13 @@ import io.github.ariamokr.starship.GameActivity;
 // below is in src/port/handheld/Handheld.cpp
 public class MobileActivity extends GameActivity {
     private static native void nativeMenu();                       // the menu was asked for: open it, or close it
+    private static native void nativeBack();                       // "back": the same, unless there's something else to go back from
     private static native void nativeAway();                       // the player leaves for another app, or the screen goes off
     private static native void nativeInsets(int left, int right);  // what a camera or a round corner takes of the screen's upper edge
     private static native void nativeText(String text);            // the answer to askText
+    private static native void nativeAr(int state, String words);  // what the camera for AR is doing (ArCamera)
 
+    private ArCamera camera;
     private MenuButton menuButton;
     private boolean menuShown;
 
@@ -54,6 +57,8 @@ public class MobileActivity extends GameActivity {
         final float scale = how.densityDpi / 145f;
         nativeSetenv("STARSHIP_UI_SCALE", Float.toString(scale * Math.max(1f, Math.min(how.fontScale, 1.3f))));
         nativeSetenv("STARSHIP_TOUCH_SCALE", Float.toString(scale));
+
+        camera = new ArCamera(this, MobileActivity::nativeAr);
 
         final int size = pixels(48);
         final FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -128,7 +133,7 @@ public class MobileActivity extends GameActivity {
         if (((key == KeyEvent.KEYCODE_BACK) || (key == KeyEvent.KEYCODE_ESCAPE)) && (mLayout != null) &&
             !SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())) {
             if ((event.getAction() == KeyEvent.ACTION_UP) && !event.isCanceled()) {
-                nativeMenu();
+                nativeBack();
             }
             return true;
         }
@@ -140,7 +145,25 @@ public class MobileActivity extends GameActivity {
         if (mLayout != null) {
             nativeAway();
         }
+        if (camera != null) {
+            camera.onPause();
+        }
         super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (camera != null) {
+            camera.onResume();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if ((camera == null) || !camera.onAnswer(request)) {
+            super.onRequestPermissionsResult(request, permissions, results);
+        }
     }
 
     // SDL would let the picture turn upright with the device
@@ -183,6 +206,17 @@ public class MobileActivity extends GameActivity {
     public void touchControls(boolean on) {
         runOnUiThread(() -> mLayout.setSystemGestureExclusionRects(
                 on ? List.of(new Rect(0, 0, mLayout.getWidth(), mLayout.getHeight())) : List.of()));
+    }
+
+    // The camera with Google's AR service: whether the game wants it, and what it sees now (ArCamera)
+    @SuppressWarnings("unused")
+    public void arWant(boolean on, boolean byHand) {
+        camera.want(on, byHand);
+    }
+
+    @SuppressWarnings("unused")
+    public int arLook(int texture, int width, int height, int asked, float[] told) {
+        return camera.look(texture, width, height, asked, told);
     }
 
     // Some digits and dots: the address of a friend's game

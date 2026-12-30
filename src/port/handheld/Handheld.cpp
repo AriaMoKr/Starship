@@ -1,5 +1,6 @@
 #ifdef HANDHELD
 #include "Handheld.h"
+#include "ArTable.h"
 #include "TouchPad.h"
 
 #include <SDL2/SDL.h>
@@ -34,6 +35,7 @@ using Clock = std::chrono::steady_clock;
 // between two of them)
 std::atomic<int> sMenuPresses{ 0 };
 std::atomic<int> sBackPresses{ 0 }, sClosePresses{ 0 }; // "back" and B on a gamepad
+std::atomic<int> sSystemBacks{ 0 };                      // Android's own "back"
 std::atomic<bool> sWasAway{ false };
 std::atomic<int> sInsetLeft{ 0 }, sInsetRight{ 0 }; // in the screen's pixels
 
@@ -68,6 +70,7 @@ bool sFingerDown = false;
 // (Android's threads call this)
 int SDLCALL WatchEvents(void*, SDL_Event* event) {
     TouchPad::Watch(event);
+    ArTable::Watch(event);
     if (event->type == SDL_CONTROLLERBUTTONDOWN) {
         sBackPresses += (event->cbutton.button == SDL_CONTROLLER_BUTTON_BACK);
         sClosePresses += (event->cbutton.button == SDL_CONTROLLER_BUTTON_B);
@@ -334,7 +337,11 @@ void OnTop() {
     if (auto assigning = TheGui()->GetGuiWindow("Input Editor"); sOpen && (assigning != nullptr) && assigning->IsVisible()) {
         closePresses = backPresses = 0; // (there they may be the ones that somebody wants to assign to something)
     }
-    int presses = sMenuPresses.exchange(0) + backPresses;
+    int systemBacks = sSystemBacks.exchange(0);
+    if (!sOpen && ((systemBacks > 0) || (backPresses > 0) || (closePresses > 0)) && ArTable::Back()) {
+        systemBacks = backPresses = 0; // (that's what they were for)
+    }
+    int presses = sMenuPresses.exchange(0) + systemBacks + backPresses;
     if (auto bar = TheGui()->GetMenuBar(); (bar != nullptr) && bar->IsVisible()) {
         bar->Hide();
         presses++;
@@ -367,7 +374,7 @@ void OnTop() {
     if (!sOpen) {
         std::unique_lock lock(sFingerLock);
         sFingerEvents.clear();
-        if (sLettingGo && !sFingerDown && (buttons == 0)) {
+        if (sLettingGo && !sFingerDown && (buttons == 0) && !ArTable::Places()) {
             sLettingGo = false;
             lock.unlock();
             Ship::Context::GetInstance()->GetControlDeck()->UnblockGameInput(kBlock);
@@ -425,6 +432,15 @@ void CloseMenu() {
     sCloseAsked = sOpen;
 }
 
+float Stick(int axis) {
+    return Stick(Pads(), (SDL_GameControllerAxis)axis);
+}
+
+void BlockGame() {
+    Ship::Context::GetInstance()->GetControlDeck()->BlockGameInput(kBlock);
+    sLettingGo = true;
+}
+
 float InsetLeft() {
     return sInsetLeft / MenuScale();
 }
@@ -466,6 +482,10 @@ extern "C" bool Handheld_WasAway(void) {
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_mobile_MobileActivity_nativeMenu(JNIEnv*, jclass) {
     Handheld::sMenuPresses++;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_mobile_MobileActivity_nativeBack(JNIEnv*, jclass) {
+    Handheld::sSystemBacks++;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_mobile_MobileActivity_nativeAway(JNIEnv*, jclass) {

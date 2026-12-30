@@ -43,6 +43,7 @@
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/vr/VRManager.h"
 #include "port/handheld/Handheld.h"
+#include "port/handheld/ArTable.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
@@ -748,7 +749,13 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<std::unordered_map
     interpreter->mInterpolationIndex = again ? (std::max)(0, interpreter->mInterpolationIndex - 1) : 0;
 
     for (const auto& m : mtx_replacements) {
-        if (wnd->DrawAndRunGraphicsCommands(Commands, m)) {
+#ifdef HANDHELD
+        // @mobile: AR: the game stands on the player's table
+        const bool drawn = ArTable::Pass(*wnd) ? ArTable::Draw(*wnd, Commands, m) : wnd->DrawAndRunGraphicsCommands(Commands, m);
+#else
+        const bool drawn = wnd->DrawAndRunGraphicsCommands(Commands, m);
+#endif
+        if (drawn) {
             sMonitorFrames++;
         }
         interpreter->mInterpolationIndex++;

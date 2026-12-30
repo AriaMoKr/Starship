@@ -18,6 +18,12 @@
 //   STARSHIP_COOP_TEST_VIEW=1        in VR, whoever wears the headset looks straight ahead, even if it lies on a desk
 //   STARSHIP_COOP_TEST_FLAT=1        the headset's app without a headset, on any Android device or the emulator (Engine.cpp)
 //   STARSHIP_COOP_TEST_AR=1|window   on the headset, AR is on (with "window" the miniature never shows)
+//   STARSHIP_COOP_TEST_TABLE=<how>   on a phone or tablet, AR is on, with a made-up room instead of the camera's picture. "fly":
+//                                    the miniature finds its place by itself. "hand": it waits for a tap, the table is only
+//                                    known after 11 s, and now and then the camera looks away or gets lost. "rough": the same,
+//                                    but its height is measured before. "drift": the table is known soon and its height
+//                                    measured all the time, but after 14 s the device's idea of its own height gets wrong
+//                                    by 1 cm each second (9 at most, and after 46 s it's right again)
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses
