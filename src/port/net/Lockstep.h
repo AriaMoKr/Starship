@@ -29,6 +29,7 @@ constexpr int kCopies = 4;
 struct Pad {
     uint16_t buttons = 0;
     int8_t x = 0, y = 0;
+    uint8_t sees = 0; // what this player has in front of them, as far as that decides what stays in the game (CoopNet.cpp)
 };
 using Pads = std::array<Pad, kPlayers>;
 
@@ -212,7 +213,7 @@ class Lockstep {
             const int players = PlayersOf(copy);
             const uint32_t first = std::max(lacks[to][copy], (next[copy] > kKept) ? (next[copy] - kKept) : 0);
             const size_t room = (kMostBytes - out.Size()) / static_cast<size_t>(copies);
-            const uint32_t fit = static_cast<uint32_t>(room / std::max<size_t>(1, players * 4u));
+            const uint32_t fit = static_cast<uint32_t>(room / std::max<size_t>(1, players * 5u));
             const uint32_t count = (first < next[copy]) ? std::min({ next[copy] - first, fit, 200u }) : 0;
             out.N32(first);
             out.N8(count);
@@ -223,6 +224,7 @@ class Lockstep {
                         out.N16(pad.buttons);
                         out.N8(static_cast<uint8_t>(pad.x));
                         out.N8(static_cast<uint8_t>(pad.y));
+                        out.N8(pad.sees);
                     }
                 }
             }
@@ -268,6 +270,7 @@ class Lockstep {
                         pads[player].buttons = static_cast<uint16_t>(in.N16());
                         pads[player].x = static_cast<int8_t>(in.N8());
                         pads[player].y = static_cast<int8_t>(in.N8());
+                        pads[player].sees = static_cast<uint8_t>(in.N8());
                     }
                 }
                 // (Older ones are here already. There is never a gap: the sender begins with the first that is missing)

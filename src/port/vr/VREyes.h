@@ -1,9 +1,9 @@
 #pragma once
 
-// @ar: The headset's own eyes on the player's table, for the live view (VRLive.h): its cameras see the printed markers, and
-// it knows where it was at that moment. So the tablet gets to know where the markers are in the room, without the player
-// having to touch them. Eyes.java has the camera and finds the markers in its pictures; here comes the headset's place to
-// that. Nothing of the pictures is kept or sent. VRManager.cpp includes this.
+// @ar: The headset's own eyes on the player's table, for the live view (VRLive.h) and for a table with several players (VRTable.h):
+// its cameras see the printed markers, and it knows where it was at that moment. So the tablet gets to know where the markers are in
+// the room, without the player having to touch them, and so does this game. Eyes.java has the camera and finds the markers in its
+// pictures; here comes the headset's place to that. Nothing of the pictures is kept or sent. VRManager.cpp includes this.
 // On the PC build that imitates the headset, TEST_EYES names a file with the markers' corners in the room (a line for each:
 // its number, 0 to 3, and x y z of the four corners, meters): what the camera would see of them is worked out.
 
@@ -18,6 +18,8 @@
 #include <fstream>
 #include <mutex>
 #include <sstream>
+
+#include "VRMarkers.h"
 
 namespace VR {
 namespace {
@@ -35,7 +37,7 @@ class Eyes {
         XrVector3f place;
         XrQuaternionf turn;
     };
-    struct Marker {
+    struct Sight { // a marker in a picture
         int number;
         double corners[8], size, fits;
     };
@@ -74,8 +76,12 @@ class Eyes {
             (reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&event)->referenceSpaceType ==
              XR_REFERENCE_SPACE_TYPE_STAGE)) {
             VR_LOG_INFO("Eyes: the room's origin has moved");
-            room++;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                room++;
+            }
             Forget();
+            Know(room, {});
             return true;
         }
         return false;
@@ -84,12 +90,13 @@ class Eyes {
         return room;
     }
 
-    // What the live view needs just now
-    void Want(Wish newWish) {
-        if (newWish == wish) {
+    // What's needed just now. isQuiet: only if the player has allowed it already, they aren't asked
+    void Want(Wish newWish, bool isQuiet = false) {
+        if ((newWish == wish) && (isQuiet == quiet)) {
             return;
         }
         wish = newWish;
+        quiet = isQuiet;
         Tell();
     }
     Wish Wanted() const {
@@ -140,6 +147,7 @@ class Eyes {
             Count(event, known);
             if (known && !event.markers.empty()) {
                 send(Tale(event, *at));
+                Learn(event, *at);
             }
         }
     }
@@ -163,7 +171,7 @@ class Eyes {
             events.pop_front();
         }
     }
-    void Saw(int64_t time, const Lens& lens, std::vector<Marker>&& markers, float milliseconds) {
+    void Saw(int64_t time, const Lens& lens, std::vector<Sight>&& markers, float milliseconds) {
         Event event;
         event.picture = time;
         event.seen = true;
@@ -172,6 +180,36 @@ class Eyes {
         event.milliseconds = milliseconds;
         std::lock_guard<std::mutex> lock(mutex);
         events.push_back(std::move(event));
+    }
+
+    // Where they lie in the room, from all that has been seen. strange: one was somewhere else just now, so more looks have to tell
+    void Know(int ofRoom, const VR::Markers& markers, bool strange = false) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (ofRoom != room) {
+            return;
+        }
+        known = markers;
+        for (int i = 0; i < kMarkers; i++) {
+            const VR::Marker &is = markers[i], &was = lastNews[i];
+            const XrVector3f d = Minus(is.at, was.at);
+            strange |= (is.known != was.known) || (is.good != was.good) || (is.known && (Dot(d, d) > 0.005f * 0.005f));
+        }
+        if (strange) {
+            lastNews = markers;
+            news++;
+        }
+    }
+
+    // ---- for a table with several players
+
+    VR::Markers Known() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return known;
+    }
+    // Another number each time that something new is known
+    int News() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return news;
     }
 
     // For the tablet, and the log
@@ -186,7 +224,7 @@ class Eyes {
         XrTime time = 0;     // and in the headset's
         bool seen = false;   // what was in it, else: it has just been taken
         Lens lens = {};
-        std::vector<Marker> markers;
+        std::vector<Sight> markers;
         float milliseconds = 0.0f;
     };
     // Where the head was
@@ -222,7 +260,8 @@ class Eyes {
         jclass type = env->GetObjectClass(activity);
         const jmethodID eyes = env->GetMethodID(type, "eyes", "(I)V");
         if (eyes != nullptr) {
-            env->CallVoidMethod(activity, eyes, (jint)wish);
+            constexpr int kQuiet = 8;
+            env->CallVoidMethod(activity, eyes, (jint)((int)wish | (quiet ? kQuiet : 0)));
         }
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
@@ -359,7 +398,7 @@ class Eyes {
         const XrVector3f& p = camera.position;
         const XrQuaternionf& t = camera.orientation;
         nlohmann::json markers = nlohmann::json::array();
-        for (const Marker& one : event.markers) {
+        for (const Sight& one : event.markers) {
             markers.push_back({ { "number", one.number },
                                 { "corners", std::vector<double>(one.corners, one.corners + 8) },
                                 { "size", one.size },
@@ -374,13 +413,61 @@ class Eyes {
                  { "markers", markers } };
     }
 
+    // And this game: Eyes.java works it out from several looks, and tells it by Know
+    void Learn(const Event& event, const Where& where) {
+#ifdef __ANDROID__
+        const XrPosef camera = CameraIn(where.pose, event.lens);
+        const XrVector3f& p = camera.position;
+        const XrQuaternionf& t = camera.orientation;
+        const float from[8] = { p.x, p.y, p.z, t.x, t.y, t.z, t.w, where.speed };
+        JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+        jobject activity = (jobject)SDL_AndroidGetActivity();
+        if ((env == nullptr) || (activity == nullptr)) {
+            return;
+        }
+        jclass type = env->GetObjectClass(activity);
+        const jmethodID placed = env->GetMethodID(type, "eyesPlaced", "(JI[F)V");
+        jfloatArray numbers = env->NewFloatArray(8);
+        if ((placed != nullptr) && (numbers != nullptr)) {
+            env->SetFloatArrayRegion(numbers, 0, 8, from);
+            env->CallVoidMethod(activity, placed, (jlong)event.picture, (jint)room, numbers);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        env->DeleteLocalRef(numbers);
+        env->DeleteLocalRef(type);
+        env->DeleteLocalRef(activity);
+#else
+        VR::Markers now = Known();
+        bool isNew = false;
+        for (const Sight& one : event.markers) {
+            for (const Corners& real : table) {
+                if ((real.number != one.number) || now[one.number & 3].known) {
+                    continue;
+                }
+                VR::Marker& m = now[one.number & 3];
+                m = { true, true };
+                for (const XrVector3f& c : real.at) {
+                    m.at = { m.at.x + c.x / 4.0f, m.at.y + c.y / 4.0f, m.at.z + c.z / 4.0f };
+                }
+                m.turn = atan2f(-(real.at[1].z - real.at[0].z), real.at[1].x - real.at[0].x);
+                isNew = true;
+            }
+        }
+        if (isNew) {
+            Know(room, now);
+        }
+#endif
+    }
+
     // How it goes, for the log
     void Count(const Event& event, bool known) {
         looks++;
         unknown += !known;
         milliseconds += event.milliseconds;
         with += !event.markers.empty();
-        for (const Marker& one : event.markers) {
+        for (const Sight& one : event.markers) {
             each[one.number & 3]++;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -444,7 +531,7 @@ class Eyes {
         }
         const Lens& lens = event.lens;
         for (const Corners& one : table) {
-            Marker marker = { one.number };
+            Sight marker = { one.number };
             bool inside = true;
             double height = 1e9;
             for (int i = 0; i < 4; i++) {
@@ -484,10 +571,13 @@ class Eyes {
     XrInstance instance = XR_NULL_HANDLE;
     XrSpace head = XR_NULL_HANDLE;
     Wish wish = Wish::Nothing;
+    bool quiet = false;
     std::atomic<State> state{ State::Off };
 
-    std::mutex mutex;
+    mutable std::mutex mutex;
     std::deque<Event> events;
+    VR::Markers known, lastNews;
+    int news = 0;
 
     std::deque<Where> ways;   // of the last second
     std::deque<Where> places; // of the last pictures
@@ -531,7 +621,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_Eyes_nativeSa
     }
     jfloat l[12];
     env->GetFloatArrayRegion(lens, 0, 12, l);
-    std::vector<VR::Eyes::Marker> markers(count);
+    std::vector<VR::Eyes::Sight> markers(count);
     for (jsize i = 0; i < count; i++) {
         jint number = 0;
         env->GetIntArrayRegion(numbers, i, 1, &number);
@@ -542,5 +632,20 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_Eyes_nativeSa
     }
     VR::sEyes.Saw(time, { l[0], l[1], l[2], l[3], l[4], { l[5], l[6], l[7] }, { l[8], l[9], l[10], l[11] } },
                   std::move(markers), milliseconds);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_ariamokr_starship_Eyes_nativeMarkers(JNIEnv* env, jclass, jint room,
+                                                                                    jfloatArray all) {
+    jfloat m[6 * VR::kMarkers + 1] = {};
+    if (env->GetArrayLength(all) < 6 * VR::kMarkers + 1) {
+        return;
+    }
+    env->GetFloatArrayRegion(all, 0, 6 * VR::kMarkers + 1, m);
+    VR::Markers markers;
+    for (int i = 0; i < VR::kMarkers; i++) {
+        const jfloat* const one = &m[6 * i];
+        markers[i] = { one[0] > 0.0f, one[0] > 1.0f, { one[1], one[2], one[3] }, one[4] };
+    }
+    VR::sEyes.Know(room, markers, m[6 * VR::kMarkers] > 0.0f);
 }
 #endif

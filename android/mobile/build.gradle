@@ -70,7 +70,8 @@ android {
     sourceSets {
         main {
             assets.srcDirs += assetsDir
-            java.srcDirs += '../game/java' // (the game's start and end, and SDL's part: the headset's app has them, too)
+            // The game's start and end, SDL's part, and finding the printed markers: the headset's app has them, too
+            java.srcDirs += ['../game/java', '../markers/java']
         }
     }
 

@@ -52,10 +52,35 @@ f32 D_display_800CA248[3] = { 2.0f, 1.0f, 0.5f };
 void KillBoss(void);
 #endif
 
-// Whether the ground is water that shows everything upside down
+static f32 sCameraYaw; // @ar: while the miniature is drawn: which way the game's own camera looks
+static f32 sCameraPitch;
+static bool sMirrorUnseen = false;
+
+// Whether the ground is water that shows everything upside down. Display_MirrorDone ends what's drawn for that
 bool Display_WaterMirrors(void) {
-    return (gGroundSurface == SURFACE_WATER) && (gPlayer[0].state != PLAYERSTATE_LEVEL_INTRO) &&
-           (VR_Showing() != VR_SHOWS_MINIATURE); // (@ar: beside the miniature's water it would hang in the air)
+    if ((gGroundSurface != SURFACE_WATER) || (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO)) {
+        return false;
+    }
+    if (VR_Showing() == VR_SHOWS_MINIATURE) {
+        if (!Display_KeepsCamera()) {
+            return false; // @ar: beside the miniature's water it would hang in the air
+        }
+        // @table: The others' copies draw it in this view, and some things in the game go on a bit with that. So it's worked out here,
+        // too, but nobody sees it
+        gPlayer[gPlayerNum].camYaw = sCameraYaw;
+        gPlayer[gPlayerNum].camPitch = sCameraPitch;
+        Coop_UnseenBegin();
+        sMirrorUnseen = true;
+    }
+    return true;
+}
+
+void Display_MirrorDone(void) {
+    if (sMirrorUnseen) {
+        sMirrorUnseen = false;
+        Coop_UnseenEnd();
+        Display_FaceEyes(NULL);
+    }
 }
 
 // @ar: Where the miniature stands in the level (fox_vrstate.c)
@@ -80,13 +105,11 @@ static void Display_MiniatureCamera(const Vec3f* origin, f32 turn) {
 }
 
 // @ar: While the miniature is drawn: where the player's eyes and the middle of the scene are in the level (as objects
-// have their places), and which way the game's own camera looks
+// have their places)
 static Vec3f sMiniatureEyes;
 static Vec3f sMiniatureOther; // the tablet's camera, for the live view
 static bool sMiniatureHasOther = false;
 static Vec3f sMiniatureMiddle;
-static f32 sCameraYaw;
-static f32 sCameraPitch;
 
 // @ar: This angle after it has been degrees in between, as those of many effects are: rounded a little differently
 static f32 Display_Rounded(f32 angle) {
@@ -141,6 +164,12 @@ void Display_CameraAngles(f32* yaw, f32* pitch) {
 
     *yaw = miniature ? sCameraYaw : gPlayer[gPlayerNum].camYaw;
     *pitch = miniature ? sCameraPitch : gPlayer[gPlayerNum].camPitch;
+}
+
+// @table: In a game together other copies draw this view for a monitor. What drawing it leaves behind in the game has to be the same
+// everywhere, so things only face the player's eyes while they're drawn
+bool Display_KeepsCamera(void) {
+    return CoopNet_IsOn() && (VR_Showing() == VR_SHOWS_MINIATURE) && (Coop_DrawingView() >= 0);
 }
 
 // @ar: The ships, and what one aims with, are there beyond the miniature's edges, too
@@ -2118,7 +2147,8 @@ void Display_Update(void) {
         gPlayCamAt.y = camPlayer->cam.at.y;
         gPlayCamAt.z = camPlayer->cam.at.z;
     }
-    if ((VR_Showing() == VR_SHOWS_MINIATURE) && VR_MiniaturePlace(&origin, &turn)) {
+    // (@table: while it fades away in a game together, because the level has just opened up, the game's camera stays as it is everywhere)
+    if ((VR_Showing() == VR_SHOWS_MINIATURE) && VR_MiniaturePlace(&origin, &turn) && !Display_KeepsCamera()) {
         Display_MiniatureCamera(&origin, turn);
     }
 
@@ -2286,6 +2316,7 @@ void Display_Update(void) {
             FrameInterpolation_RecordCloseChild();
         }
         Matrix_Pop(&gGfxMatrix);
+        Display_MirrorDone();
     }
 
     Lights_SetOneLight(&gMasterDisp, gLight1x, gLight1y, gLight1z, gLight1R, gLight1G, gLight1B, gAmbientR, gAmbientG,
@@ -2301,6 +2332,7 @@ void Display_Update(void) {
         gReflectY = -1;
         PlayerShot_DrawAll();
         Matrix_Pop(&gGfxMatrix);
+        Display_MirrorDone();
     }
 
     gReflectY = -1;
@@ -2322,6 +2354,7 @@ void Display_Update(void) {
         if (gCoopMode) {
             Matrix_Pop(&gGfxMatrix);
         }
+        Display_MirrorDone();
     }
 
     if (gCurrentLevel == LEVEL_AQUAS) {

@@ -81,6 +81,8 @@ const char* OutsideText();
 bool OutsideUseful();
 // @ar: what the menu says about the live view
 std::string LiveText();
+// @table: and about the common table, in a game together (otherwise empty)
+std::string TableText();
 } // namespace VR
 
 extern "C" {

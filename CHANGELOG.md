@@ -6,7 +6,11 @@
   device's camera. Until now only the Quest 3 had that. Switch it on in the menu under "AR", point the camera at the table, and tap where
   the game should stand. You can walk around it, or put the device on a stand and fly with a gamepad. When the table gets out of sight,
   the game waits. It needs Google Play Services for AR (ARCore), which most newer devices have or can get from Google Play. The camera's
-  picture stays on the device.
+  picture stays on the device. With the printed markers of the live view on the table, the miniature stays in its place to a few
+  millimeters, and the next time it's back there by itself.
+- **One table for several players:** in a game together the miniature is there now, too, with everybody's ships in it. With the printed markers
+  on the table it stands at the same place for a Quest 3 and for phones and tablets with AR. Whoever moves it, moves it for all, and the next
+  time you play together there it goes back to its place. (Corneria's boss stays behind the window, or on the screen.)
 
 ## v1.5 - AriaMoKr's fork (December 2026)
 

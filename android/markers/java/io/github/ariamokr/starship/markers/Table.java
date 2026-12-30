@@ -18,6 +18,7 @@ public final class Table {
     // and what the tablet feels as up (radians)
     // and a place that was touched (m)
     private static final double PIXEL = 0.3, HEAD = 0.003, PRINT = 0.03, LEVEL = 0.01, SAME = 0.004, UP = 0.02, TOUCH = 0.004;
+    private static final double PRINT_KNOWN = 0.006; // (when an earlier table has found out how large it is)
     // And the focal length that the tablet names for its camera (a share)
     private static final double FOCAL = 0.005;
 
@@ -66,11 +67,19 @@ public final class Table {
     private volatile Marker[] sure = new Marker[COUNT]; // those of them that weren't only seen once: that can be a mistake
     private final int[] times = new int[COUNT];         // how often the headset has seen each there
     private static final int SURE = 3;
-    private double print = 1;   // how large it really is, compared with SIZE
+    private final double knownPrint; // how large the print is, compared with SIZE, as far as that was known before
+    private double print;            // and as it really is
     private volatile double longer = 1; // the tablet's focal length, compared with what it says itself
     private volatile int strange; // views in a row that don't fit at all
 
     public Table() {
+        this(1);
+    }
+
+    /** print: how large the markers have been printed, compared with SIZE, as an earlier table has found out (1: not known) */
+    public Table(double print) {
+        knownPrint = Math.max(0.8, Math.min(1.25, print));
+        this.print = knownPrint;
         for (int i = 0; i < COUNT; i++) {
             views.add(new ArrayList<>());
         }
@@ -95,6 +104,11 @@ public final class Table {
         return strange > 0;
     }
 
+    /** How large they have been printed, compared with SIZE */
+    public synchronized double print() {
+        return print;
+    }
+
     /** The tablet's focal length, compared with what it says itself */
     public double longer() {
         return longer;
@@ -108,7 +122,7 @@ public final class Table {
         markers = new Marker[COUNT];
         java.util.Arrays.fill(times, 0);
         java.util.Arrays.fill(touched, null);
-        print = 1;
+        print = knownPrint;
         elsewhere = 0;
         tell();
     }
@@ -386,7 +400,7 @@ public final class Table {
         blocks.add(new Algebra.Block(2, printAt, focalAt) {
             @Override
             public void of(double[] x, double[] e) {
-                e[0] = (Math.log(wasPrint) + x[printAt]) / PRINT;
+                e[0] = (Math.log(wasPrint / knownPrint) + x[printAt]) / ((knownPrint == 1) ? PRINT : PRINT_KNOWN);
                 e[1] = (Math.log(wasLonger) + x[focalAt]) / FOCAL;
             }
         });

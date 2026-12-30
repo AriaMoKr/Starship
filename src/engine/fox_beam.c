@@ -1107,6 +1107,13 @@ void PlayerShot_DrawHitmark(PlayerShot* shot) {
                 gSPDisplayList(gMasterDisp++, D_1025800);
                 break;
         }
+        if (Display_KeepsCamera()) {
+            f32 yaw;
+            f32 pitch;
+
+            Display_CameraAngles(&yaw, &pitch);
+            shot->obj.rot.y = -yaw;
+        }
 
         FrameInterpolation_RecordCloseChild();
     }

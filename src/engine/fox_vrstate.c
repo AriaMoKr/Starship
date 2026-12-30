@@ -30,6 +30,14 @@ s32 VR_InCutscene(void) {
     }
 }
 
+// @table: Whose ship the miniature is about. In a game together that's this copy's own player's, and while they wait for their next one,
+// Player 1's: that's what they see then
+static Player* VR_OwnShip(void) {
+    const s32 own = CoopNet_OwnPlayer();
+
+    return &gPlayer[((own > 0) && (own < gCamCount) && !gCoopHidden[own]) ? own : 0];
+}
+
 // @ar: AR: how the game would like to be in the player's own room now: 0 behind the window, 1 as a miniature, 2 as one
 // that shows more of the level, because the ship flies in every direction, 3 as one in space: it has no ground, and
 // things come from above and below, too. (It's asked once in each step)
@@ -48,8 +56,12 @@ s32 VR_ARMode(void) {
             case PLAYERSTATE_START_360: // the ship leaves the rails: "switch to all-range mode"
             case PLAYERSTATE_U_TURN:
                 // (Inside the cockpit there would be nothing to see of it. In the open there is no cockpit, but the button
-                // for it still changes over to the window)
-                sMode = gPlayer[0].alternateView              ? 0
+                // for it still changes over to the window. @table: and it would follow one ship there, and turn with that.
+                // Several players around one table can't share that)
+                sMode = VR_OwnShip()->alternateView           ? 0
+                        : (CoopNet_IsOn() && ((gLevelMode == LEVELMODE_ALL_RANGE) ||
+                                              (gPlayer[0].state == PLAYERSTATE_START_360)))
+                            ? 0
                         : (gLevelMode == LEVELMODE_ALL_RANGE) ? 2
                         : (gLevelType == LEVELTYPE_SPACE)     ? 3
                                                               : 1;
@@ -71,6 +83,13 @@ s32 VR_ARMode(void) {
         }
     }
     return sMode;
+}
+
+// @table: A level with a miniature is about to begin: the last moment to choose its place, before the flight does
+bool VR_MiniatureComes(void) {
+    return (gGameState == GSTATE_PLAY) && (gPlayer != NULL) && !gVersusMode && (gPlayState == PLAY_UPDATE) &&
+           (gPlayer[0].state == PLAYERSTATE_LEVEL_INTRO) &&
+           ((gCurrentLevel == LEVEL_CORNERIA) || ((gCurrentLevel == LEVEL_METEO) && (gLevelPhase == 0)));
 }
 
 // @ar: Where the miniature stands in the level: which place on the ground is its origin, and how far it's turned (radians).
@@ -152,9 +171,11 @@ void VR_MiniatureShip(f32* x, f32* y, f32* z) {
     f32 toZ = 0.0f;
 
     if ((gGameState == GSTATE_PLAY) && (gPlayer != NULL)) {
-        toX = gPlayer[0].pos.x - sMiniatureOrigin.x;
-        toY = gPlayer[0].pos.y - sMiniatureOrigin.y;
-        toZ = gPlayer[0].trueZpos + gPlayer[0].zPath - sMiniatureOrigin.z;
+        const Player* own = VR_OwnShip();
+
+        toX = own->pos.x - sMiniatureOrigin.x;
+        toY = own->pos.y - sMiniatureOrigin.y;
+        toZ = own->trueZpos + own->zPath - sMiniatureOrigin.z;
     }
     *x = toX * cosf(sMiniatureTurn) - toZ * sinf(sMiniatureTurn);
     *y = toY;

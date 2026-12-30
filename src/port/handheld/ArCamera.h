@@ -5,7 +5,7 @@
 
 #ifdef HANDHELD
 
-#include "port/vr/VRMiniature.h"
+#include "port/vr/VRMarkers.h"
 
 #include <cstdint>
 #include <string>
@@ -32,6 +32,9 @@ struct Look {
     bool placed = false; // that one is known, and it's there
     XrPosef place = { { 0.0f, 0.0f, 0.0f, 1.0f }, {} };
     bool gone = false; // or it's lost for good
+    bool marked = false; // printed markers lie on the table, and it knows where they are now
+    VR::Markers markers;
+    float ago = 0.0f; // so long ago one of them was in the picture (seconds)
 };
 
 // What the game asks for with a picture
@@ -44,6 +47,7 @@ struct Ask {
     bool level = false;                  // how high the table is right now, around this point and between these heights
     XrVector3f around = {};
     float low = 0.0f, high = 0.0f;
+    bool marks = false; // whether printed markers lie there, and where
 };
 
 // Asks for it, or gives it back. byHand: the player has just chosen it (it's tried again, even if it has brought down the app before)
@@ -57,7 +61,7 @@ const Look& Next(int width, int height, const Ask& ask);
 // colours multiplied with their alpha). share: how much of the game's is there
 void Show(uint32_t game, float share, int width, int height);
 
-// For tests, instead of the device's own: STARSHIP_COOP_TEST_TABLE=fly, hand, rough or drift (see CoopTest.c)
+// For tests, instead of the device's own: STARSHIP_COOP_TEST_TABLE=fly, hand, rough, drift or marks (see CoopTest.c)
 bool MadeUp();
 
 } // namespace ArCamera

@@ -94,6 +94,7 @@ void Display_Update(void);
 void Display_FaceEyes(const Vec3f* pos);
 void Display_FaceWalls(const Vec3f* pos, f32 degrees);
 void Display_CameraAngles(f32* yaw, f32* pitch);
+bool Display_KeepsCamera(void);                // @table: what drawing leaves behind has to go by those
 
 // fox_edata
 void Ve1Wall1_Draw(Scenery*);
@@ -136,6 +137,9 @@ void Object_SetSfxSourceToPos(f32*, Vec3f*);
 void Object_UpdateSfxSource(f32*);
 void Object_SetSfxSourceToView(f32*, Vec3f*);
 s32 Coop_DrawingView(void);                    // @lan: whose view is being drawn, or -1
+void Coop_UnseenBegin(void);                   // @lan: what's drawn from here on is only worked out, nobody sees it
+void Coop_UnseenEnd(void);
+bool Coop_IsUnseen(void);
 s32 Coop_ViewSlot(void);                       // @coop: 0 to 3, for what a view remembers until its next picture
 const f32* Coop_HeardAt(const f32* sfxSource); // @lan: where this copy's own player hears it from
 void Player_PlayOwnSfx(u32 sfxId, s32 playerNum);

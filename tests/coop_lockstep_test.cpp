@@ -145,13 +145,14 @@ void Run(const Case& test) {
                 pads[player].buttons = static_cast<uint16_t>(1u << (game.dice() % 16));
                 pads[player].x = static_cast<int8_t>(game.dice() % 161 - 80);
                 pads[player].y = static_cast<int8_t>(game.dice() % 161 - 80);
+                pads[player].sees = static_cast<uint8_t>(game.dice() % 2);
             }
             game.steps.Give(pads);
             // The "game": all the buttons so far, as one number
             uint32_t state = 2166136261u;
             for (size_t s = (step > 200) ? (step - 200) : 0; s <= step; s++) {
                 for (const Pad& pad : game.taken[s]) {
-                    state = (state ^ (pad.buttons + 65536u * static_cast<uint8_t>(pad.x))) * 16777619u;
+                    state = (state ^ (pad.buttons + 65536u * static_cast<uint8_t>(pad.x) + 16777216u * pad.sees)) * 16777619u;
                 }
             }
             if ((step % 30 == 0) && (step > 0)) {
@@ -182,7 +183,7 @@ void Run(const Case& test) {
         for (size_t s = 0; s < least; s++) {
             for (int player = 0; player < kPlayers; player++) {
                 const Pad &a = games[0].taken[s][player], &b = games[i].taken[s][player];
-                others += (a.buttons != b.buttons) || (a.x != b.x) || (a.y != b.y);
+                others += (a.buttons != b.buttons) || (a.x != b.x) || (a.y != b.y) || (a.sees != b.sees);
             }
         }
     }
@@ -203,7 +204,8 @@ void Run(const Case& test) {
             for (int player = 0; player < kPlayers; player++) {
                 const uint16_t button = static_cast<uint16_t>(1u << (again() % 16));
                 const int8_t x = static_cast<int8_t>(again() % 161 - 80), y = static_cast<int8_t>(again() % 161 - 80);
-                (void)x, (void)y;
+                const uint8_t sees = static_cast<uint8_t>(again() % 2);
+                (void)x, (void)y, (void)sees;
                 if (test.owner[player] == i) {
                     bool found = false;
                     for (size_t look = s + 1; look <= s + 2 + Lockstep::kMostAhead; look++) {

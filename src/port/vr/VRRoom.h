@@ -321,6 +321,23 @@ class Room {
         return true;
     }
 
+    // Where the miniature stands, for a table with several players (VRTable.h)
+    struct Stand {
+        XrVector3f at;
+        float turn, size; // (radians)
+    };
+    Stand Miniature() const {
+        const Place place = Read(kMiniaturePlace);
+        return { { place.x, place.y, place.z }, place.turn * kPi / 180.0f, place.size };
+    }
+    static void PutMiniature(const Stand& stand) {
+        Write(kMiniaturePlace, { stand.at.x, stand.at.y, stand.at.z, stand.turn * 180.0f / kPi,
+                                 (std::clamp)(stand.size, kSmallest, kLargest) });
+    }
+    bool MiniatureHeld() const {
+        return (show == VRShow::Miniature) && (held[0] || held[1]);
+    }
+
     // Puts both back where they were at the start
     static void PutBack() {
         Write(kWindowPlace, kWindowPlace.standard);
@@ -345,9 +362,7 @@ class Room {
         if (!Available() || (!CVarGetInteger(kCvarRoom, 0) && (sTest == nullptr))) {
             return VRShow::Around;
         }
-        // (@lan: the miniature is seen from another place than the game's camera, and some of what the game does depends on
-        // what the camera shows. In a game together that has to be the same in every copy)
-        const bool window = ((sTest != nullptr) && (strcmp(sTest, "window") == 0)) || CoopNet_IsOn();
+        const bool window = (sTest != nullptr) && (strcmp(sTest, "window") == 0);
         return ((mode != 0) && !window) ? VRShow::Miniature : VRShow::Window;
     }
     const PlaceSetting& Setting() const {

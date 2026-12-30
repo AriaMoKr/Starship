@@ -925,10 +925,14 @@ void DrawARMenu() {
         UIWidgets::CVarCheckbox("Play in my room (AR)", "gVR.AR", {
             .tooltip = "You see your own room, and the game is in it: the flights through Corneria and Meteo as "
                        "miniatures at the height of a table, everything else behind a window. Off: the game is all "
-                       "around you (VR)",
+                       "around you (VR). If you play together at one table, with printed markers on it, the miniature "
+                       "stands at the same place for everybody who has it in AR",
             .disabled = !VR::HasRoom(),
             .disabledTooltip = "This headset can't show the room",
         });
+        if (const std::string text = VR::TableText(); !text.empty()) {
+            ImGui::Text("%s", text.c_str());
+        }
         ImGui::TextDisabled("Moving the window or the miniature: pause the game or open this menu,");
         ImGui::TextDisabled("then hold a grip and move your hand. With both grips you change its size");
         UIWidgets::CVarSliderFloat("Size of the miniature", "gVR.ARSize", 0.3f, 3.0f, 1.0f, {

@@ -254,6 +254,7 @@ bool InGameplay() {
 #include "VROutside.h"
 #include "VREyes.h"
 #include "VRLive.h"
+#include "VRTable.h"
 #endif
 
 namespace VR {
@@ -810,7 +811,11 @@ bool Worn() {
 void UpdateLive() {
     const bool worn = Worn(), focused = worn && (sState.sessionState == XR_SESSION_STATE_FOCUSED);
     const Fast::VRShow show = sRoom.Showing();
-    sEyes.Want(sLive.WantsEyes(show != Fast::VRShow::Around, worn, focused, sEyes.Wanted()));
+    const bool inRoom = show != Fast::VRShow::Around;
+    bool quiet = false; // (the live view asks the player. A table with several players only when somebody else is at it)
+    const Eyes::Wish live = sLive.WantsEyes(inRoom, worn, focused, sEyes.Wanted());
+    const Eyes::Wish table = sTable.WantsEyes(sEyes, inRoom, worn, focused, quiet);
+    sEyes.Want((std::max)(live, table), quiet && (live == Eyes::Wish::Nothing));
     if (!worn) {
         sLive.Nothing();
     }
@@ -1265,6 +1270,7 @@ void EndGameFrame() {
     sRoom.Step();
     sOutside.Step(sRoom.Showing() == Fast::VRShow::Miniature);
     sLive.Step(sOutside.Places());
+    sTable.Step(sRoom, sEyes, sOutside);
     UpdateLive();
 #endif
 }
@@ -1515,6 +1521,14 @@ void DrawLive(Fast::Interpreter* interpreter, Gfx* commands, const std::unordere
     interpreter->mCurDimensions = savedDimensions;
     api->EndFrame();
     sLive.Count(std::chrono::steady_clock::now() - began);
+#endif
+}
+
+std::string TableText() {
+#ifdef VR_STANDALONE
+    return sTable.Text(sEyes, sRoom.Showing() != Fast::VRShow::Around);
+#else
+    return "";
 #endif
 }
 
@@ -1819,7 +1833,8 @@ extern "C" bool VR_MiniatureCamera(float* x, float* y, float* z) {
 
 extern "C" int32_t VR_Showing(void) {
 #ifdef VR_STANDALONE
-    return (int32_t)VR::sRoom.Showing();
+    // (@table: another player's view is worked out as their own device does it)
+    return gVrBuildingMonitor ? (int32_t)VR_SHOWS_AROUND : (int32_t)VR::sRoom.Showing();
 #else
     return VR_SHOWS_AROUND;
 #endif
@@ -1847,9 +1862,12 @@ extern "C" void VR_MiniatureViewer(float* x, float* y, float* z) {
 #include "port/handheld/Handheld.h"
 #include "port/handheld/ArTable.h"
 
+extern "C" bool gVrBuildingMonitor;
 extern "C" bool VR_IsActive(void) {
 #ifdef HANDHELD
-    return ArTable::Shows(); // (@mobile: the miniature on the table is seen from all sides, as in a headset)
+    // (@mobile: the miniature on the table is seen from all sides, as in a headset. @table: but another player's view is worked out as
+    // their own device does it)
+    return ArTable::Shows() && !gVrBuildingMonitor;
 #else
     return false;
 #endif
@@ -1881,7 +1899,7 @@ extern "C" bool VR_PhotoButton(void) {
 
 extern "C" int32_t VR_Showing(void) {
 #ifdef HANDHELD
-    if (ArTable::Shows()) {
+    if (ArTable::Shows() && !gVrBuildingMonitor) {
         return VR_SHOWS_MINIATURE;
     }
 #endif

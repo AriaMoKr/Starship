@@ -5,6 +5,7 @@ import android.util.Log;
 
 import io.github.ariamokr.starship.markers.Algebra;
 import io.github.ariamokr.starship.markers.Camera;
+import io.github.ariamokr.starship.markers.Everywhere;
 import io.github.ariamokr.starship.markers.Markers;
 import io.github.ariamokr.starship.markers.Table;
 import io.github.ariamokr.starship.markers.Tracker;
@@ -52,48 +53,6 @@ final class Whereabouts {
             this.time = time;
             this.guide = guide;
             this.lens = lens;
-        }
-    }
-
-    /** Looks for markers everywhere in a picture, beside the rest: that takes too long to do it in between */
-    private static final class Everywhere implements Tracker.Search {
-        private final ExecutorService thread = Executors.newSingleThreadExecutor(work -> {
-            final Thread one = new Thread(work, "everywhere");
-            one.setPriority(Thread.NORM_PRIORITY - 1);
-            return one;
-        });
-        private final Markers finder = new Markers();
-        private byte[] copy = new byte[0];
-        private volatile List<Markers.Found> found;
-
-        @Override
-        public void begin(byte[] gray, int width, int height, int rowLength, boolean small) {
-            final int size = Math.min(rowLength * height, gray.length);
-            if (copy.length < size) {
-                copy = new byte[size];
-            }
-            System.arraycopy(gray, 0, copy, 0, size);
-            found = null;
-            perform(thread, () -> {
-                List<Markers.Found> all = new ArrayList<>();
-                try {
-                    finder.picture(copy, width, height, rowLength);
-                    all = finder.find(small);
-                } finally {
-                    found = all; // (else the tracker would wait for it forever)
-                }
-            });
-        }
-
-        @Override
-        public List<Markers.Found> take() {
-            final List<Markers.Found> all = found;
-            found = null;
-            return all;
-        }
-
-        void stop() {
-            thread.shutdownNow();
         }
     }
 

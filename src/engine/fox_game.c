@@ -1317,24 +1317,39 @@ static void Coop_DrawView(s32 view, bool toScreen) {
 // worked out all the same: the game decides some things while it draws (which object is out of sight, for example), and
 // that has to come out the same in every copy. But nobody sees them, so they go into a list that is never drawn.
 static Gfx sCoopUnseen[ARRAY_COUNT(((GfxPool*) NULL)->masterDL)];
+static Gfx* sCoopSeen = NULL; // (where the seen ones go on)
+static bool sCoopWasRecording;
 
-static void Coop_WorkOutView(s32 view) {
-    Gfx* seen = gMasterDisp;
-    const bool wasRecording = FrameInterpolation_PauseRecord();
-    Gfx* cmd;
-
+void Coop_UnseenBegin(void) {
+    sCoopSeen = gMasterDisp;
+    sCoopWasRecording = FrameInterpolation_PauseRecord();
     gMasterDisp = sCoopUnseen;
     gVrBuildingMonitor = true; // (a headset here doesn't show it either: its horizon goes by its own player's camera)
-    Coop_DrawView(view, false);
+}
+
+void Coop_UnseenEnd(void) {
+    Gfx* cmd;
+
     gVrBuildingMonitor = false;
     // The first view that shows an object also changes its textures (flowing water, say). The renderer has to hear of that
     for (cmd = sCoopUnseen; cmd < gMasterDisp; cmd++) {
         if ((u8) (cmd->words.w0 >> 24) == (u8) G_INVALTEXCACHE) {
-            *seen++ = *cmd;
+            *sCoopSeen++ = *cmd;
         }
     }
-    gMasterDisp = seen;
-    FrameInterpolation_ResumeRecord(wasRecording);
+    gMasterDisp = sCoopSeen;
+    sCoopSeen = NULL;
+    FrameInterpolation_ResumeRecord(sCoopWasRecording);
+}
+
+bool Coop_IsUnseen(void) {
+    return sCoopSeen != NULL;
+}
+
+static void Coop_WorkOutView(s32 view) {
+    Coop_UnseenBegin();
+    Coop_DrawView(view, false);
+    Coop_UnseenEnd();
 }
 
 extern void gfx_set_framebuffer_wide(int fb, bool wide);

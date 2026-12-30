@@ -3,6 +3,7 @@
 #include "CoopMath.h"
 #include "CoopNetMenu.h"
 #include "CoopNetSettings.h"
+#include "CoopNetTable.h"
 #include "Lockstep.h"
 #include "NetSocket.h"
 
@@ -61,6 +62,8 @@ constexpr uint32_t kCheckEvery = 30; // steps
 // in every copy, also when it's changed during the game: the stick upside down, and no flashes (they fill everybody's
 // screen, so one player who doesn't want them is enough)
 constexpr uint16_t kInverted = 0x0040, kNoFlashes = 0x0080;
+// Pad::sees: the miniature
+constexpr uint8_t kMiniature = 1;
 // Nobody has heard from the other side for so long. (In the game there's time to put the headset down for a moment and go to
 // the door. Whoever doesn't want to wait can leave in the menu. But somebody who doesn't even answer to the start isn't there)
 constexpr double kGoneInLobby = 5000.0, kGoneAtStart = 10000.0, kGoneInGame = 180000.0;
@@ -79,6 +82,7 @@ enum Kind : uint8_t {
     READY,    // the answer
     STEPS,    // the button presses (Lockstep.h)
     BYE,      // somebody leaves, with the reason
+    TABLE,    // where the miniature stands on the players' table (CoopNetTable.h)
 };
 
 double Now() {
@@ -178,6 +182,9 @@ class Session {
     std::vector<double> foundAt;
     Address wanted;      // the host to join
     double wantedSince = 0.0;
+    TablePlace table;    // the newest one that this copy knows
+    double tableSent = -1000.0;
+    uint8_t othersSee = 0; // Pad::sees of all the others
 
     ~Session() {
         Stop();
@@ -459,6 +466,15 @@ class Session {
                     }
                 }
                 break;
+            case TABLE:
+                if ((state == State::Playing) && (copy >= 0) && (copy != me) && (in.N32() == beginning.game)) {
+                    TablePlace its;
+                    if (its.Read(in) && its.Newer(table)) {
+                        table = its;
+                        tableSent = -1000.0; // (the host passes it on at once)
+                    }
+                }
+                break;
             case BYE:
                 if (copy >= 0) {
                     const uint32_t which = in.N32();
@@ -658,6 +674,7 @@ class Session {
             }
             beginning = start;
             me = number;
+            table = {};
             steps.Start(me, beginning.copies, beginning.owner, beginning.ahead);
             state = State::Playing;
             begins = true;
@@ -733,10 +750,21 @@ class Session {
                 Order();
             }
         } else if (state == State::Playing) {
+            // (again and again: messages can get lost)
+            const bool tells = (table.count > 0) && (now - tableSent > 700.0);
+            tableSent = tells ? now : tableSent;
             for (int copy = 0; copy < beginning.copies; copy++) {
                 Other& other = others[copy];
                 if ((copy == me) || (!isHost && (copy != 0))) {
                     continue;
+                }
+                if (tells && other.ready) {
+                    uint8_t data[120];
+                    Writer out(data, sizeof(data));
+                    Head(out, TABLE);
+                    out.N32(beginning.game);
+                    table.Write(out);
+                    Send(other.at, data, out.Size());
                 }
                 if (now - other.heard > (other.ready ? kGoneInGame : kGoneAtStart)) {
                     const std::string text = "The connection between " + name + " and " + other.name + " is gone";
@@ -793,6 +821,7 @@ bool sNoFlashes = false;
 bool sCanGoBack = false; // to a fresh game. Without that, copies of the game can't begin in the same way
 uint32_t sVoices = 0;
 bool sHeadset = false;
+bool sMiniature = false; // somebody has the miniature in front of them
 int sJoined = 1; // the host: how many it knew of when it looked last
 std::vector<std::string> sOwn; // this device's addresses
 double sOwnAt = -100000.0;
@@ -868,6 +897,7 @@ void BeginGame(const Beginning& start, int me, bool host) {
     sInverted = 0;
     sNoFlashes = false;
     sHeadset = start.headset;
+    sMiniature = false;
     sPlayers = static_cast<int>(std::count_if(start.owner.begin(), start.owner.end(), [](int8_t o) { return o >= 0; }));
     sHost = host;
     sOn = true;
@@ -987,6 +1017,41 @@ View Look() {
     view.stepsLate = static_cast<int>(s.steps.Ahead());
     view.waited = sWaitedShare;
     return view;
+}
+
+void TellTable(const TablePlace& place, bool more) {
+    if (!sOn) {
+        return;
+    }
+    Session& s = TheSession();
+    std::lock_guard guard(s.lock);
+    if ((s.state != State::Playing) || (more && (s.table.from != s.me))) {
+        return;
+    }
+    const uint32_t count = std::max<uint32_t>(s.table.count + (more ? 0 : 1), 1);
+    s.table = place;
+    s.table.count = count;
+    s.table.from = static_cast<uint8_t>(s.me);
+    s.tableSent = -1000.0;
+}
+
+bool CommonTable(TablePlace& place) {
+    if (!sOn) {
+        return false;
+    }
+    Session& s = TheSession();
+    std::lock_guard guard(s.lock);
+    place = s.table;
+    return place.count > 0;
+}
+
+bool OthersSeeMiniature() {
+    if (!sOn) {
+        return false;
+    }
+    Session& s = TheSession();
+    std::lock_guard guard(s.lock);
+    return (s.othersSee & kMiniature) != 0;
 }
 
 // Nobody needs the network any more
@@ -1134,6 +1199,7 @@ void Begin() {
         }
     }
     CoopNetGame_ReadSave(start.save.data());
+    s.table = {};
     s.steps.Start(0, start.copies, start.owner, start.ahead);
     s.state = State::Playing;
     s.begins = true;
@@ -1280,8 +1346,11 @@ extern "C" int32_t CoopNet_Take(uint16_t* buttons, int8_t* x, int8_t* y) {
     }
     const Pads pads = s.steps.Take((sWanted >= 0.0) ? sWanted : Now());
     sInverted = 0;
-    sNoFlashes = false;
+    sNoFlashes = sMiniature = false;
+    s.othersSee = 0;
     for (int player = 0; player < kPlayers; player++) {
+        sMiniature |= (pads[player].sees & kMiniature) != 0;
+        s.othersSee |= (s.beginning.owner[player] != s.me) ? pads[player].sees : 0;
         sInverted |= ((pads[player].buttons & kInverted) ? 1u : 0u) << player;
         sNoFlashes |= (pads[player].buttons & kNoFlashes) != 0;
         buttons[player] = pads[player].buttons & static_cast<uint16_t>(~(kInverted | kNoFlashes));
@@ -1320,7 +1389,8 @@ extern "C" void CoopNet_Give(const uint16_t* buttons, const int8_t* x, const int
     for (int player = 0; player < kPlayers; player++) {
         if (s.beginning.owner[player] == s.me) {
             const int from = byPlayer ? player : own++; // (a person uses the first controller, whichever player it is)
-            pads[player] = { static_cast<uint16_t>(buttons[from] | chosen), x[from], y[from] };
+            pads[player] = { static_cast<uint16_t>(buttons[from] | chosen), x[from], y[from],
+                             (VR_Showing() == VR_SHOWS_MINIATURE) ? kMiniature : uint8_t(0) };
             if (sTwisted) {
                 pads[player].x = static_cast<int8_t>(-std::max<int>(pads[player].x, -127));
             }
@@ -1343,11 +1413,11 @@ extern "C" int32_t CoopNet_Players(void) {
 }
 
 extern "C" bool CoopNet_SeesAround(void) {
-    return sOn ? sHeadset : VR_IsActive(); // (the game's own question: not while it draws for the monitor's players)
+    return sOn ? (sHeadset || sMiniature) : VR_IsActive(); // (the game's own question: not while it draws for the monitor's players)
 }
 
 extern "C" bool CoopNet_SeesAll(void) {
-    return !sOn && (VR_Showing() == VR_SHOWS_MINIATURE); // (there is no miniature in a game together, see VRRoom.h)
+    return sOn ? sMiniature : (VR_Showing() == VR_SHOWS_MINIATURE);
 }
 
 extern "C" bool CoopNet_KeepsSave(void) {

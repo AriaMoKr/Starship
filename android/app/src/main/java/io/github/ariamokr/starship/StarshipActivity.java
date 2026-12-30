@@ -2,14 +2,22 @@ package io.github.ariamokr.starship;
 
 // The game on the headset itself. What it shares with the app for phones and tablets is in GameActivity (../game)
 public class StarshipActivity extends GameActivity {
-    // The headset's cameras, for the live view on a tablet. The game's thread tells what it wants of them (VREyes.h)
-    private Eyes eyes;
+    // The headset's cameras, for the live view on a tablet and for a table with several players. The game's thread tells what it wants
+    // of them (VREyes.h)
+    private volatile Eyes eyes;
 
     public void eyes(int wish) {
         runOnUiThread(() -> {
             eyes = (eyes == null) ? new Eyes(this) : eyes;
             eyes.want(wish);
         });
+    }
+
+    public void eyesPlaced(long picture, int room, float[] from) {
+        final Eyes open = eyes;
+        if (open != null) {
+            open.placed(picture, room, from);
+        }
     }
 
     @Override

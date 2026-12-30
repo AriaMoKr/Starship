@@ -45,7 +45,7 @@ or the one you've built. The headset needs developer mode. Connect it with a USB
 headset. `adb` is in the Android SDK's `platform-tools`:
 
 ```sh
-adb install -r Starship-Co-op-v1.5-Quest3.apk
+adb install -r Starship-Co-op-v1.6-Quest3.apk
 ```
 
 The headset refuses an app from the releases page over one that you've built yourself, and the other way round: they have
@@ -93,11 +93,38 @@ played with one Quest 3 and one PC: the headset kept 90 pictures a second.
 3. In the headset, press **Start together** in the same menu.
 
 - In the headset you're always Player 1. Two headsets can't play together yet.
-- In AR everything is behind the window in the room while you play together. The miniature is only there when you play alone.
+- In AR the miniature is there, too, with everybody's ships in it. Friends at PCs see their own view as always. And who sits at your table
+  with a phone or tablet can have [the same miniature at the same place](#one-table-several-players). Only Corneria's boss Granga stays
+  behind the window: the miniature follows one ship there, and turns with it.
 - Only you can pause, with the menu button on the left controller, and it stops for everybody. Opening the menu or pressing Y
   doesn't stop a game together.
 - When you take the headset off for a moment, the others wait for you, and your game waits for them, too.
 - The buttons answer best when the headset is in the router's 5 GHz network and the PC on a cable.
+
+### One table, several players
+
+The miniature can stand on one table for several players, at the same place for all of them: for one in a Quest 3, and for others with
+phones or tablets that can do AR. Everybody flies their own ship. This is new. So far it has been played with one Quest 3 and one Galaxy Tab
+S7: the headset kept 90 pictures a second, and the tablet 58 to 60.
+
+1. Print the four markers at their real size (`Starship-Live-View-markers.pdf` from the
+   [releases page](https://github.com/AriaMoKr/Starship/releases/latest), or `python android/make_markers.py`) and lay them flat on the
+   table, around the place where the miniature will be and about 70 x 50 cm apart. They may lie under it.
+2. Everybody switches AR on in the menu, and you start a game together as described above.
+3. Look at the markers for a moment, each with their own device. From then on the miniature stands at the same place for everybody. The headset
+   asks whether the game may use its cameras: they only look for the markers, and go off again when nobody else has the miniature.
+
+- Whoever puts the miniature somewhere else or changes its size does it for all: in the headset with the grips while the menu is open, on a
+  phone or tablet with "Choose its place" in the menu. If you let go of it less than 3 cm above or below the table, it settles on the table
+  by itself.
+- Sit side by side: the ships fly in the same direction for everybody. Yours is the one with the aiming frames in front of it, and
+  everybody's lasers and engines have a colour of their own.
+- The menu says under AR whether the markers are found.
+- The next time you play together at this table, the miniature goes back to its place by itself, as long as the markers still lie as they did.
+- A phone or tablet should see at least one marker now and then, better two: on a stand, turn it so that they stay in its picture. After two or
+  three minutes without any, its miniature can be a few centimeters off, until it sees one again.
+- If a marker gets moved, the others say so, and it counts from its new place after a few seconds. Don't move all of them at once: the
+  miniature would go along.
 
 ## In your own room (AR)
 
@@ -277,7 +304,12 @@ Quest 3 shows in your room. Everything else fills the screen as always. The devi
 - When the table is out of sight, or the device was moved too fast, the game waits until it knows its way again.
 - On devices that can measure depth with their camera (Google's list calls that the Depth API), the game keeps measuring how high the table
   is, also during the flight, and stays on it.
-- In a game together with others there's no miniature.
+- Best of all are the printed markers of the live view (`Starship-Live-View-markers.pdf` from the releases page). The device's sense of its own
+  place drifts by some centimeters in a few minutes, above all on a plain table. With one or more of the markers flat on the table the
+  miniature stays where it is, to a few millimeters. While you choose the place, those that are recognized have a green frame. The next
+  time, the miniature is there again by itself as soon as the device sees them.
+- In a game together with others the miniature is there, too, and with the markers [it's the same for everybody at the
+  table](#one-table-several-players). The game doesn't wait then while you look for the table.
 - The switch stays on, and the camera only starts when it's needed. When you start the app again, it asks for the place at the beginning
   of the next such flight.
 - The camera's picture stays on the device. The app runs on Google Play Services for AR (ARCore), which is provided by Google and governed
@@ -308,9 +340,13 @@ Quest 3 shows in your room. Everything else fills the screen as always. The devi
   (`TestFeed.java`).
 - `src/port/vr/VREyes.h` and the game's `Eyes.java` find the markers with the headset's left camera: Java looks for them, and C++
   knows where the head was at that moment. On the PC, `TEST_EYES=<file>` names the markers' corners in the room instead.
-- `markers` is for both apps: `Markers.java` finds the markers in a picture, `Table.java` works out where they are in the room
+- `markers` is for all three apps: `Markers.java` finds the markers in a picture, `Table.java` works out where they are in the room
   from the headset's and the tablet's views together, and `Tracker.java` follows the tablet's movement, with the AR service as
   its guide if there is one.
+- One table for several players: each device finds the markers by itself. `src/port/vr/VRMarkers.h` puts the miniature where it belongs by
+  them. Whoever has put it down last tells the others how the markers lie around it (`src/port/net/CoopNetTable.h`), and nothing more is
+  needed. In the headset `src/port/vr/VRTable.h` does that, on phones and tablets `ArTable.cpp`. Both write into their logs, every 10 seconds,
+  how the markers lie around the miniature that they show (`[table]`): that has to be the same.
 - `patches/libultraship-quest.patch` brings the library to Android, gives OpenGL ES the lights and the fade that Direct3D
   has, and makes the drawing code quicker, on the PC too.
 - The headset's way of drawing can be tested on a Windows PC with an OpenXR runtime that takes OpenGL: configure a separate
@@ -325,8 +361,9 @@ Quest 3 shows in your room. Everything else fills the screen as always. The devi
 - AR on a phone or tablet: `ArTable.cpp` there knows where the miniature stands, and draws it into the camera's picture. It's the headset's
   miniature: what both share is in `src/port/vr/VRMiniature.h`. `ArCamera.java` runs Google's AR service, and `ArCamera.cpp` is its other end
   in the game. `Heights.java` works out how high the table is from the depth picture: all the time, because the device's sense of its own
-  height drifts. `STARSHIP_COOP_TEST_TABLE=hand`, `rough`, `drift` or `fly` (see `src/port/CoopTest.c`) shows a made-up room instead of the
-  camera's picture, for tests in an emulator.
+  height drifts. `Sheets.java` finds the printed markers beside the game, and tells where they are in the service's world just now.
+  `STARSHIP_COOP_TEST_TABLE=hand`, `rough`, `drift`, `marks` or `fly` (see `src/port/CoopTest.c`) shows a made-up room instead of the camera's
+  picture, for tests in an emulator.
 - `game` is for both games: `GameActivity.java` is their start and end.
 - `make_icon.py` made the app's icon from the project's `logo.png`, and `make_phone_icon.py` the one for phones from that.
 - `game/java/org/libsdl/app` is SDL 2.32.8's own, unchanged.

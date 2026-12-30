@@ -19,35 +19,47 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.util.Range;
 import android.util.Size;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.github.ariamokr.starship.markers.Algebra;
+import io.github.ariamokr.starship.markers.Camera;
 import io.github.ariamokr.starship.markers.Markers;
+import io.github.ariamokr.starship.markers.Table;
 
-// The headset's own cameras, for the live view on a tablet (src/port/vr/VREyes.h): they find the printed markers on the
-// player's table. A headset like the Quest 3 gives apps the pictures that it shows of the room, if the player allows it.
-// They are looked at only while a tablet is connected and the headset is worn. Nothing of them is kept or sent: only where
-// the markers are in them.
+// The headset's own cameras, for the live view on a tablet, and for several players around one table (src/port/vr/VREyes.h): they
+// find the printed markers on the player's table. A headset like the Quest 3 gives apps the pictures that it shows of the room, if
+// the player allows it. They are looked at only while that's needed and the headset is worn. Nothing of them is kept or sent: only
+// where the markers are in them.
 final class Eyes {
     static final int REQUEST = 4711;
+    private static final String TAG = "StarshipEyes";
 
     private static final String HEADSET_CAMERA = "horizonos.permission.HEADSET_CAMERA";
     // What the game wants, and how it is. (The same numbers as in VREyes.h)
     private static final int NOTHING = 0, PERMISSION = 1, SELDOM = 2, OFTEN = 3;
+    private static final int QUIET = 8; // (beside those: only if the player has allowed it already)
     private static final int OFF = 0, ASKING = 1, ON = 2, DENIED = 3, NONE = 4;
     private static final long MILLISECOND = 1000000L;
     private static final long SOON = 3000, LATE = 60000;
+    private static final int GOOD = 5; // views of a marker from different places: then it's known well
+    private static final String MEMORY = "eyes", PRINT = "print"; // how large the player's markers have been printed
 
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     // All of these only on the main thread
     private int wish = NOTHING;
+    private boolean quiet;
     private int told = -1;
     private boolean asked;   // since the player has switched the live view on
     private boolean waiting; // for the answer
@@ -56,14 +68,28 @@ final class Eyes {
     private int widest = Integer.MAX_VALUE; // pixels: larger pictures the camera has refused
     private final Runnable again = this::update;
     private long untilAgain = SOON; // milliseconds
+    // Where the markers lie in the room (another number: another room). Only on the search's thread
+    private Table table;
+    private int tableRoom;
 
     Eyes(Activity activity) {
         this.activity = activity;
     }
 
     void want(int newWish) {
-        wish = newWish;
+        wish = newWish & ~QUIET;
+        quiet = (newWish & QUIET) != 0;
         update();
+    }
+
+    // The game knows by now where the camera was at a picture with markers in it: its place in the room and its turn, as Camera
+    // has them, and how fast that changed (radians a second)
+    void placed(long picture, int room, float[] from) {
+        main.post(() -> {
+            if (looking != null) {
+                looking.placed(picture, room, from);
+            }
+        });
     }
 
     void paused(boolean now) {
@@ -88,7 +114,9 @@ final class Eyes {
             tell(NONE);
         } else if (!allowed()) {
             close();
-            if (!asked && !paused) {
+            if (quiet) {
+                tell(OFF);
+            } else if (!asked && !paused) {
                 asked = waiting = true;
                 tell(ASKING);
                 activity.requestPermissions(new String[] { Manifest.permission.CAMERA, HEADSET_CAMERA }, REQUEST);
@@ -222,6 +250,8 @@ final class Eyes {
         private byte[] gray = new byte[0];
         private long next;
         private boolean small;
+        private final Map<Long, List<Markers.Found>> looks = new LinkedHashMap<>(); // the last ones, by their pictures' times
+        private double toldPrint;
 
         @SuppressLint("MissingPermission") // (update() has looked)
         void start(String id) throws CameraAccessException {
@@ -403,7 +433,77 @@ final class Eyes {
                 sizes[i] = one.size;
                 fits[i] = one.fits;
             }
+            if (n > 0) {
+                looks.put(taken, found);
+                if (looks.size() > 10) {
+                    looks.remove(looks.keySet().iterator().next());
+                }
+            }
             nativeSaw(taken, lens, numbers, corners, sizes, fits, (System.nanoTime() - since) / 1e6f);
+        }
+
+        void placed(long picture, int room, float[] from) {
+            searchHandler.post(() -> {
+                try {
+                    final float[] all = learn(picture, room, from);
+                    if (all != null) {
+                        nativeMarkers(room, all);
+                    }
+                } catch (RuntimeException e) {
+                    once("the markers' places: " + e);
+                }
+            });
+        }
+
+        // Where the markers lie, with what that look tells (as nativeMarkers wants it. null: nothing)
+        private float[] learn(long picture, int room, float[] from) {
+            final List<Markers.Found> found = looks.remove(picture);
+            if (found == null) {
+                return null;
+            }
+            if ((table == null) || (tableRoom != room)) {
+                table = new Table(activity.getSharedPreferences(MEMORY, Activity.MODE_PRIVATE).getFloat(PRINT, 1));
+                tableRoom = room;
+            }
+            final double x = from[3], y = from[4], z = from[5], w = from[6], one = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
+            final Table.View view = new Table.View();
+            view.camera = new Camera(lens[0], lens[1], lens[2]);
+            view.camera.place = new double[] { from[0], from[1], from[2] };
+            view.camera.turn = Algebra.matrix(new double[] { x * one, y * one, z * one, w * one });
+            view.speed = from[7];
+            for (Markers.Found f : found) {
+                if (f.fits > Markers.SURE) {
+                    view.corners[f.number] = f.corners.clone();
+                    view.sizes[f.number] = f.size;
+                }
+            }
+            final boolean news = table.add(view);
+            final Table.Marker[] known = table.markers();
+            final float[] all = new float[6 * known.length + 1];
+            boolean good = false;
+            for (int i = 0; i < known.length; i++) {
+                final Table.Marker m = known[i];
+                if ((m == null) || !m.flat) {
+                    continue;
+                }
+                final boolean well = m.views >= GOOD;
+                good |= well;
+                all[6 * i] = well ? 2 : 1;
+                for (int k = 0; k < 3; k++) {
+                    all[6 * i + 1 + k] = (float) m.place[k];
+                }
+                all[6 * i + 4] = (float) Math.atan2(-m.turn[2][0], m.turn[0][0]);
+                all[6 * i + 5] = (float) m.unsure;
+            }
+            all[6 * known.length] = table.strange() ? 1 : 0;
+            if (news && good) {
+                if (Math.abs(table.print() - toldPrint) > 0.002) {
+                    toldPrint = table.print();
+                    Log.i(TAG, String.format(Locale.US, "the markers have been printed at %.1f%% of their size", toldPrint * 100));
+                }
+                activity.getSharedPreferences(MEMORY, Activity.MODE_PRIVATE).edit().putFloat(PRINT, (float) table.print()).apply();
+            }
+            return all;
         }
 
         private void once(String what) {
@@ -465,4 +565,8 @@ final class Eyes {
     // And that was in it (perhaps nothing)
     private static native void nativeSaw(long time, float[] lens, int[] numbers, double[] corners, double[] sizes, double[] fits,
                                          float milliseconds);
+
+    // Where the markers are in the room. For each: whether it's known (2: well), x, y, z of its middle, how far it's turned around the
+    // vertical, and how far that may be off (m). At the end, whether one was somewhere else just now
+    private static native void nativeMarkers(int room, float[] all);
 }

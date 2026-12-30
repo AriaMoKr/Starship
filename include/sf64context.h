@@ -323,6 +323,7 @@ typedef enum StereoKind {
 void Stereo_Mark(s32 mode);
 void Stereo_MarkConsole(f32 nearness); // the same, for something solid right at the eyes (the cockpit's console)
 bool Display_WaterMirrors(void);
+void Display_MirrorDone(void);
 void Stereo_FocusWindow(void); // @ar: AR: tells what sits right at the window in the player's room
 void Stereo_MarkScene(f32 nearness); // the scene, but further away than drawn (0: infinitely far, 1: as drawn)
 void Stereo_BeginCutscene(void);     // a scene seen by the cutscene camera (title, ending)

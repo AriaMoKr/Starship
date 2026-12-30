@@ -23,7 +23,8 @@
 //                                    known after 11 s, and now and then the camera looks away or gets lost. "rough": the same,
 //                                    but its height is measured before. "drift": the table is known soon and its height
 //                                    measured all the time, but after 14 s the device's idea of its own height gets wrong
-//                                    by 1 cm each second (9 at most, and after 46 s it's right again)
+//                                    by 1 cm each second (9 at most, and after 46 s it's right again). "marks": printed markers
+//                                    lie on the table, and the device's idea of its place gets wrong in every direction
 //   STARSHIP_COOP_SEED=<n>           bot random seed
 //   STARSHIP_COOP_BOT_CALM=1         for screenshots: on rails the bots fly side by side near the middle, and take turns
 //                                    firing lasers and charging up; no rolls, loops, boosts, bombs or pauses

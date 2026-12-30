@@ -32,16 +32,17 @@ float sCorners[6] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f }; // the screen's uppe
 // ---- The app's part (ArCamera.java, by way of MobileActivity.java) ------------------------------------------------------
 
 // What it's asked for with each picture, and what it answers
-enum Asked { kFind = 1, kTake = 2, kMeasure = 4, kLevel = 8 };
+enum Asked { kFind = 1, kTake = 2, kMeasure = 4, kLevel = 8, kMarks = 16 };
 enum Told {
     kPicture = 1, kTracked = 2, kSurface = 4, kPlaced = 8, kGone = 16, kDark = 32, kFast = 64, kBare = 128, kTaken = 256, kNew = 512,
-    kRough = 1024, kExact = 2048
+    kRough = 1024, kExact = 2048, kMarked = 4096
 };
 // ... with these numbers: the eye's place (3) and turn (4), the tangents of the picture's edges (left, right, up, down), the corners (6),
 // the place that was taken (3) and its turn (4), the point on the surface (3), and the measured heights, the rough one and the exact one. The
-// last twelve are the game's: the two points that it asks about (6), and between which heights (2). And around which point it wants to know
-// the table's height (x and z), and between which heights that can be
-constexpr int kNumbers = 41, kAsked = 29;
+// next twelve are the game's: the two points that it asks about (6), and between which heights (2). And around which point it wants to know
+// the table's height (x and z), and between which heights that can be.
+// Then the four markers: whether each is known (2: well), its place (3) and its turn, and how long ago one of them was seen
+constexpr int kAsked = 29, kWants = 12, kMarkersAt = kAsked + kWants, kAgo = kMarkersAt + 5 * VR::kMarkers, kNumbers = kAgo + 1;
 
 struct App {
     JNIEnv* env = nullptr;
@@ -92,10 +93,11 @@ void AskApp(int width, int height, const Ask& ask) {
         glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, bound);
     }
-    const float wants[kNumbers - kAsked] = { ask.from.x, ask.from.y, ask.from.z, ask.to.x,     ask.to.y,     ask.to.z,
+    const float wants[kWants] = { ask.from.x, ask.from.y, ask.from.z, ask.to.x,     ask.to.y,     ask.to.z,
                                              ask.lowest, ask.highest, ask.around.x, ask.around.z, ask.low, ask.high };
-    app.env->SetFloatArrayRegion(app.numbers, kAsked, kNumbers - kAsked, wants);
-    const int asked = (ask.find ? kFind : 0) | (ask.take ? kTake : 0) | (ask.measure ? kMeasure : 0) | (ask.level ? kLevel : 0);
+    app.env->SetFloatArrayRegion(app.numbers, kAsked, kWants, wants);
+    const int asked = (ask.find ? kFind : 0) | (ask.take ? kTake : 0) | (ask.measure ? kMeasure : 0) | (ask.level ? kLevel : 0) |
+                      (ask.marks ? kMarks : 0);
     const int told = app.env->CallIntMethod(app.activity, app.look, (jint)sTexture, (jint)width, (jint)height, (jint)asked, app.numbers);
     if (app.env->ExceptionCheck()) {
         app.env->ExceptionClear();
@@ -135,17 +137,26 @@ void AskApp(int width, int height, const Ask& ask) {
     if (sLook.exact) {
         sLook.level = n[28];
     }
+    sLook.marked = (told & kMarked) != 0;
+    for (int i = 0; sLook.marked && (i < VR::kMarkers); i++) {
+        const float* const m = &n[kMarkersAt + 5 * i];
+        sLook.markers[i] = { m[0] > 0.0f, m[0] > 1.0f, { m[1], m[2], m[3] }, m[4] };
+    }
+    sLook.ago = sLook.marked ? n[kAgo] : 0.0f;
 }
 
 // ---- A made-up room, for tests: a table with a pattern of 10 cm squares, and the device moves around in front of it ------------
 
 constexpr float kTableHeight = 0.72f, kTableLeft = -0.7f, kTableRight = 0.9f, kTableNear = -0.3f, kTableFar = -1.8f; // (meters)
 Clock::time_point sMadeUpSince;
-float sTooHigh = 0.0f; // so far the device's own idea of its height is off
+XrPosef sReally = { { 0.0f, 0.0f, 0.0f, 1.0f }, {} }; // where the device is in there. Its own idea of that can be off
+// Where the markers lie: x, z, and how far they are turned
+constexpr float kMade[VR::kMarkers][3] = { { -0.24f, -1.02f, 0.2f }, { 0.43f, -1.05f, -0.1f }, { -0.22f, -0.55f, 0.05f }, { 0.45f, -0.52f, -0.25f } };
 
 void MakeUp(int width, int height, const Ask& ask) {
     const char* const how = getenv("STARSHIP_COOP_TEST_TABLE");
-    const bool flies = strcmp(how, "fly") == 0, measures = strcmp(how, "rough") == 0, drifts = strcmp(how, "drift") == 0;
+    const bool flies = strcmp(how, "fly") == 0, measures = strcmp(how, "rough") == 0, marks = strcmp(how, "marks") == 0;
+    const bool drifts = marks || (strcmp(how, "drift") == 0);
     const float t = std::chrono::duration<float>(Clock::now() - sMadeUpSince).count();
     const XrVector3f middle = { 0.1f, kTableHeight, -0.8f };
     // (in somebody's hand it looks somewhere else now and then, or doesn't know where it is)
@@ -160,9 +171,16 @@ void MakeUp(int width, int height, const Ask& ask) {
     const XrVector3f eye = { middle.x + away * sinf(turn), middle.y + up, middle.z + away * cosf(turn) };
     const float down = atan2f(up, away + 0.12f), nod = (aside ? 0.6f : -down) * 0.5f; // (it looks a bit beyond the middle)
     sLook.eye = { VR::Multiply(VR::Turned(turn), { sinf(nod), 0.0f, 0.0f, cosf(nod) }), eye };
-    // (and on a dark table its idea of its own height drifts. After a while the service notices)
-    sTooHigh = !drifts ? 0.0f : (t > 46.0f) ? 0.0f : 0.01f * std::clamp(t - 14.0f, 0.0f, 9.0f);
-    sLook.eye.position.y += sTooHigh;
+    // (and on a dark table its idea of its own height drifts, and also that of its place and turn. After a while the service notices)
+    const float late = !drifts || (t > 46.0f) ? 0.0f : std::clamp((t - 14.0f) / 9.0f, 0.0f, 1.0f);
+    const XrVector3f off = { marks ? -0.06f * late : 0.0f, 0.09f * late, marks ? 0.04f * late : 0.0f };
+    const float offTurn = marks ? 0.05f * late : 0.0f;
+    const auto believed = [&](const XrVector3f& p) {
+        const XrVector3f d = VR::Rotate(VR::Turned(offTurn), VR::Minus(p, middle));
+        return XrVector3f{ middle.x + d.x + off.x, middle.y + d.y + off.y, middle.z + d.z + off.z };
+    };
+    sReally = sLook.eye;
+    sLook.eye = { VR::Multiply(VR::Turned(offTurn), sReally.orientation), believed(sReally.position) };
     const float across = 0.62f, high = across * height / width; // (as a Galaxy Tab S7's)
     sLook.fov = { -atanf(across), atanf(across), atanf(high), -atanf(high) };
     // It takes a while until it knows the table, as with a real one without any pattern. The floor below it knows soon
@@ -182,9 +200,14 @@ void MakeUp(int width, int height, const Ask& ask) {
     sLook.rough = ask.measure && measures && sLook.tracked && (t > 6.0f);
     sLook.height = kTableHeight + 0.012f;
     // What it measures is as far below the device as it really is
-    sLook.level = kTableHeight + sTooHigh + 0.003f * sinf(t * 9.0f);
-    sLook.exact = ask.level && sLook.tracked && (t > (drifts ? 4.0f : 9.0f)) && (measures || drifts) && (sLook.level > ask.low) && (sLook.level < ask.high) &&
-                  (ask.around.x > kTableLeft) && (ask.around.x < kTableRight) && (ask.around.z < kTableNear) && (ask.around.z > kTableFar);
+    sLook.level = kTableHeight + off.y + 0.003f * sinf(t * 9.0f);
+    sLook.exact = ask.level && sLook.tracked && (t > (drifts ? 4.0f : 9.0f)) && (measures || (drifts && !marks)) && (sLook.level > ask.low) &&
+                  (sLook.level < ask.high) && (ask.around.x > kTableLeft) && (ask.around.x < kTableRight) && (ask.around.z < kTableNear) &&
+                  (ask.around.z > kTableFar);
+    sLook.marked = ask.marks && marks && sLook.tracked && (t > 3.0f);
+    for (int i = 0; i < VR::kMarkers; i++) {
+        sLook.markers[i] = { true, t > 6.0f, believed({ kMade[i][0], kTableHeight, kMade[i][1] }), kMade[i][2] + offTurn };
+    }
     static bool sTaken = false;
     sLook.taken = ask.take && sLook.tracked;
     if (sLook.taken) {
@@ -242,6 +265,8 @@ uniform mat3 uTurn;
 uniform vec4 uEdges;
 uniform vec4 uTable;
 uniform float uHeight;
+uniform vec3 uMarkers[4];
+uniform float uMarks;
 vec3 squares(vec2 p, vec3 a, vec3 b) {
     vec2 c = floor(p);
     return mix(a, b, mod(c.x + c.y, 2.0));
@@ -250,6 +275,13 @@ vec3 room(vec2 at) {
     vec3 d = uTurn * vec3(mix(uEdges.x, uEdges.y, at.x), mix(uEdges.z, uEdges.w, at.y), -1.0);
     vec3 table = uEye + d * ((uHeight - uEye.y) / d.y), ground = uEye - d * (uEye.y / d.y);
     if ((d.y < 0.0) && (table.x > uTable.x) && (table.x < uTable.y) && (table.z < uTable.z) && (table.z > uTable.w)) {
+        for (int i = 0; i < 4; i++) { // (white sheets with a black square, and a white dot in its upper left corner)
+            vec2 b = table.xz - uMarkers[i].xy, c = vec2(cos(uMarkers[i].z), sin(uMarkers[i].z));
+            vec2 p = vec2(b.x * c.x - b.y * c.y, b.x * c.y + b.y * c.x), a = abs(p);
+            if ((uMarks > 0.0) && (max(a.x, a.y) < 0.07)) {
+                return ((max(a.x, a.y) < 0.052) && (distance(p, vec2(-0.025)) > 0.014)) ? vec3(0.05) : vec3(0.95);
+            }
+        }
         return squares(table.xz * 10.0, vec3(0.42, 0.27, 0.16), vec3(0.50, 0.33, 0.20));
     }
     if ((d.y < 0.0) && (ground.z > -4.0)) {
@@ -271,7 +303,7 @@ void main() {
 
 struct Program {
     GLuint name = 0, nothing = 0;
-    GLint corners, eye, turn, edges, table, height, share;
+    GLint corners, eye, turn, edges, table, height, markers, marks, share;
 };
 
 const Program& TheProgram() {
@@ -304,6 +336,8 @@ const Program& TheProgram() {
         p.edges = find("uEdges");
         p.table = find("uTable");
         p.height = find("uHeight");
+        p.markers = find("uMarkers");
+        p.marks = find("uMarks");
         p.share = find("uShare");
         glGenVertexArrays(1, &p.nothing);
         return p;
@@ -347,7 +381,7 @@ std::string Words() {
 const Look& Next(int width, int height, const Ask& ask) {
     sLook.taken = false;
     if (State() != Is::Running) {
-        sLook.tracked = sLook.surface = sLook.rough = sLook.exact = sLook.placed = sLook.gone = false; // (the last picture stays)
+        sLook.tracked = sLook.surface = sLook.rough = sLook.exact = sLook.marked = sLook.placed = sLook.gone = false; // (the last picture stays)
         return sLook;
     }
     const auto began = Clock::now();
@@ -384,8 +418,10 @@ void Show(uint32_t game, float share, int width, int height) {
     glUniform1f(p.share, (game != 0) ? share : 0.0f);
     if (MadeUp()) {
         float r[3][3];
-        VR::QuatToRows(sLook.eye.orientation, r);
-        glUniform3f(p.eye, sLook.eye.position.x, sLook.eye.position.y - sTooHigh, sLook.eye.position.z);
+        VR::QuatToRows(sReally.orientation, r);
+        glUniform3f(p.eye, sReally.position.x, sReally.position.y, sReally.position.z);
+        glUniform3fv(p.markers, VR::kMarkers, &kMade[0][0]);
+        glUniform1f(p.marks, strcmp(getenv("STARSHIP_COOP_TEST_TABLE"), "marks") == 0 ? 1.0f : 0.0f);
         glUniformMatrix3fv(p.turn, 1, GL_TRUE, &r[0][0]);
         glUniform4f(p.edges, tanf(sLook.fov.angleLeft), tanf(sLook.fov.angleRight), tanf(sLook.fov.angleUp), tanf(sLook.fov.angleDown));
         glUniform4f(p.table, kTableLeft, kTableRight, kTableNear, kTableFar);

@@ -981,14 +981,17 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
     f32 yRot = obj->rot.y;
 
     if (isBanned) {
+        const bool keeps = Display_KeepsCamera();
         f32 prevRot = obj->rot.y;
         f32 eyeX = gPlayer[0].cam.eye.x;
+        f32 viewerX = gPlayer[gPlayerNum].cam.eye.x;
 
         if (VR_Showing() == VR_SHOWS_MINIATURE) {
             f32 eyeY, eyeZ;
 
-            VR_MiniatureViewer(&eyeX, &eyeY, &eyeZ); // @ar
-            eyeX += gPlayer[0].xPath;
+            VR_MiniatureViewer(&viewerX, &eyeY, &eyeZ); // @ar
+            viewerX += gPlayer[0].xPath;
+            eyeX = keeps ? eyeX : viewerX;
         }
         if (eyeX < obj->pos.x) {
             obj->rot.y = 271.0f;
@@ -998,15 +1001,17 @@ void Object_SetMatrix(Object* obj, s32 drawType) {
 
         skipRot = prevRot != obj->rot.y;
         yRot = obj->rot.y;
-        if (gPlayerNum != 0) {
+        if ((gPlayerNum != 0) || keeps) {
             // @coop: these houses only have the two walls that Player 1 sees. In the others' pictures they are turned for their own
-            // cameras. (Only there: how the object stands decides what hits it)
+            // cameras. (Only there: how the object stands decides what hits it) @table: and in a miniature for whoever looks at that
             static bool sTurned[4][64];
             bool* turned = &sTurned[Coop_ViewSlot()][((uintptr_t) obj / sizeof(Scenery)) % 64];
-            const bool turn = gPlayer[gPlayerNum].cam.eye.x < obj->pos.x;
+            const bool turn = viewerX < obj->pos.x;
 
-            skipRot = *turned != turn;
-            *turned = turn;
+            if (!Coop_IsUnseen()) {
+                skipRot = *turned != turn;
+                *turned = turn;
+            }
             yRot = turn ? 271.0f : 0.0f;
         }
         Display_FaceWalls(&obj->pos, yRot); // @ar
@@ -1753,9 +1758,14 @@ const f32* Coop_HeardVel(const f32* source, const f32* vel) {
 // Where something is for a player's camera, near enough for a sound
 static void Object_PlaceForCamera(const Player* player, const Vec3f* eye, const Vec3f* pos, Vec3f* dest) {
     Vec3f src;
+    f32 yaw = player->camYaw;
+    f32 pitch = player->camPitch;
 
-    Matrix_RotateY(gCalcMatrix, player->camYaw, MTXF_NEW);
-    Matrix_RotateX(gCalcMatrix, player->camPitch, MTXF_APPLY);
+    if (Display_KeepsCamera() && (player == &gPlayer[gPlayerNum])) {
+        Display_CameraAngles(&yaw, &pitch);
+    }
+    Matrix_RotateY(gCalcMatrix, yaw, MTXF_NEW);
+    Matrix_RotateX(gCalcMatrix, pitch, MTXF_APPLY);
     src.x = pos->x - eye->x;
     src.y = pos->y - eye->y;
     src.z = pos->z + gPathProgress - eye->z;
@@ -2294,6 +2304,14 @@ void Effect_DrawAll(s32 arg0) {
                 Effect_DrawOnRails(effect, arg0);
                 Matrix_Pop(&gGfxMatrix);
                 Object_UpdateSfxSource(effect->sfxSource);
+                if (Display_KeepsCamera() && (effect->info.unk_14 == 1)) {
+                    f32 yaw;
+                    f32 pitch;
+
+                    Display_CameraAngles(&yaw, &pitch);
+                    effect->obj.rot.y = RAD_TO_DEG(-yaw);
+                    effect->obj.rot.x = RAD_TO_DEG(pitch);
+                }
                 if (effect->obj.id == OBJ_EFFECT_374) {
                     Matrix_Push(&gGfxMatrix);
                     Object_DrawShadow(i, &effect->obj);
@@ -2346,6 +2364,7 @@ void Object_Draw(s32 arg0) {
         Matrix_Pop(&gGfxMatrix);
         Lights_SetOneLight(&gMasterDisp, gLight1x, gLight1y, gLight1z, gLight1R, gLight1G, gLight1B, gAmbientR,
                            gAmbientG, gAmbientB);
+        Display_MirrorDone();
     }
 }
 
@@ -2359,6 +2378,7 @@ void Effect_Draw(u8 arg0) {
         Matrix_Scale(gGfxMatrix, 1.0f, -1.0f, 1.0f, MTXF_APPLY);
         Effect_DrawAll(-1);
         Matrix_Pop(&gGfxMatrix);
+        Display_MirrorDone();
     }
     gReflectY = 1;
 }

@@ -15,6 +15,7 @@ import com.google.ar.core.ArCoreApk;
 import com.google.ar.core.Camera;
 import com.google.ar.core.CameraConfig;
 import com.google.ar.core.CameraConfigFilter;
+import com.google.ar.core.CameraIntrinsics;
 import com.google.ar.core.Config;
 import com.google.ar.core.Coordinates2d;
 import com.google.ar.core.Frame;
@@ -28,6 +29,9 @@ import com.google.ar.core.exceptions.CameraNotAvailableException;
 import com.google.ar.core.exceptions.NotYetAvailableException;
 import com.google.ar.core.exceptions.UnavailableException;
 import com.google.ar.core.exceptions.UnavailableUserDeclinedInstallationException;
+
+import io.github.ariamokr.starship.markers.Algebra;
+import io.github.ariamokr.starship.markers.Tracker;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -49,12 +53,12 @@ final class ArCamera {
     // What it's doing, for the game (ArCamera::Is)
     private static final int OFF = 0, STARTING = 1, RUNNING = 2, FAILED = 3;
     // What the game asks for with each picture, and what it's told (the same numbers as in ArCamera.cpp)
-    private static final int FIND = 1, TAKE = 2, MEASURE = 4, LEVEL = 8;
+    private static final int FIND = 1, TAKE = 2, MEASURE = 4, LEVEL = 8, MARKS = 16;
     private static final int PICTURE = 1, TRACKED = 2, SURFACE = 4, PLACED = 8, GONE = 16, DARK = 32, FAST = 64, BARE = 128, TAKEN = 256,
-                             NEW = 512, ROUGH = 1024, EXACT = 2048;
-    // Where the numbers are that both exchange: those from FROM on come from the game
+                             NEW = 512, ROUGH = 1024, EXACT = 2048, MARKED = 4096;
+    // Where the numbers are that both exchange: those from FROM to HIGH come from the game
     private static final int EYE = 0, EDGES = 7, CORNERS = 11, PLACE = 17, SPOT = 24, HEIGHT = 27, NOW = 28, FROM = 29, TO = 32, LOWEST = 35,
-                             HIGHEST = 36, AROUND = 37, LOW = 39, HIGH = 40;
+                             HIGHEST = 36, AROUND = 37, LOW = 39, HIGH = 40, MARK = 41, AGO = 61;
 
     /** It tells the game, in the app's thread */
     interface Listener {
@@ -71,6 +75,7 @@ final class ArCamera {
     // It's Google's code in this app's own process. If that brings the app down each time, the app has to be usable all the same. So it
     // remembers while the service runs: twice in a row, and AR is only tried again when the player switches it on once more
     private static final String RUNS = "runs", FALLS = "falls";
+    private static final String PRINT = "print"; // how large the player's markers have been printed (Sheets)
     private static final int MOST_FALLS = 2;
     private final SharedPreferences memory;
 
@@ -83,6 +88,10 @@ final class ArCamera {
     private int before, asks; // what it told then, and what it was asked for
     private boolean canMeasure; // it can make a depth picture
     private int depthFor;       // and that's what it makes one for (MEASURE, LEVEL)
+    private Sheets sheets;     // the printed markers on the table, if there are any
+    private Anchor base;       // the point from which they are seen
+    private int world;         // another number: another point
+    private int markSlips;     // there was no picture for them
     private int slips;         // it was to have one, and there was none
     private static final int MOST_SLIPS = 10;
     private final Heights rough = new Heights(0.3f, 3000), exact = new Heights(0.5f, 1500);
@@ -216,6 +225,7 @@ final class ArCamera {
                 texture = 0;
                 turn = -1;
                 last = came = 0;
+                sheets = new Sheets(text -> Log.i(TAG, text), memory.getFloat(PRINT, 1));
             }
             session.resume();
             runs = true;
@@ -231,13 +241,17 @@ final class ArCamera {
         }
     }
 
-    // The largest picture that the service gives with 30 a second, and level surfaces only
+    // The largest picture that the service gives with 30 a second, and level surfaces only. (Its other one, for looking for the markers, doesn't
+    // have to be that large)
     private void choose() {
         CameraConfig best = null;
         for (CameraConfig one : session.getSupportedCameraConfigs(new CameraConfigFilter(session))) {
             Log.i(TAG, "camera " + one.getCameraId() + ", " + one.getImageSize() + ", " + one.getTextureSize() + ", " + one.getFpsRange());
-            if ((one.getFacingDirection() == CameraConfig.FacingDirection.BACK) && (one.getFpsRange().getUpper() <= 30) &&
-                ((best == null) || (one.getTextureSize().getWidth() > best.getTextureSize().getWidth()))) {
+            if ((one.getFacingDirection() != CameraConfig.FacingDirection.BACK) || (one.getFpsRange().getUpper() > 30)) {
+                continue;
+            }
+            final int more = (best == null) ? 1 : one.getTextureSize().getWidth() - best.getTextureSize().getWidth();
+            if ((more > 0) || ((more == 0) && (Math.abs(one.getImageSize().getWidth() - 1280) < Math.abs(best.getImageSize().getWidth() - 1280)))) {
                 best = one;
             }
         }
@@ -253,7 +267,7 @@ final class ArCamera {
         config.setInstantPlacementMode(Config.InstantPlacementMode.DISABLED);
         session.configure(config);
         canMeasure = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);
-        depthFor = slips = 0;
+        depthFor = slips = markSlips = 0;
         Log.i(TAG, "chosen: " + session.getCameraConfig().getImageSize() + ", " + session.getCameraConfig().getTextureSize() +
                        (canMeasure ? ", with a depth picture" : ", no depth picture"));
     }
@@ -271,7 +285,14 @@ final class ArCamera {
         try {
             old = session;
             session = null;
-            place = null;
+            place = base = null;
+            if (sheets != null) {
+                if (sheets.print() > 0) {
+                    memory.edit().putFloat(PRINT, (float) sheets.print()).apply();
+                }
+                sheets.stop();
+                sheets = null;
+            }
             if (runs) {
                 runs = false;
                 old.pause();
@@ -387,6 +408,12 @@ final class ArCamera {
                 told[NOW] = exact.height();
             }
         }
+        if ((asked & MARKS) != 0) {
+            if (((tells & NEW) != 0) && (markSlips < MOST_SLIPS)) {
+                lookForMarkers(frame, camera);
+            }
+            tells |= marks(told);
+        }
         if (((asked & FIND) != 0) && (time - noted > 1000)) {
             noted = time;
             try {
@@ -422,6 +449,60 @@ final class ArCamera {
             }
         }
         return tells;
+    }
+
+    // This picture, for the markers in it. They're seen from a point ahead of where the camera was at the beginning: when the service finds out
+    // more about the room, it may shift its whole world a bit, but such a point stays where it is
+    private void lookForMarkers(Frame frame, Camera camera) {
+        if ((base != null) && (base.getTrackingState() == TrackingState.STOPPED)) {
+            base.detach(); // (it has lost that one for good)
+            base = null;
+        }
+        if (base == null) {
+            base = session.createAnchor(new Pose(camera.getPose().transformPoint(new float[] { 0, 0, -0.7f }), new float[] { 0, 0, 0, 1 }));
+            world++;
+        }
+        if ((base.getTrackingState() != TrackingState.TRACKING) || !sheets.wants(frame.getTimestamp())) {
+            return;
+        }
+        try (Image image = frame.acquireCameraImage()) {
+            final CameraIntrinsics lens = camera.getImageIntrinsics();
+            final float[] focal = lens.getFocalLength(), middle = lens.getPrincipalPoint();
+            final Pose at = base.getPose().inverse().compose(camera.getPose());
+            final double x = at.qx(), y = at.qy(), z = at.qz(), w = at.qw(), one = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
+            final Image.Plane bright = image.getPlanes()[0];
+            sheets.look(bright.getBuffer(), image.getWidth(), image.getHeight(), bright.getRowStride(),
+                        new double[] { (focal[0] + focal[1]) / 2, middle[0], middle[1] },
+                        new Tracker.Guide(new double[] { at.tx(), at.ty(), at.tz() },
+                                          Algebra.matrix(new double[] { x * one, y * one, z * one, w * one }), world), frame.getTimestamp());
+        } catch (NotYetAvailableException e) {
+            // (the next one then)
+        } catch (RuntimeException e) {
+            markSlips++;
+            Log.w(TAG, "the camera's picture", e);
+        }
+    }
+
+    // Where they are now in the service's world: for each whether it's known (2: well), x, y, z, and how far it's turned; and how long ago one
+    // of them was in the picture (seconds)
+    private int marks(float[] told) {
+        final Sheets.Places places = sheets.places();
+        if (!places.any || (places.world != world) || (base == null) || (base.getTrackingState() != TrackingState.TRACKING)) {
+            return 0;
+        }
+        final Pose from = base.getPose();
+        final float[] right = from.rotateVector(new float[] { 1, 0, 0 });
+        final float turned = (float) Math.atan2(-right[2], right[0]);
+        for (int i = 0; i < Sheets.COUNT; i++) {
+            final int at = MARK + 5 * i;
+            told[at] = (places.each[i] == null) ? 0 : places.good[i] ? 2 : 1;
+            if (places.each[i] != null) {
+                System.arraycopy(from.transformPoint(new float[] { places.each[i][0], places.each[i][1], places.each[i][2] }), 0, told, at + 1, 3);
+                told[at + 4] = places.each[i][3] + turned;
+            }
+        }
+        told[AGO] = Math.min(999, (last - places.seen) * 1e-9f);
+        return MARKED;
     }
 
     private static void put(Pose pose, float[] told, int at) {

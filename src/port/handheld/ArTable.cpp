@@ -7,6 +7,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cfloat>
 #include <chrono>
@@ -18,11 +19,13 @@
 #include <vector>
 
 #include "port/net/CoopNet.h"
+#include "port/net/CoopNetTable.h"
 #include "port/notification/notification.h"
 #include "port/ui/UIWidgets.h"
 
 extern "C" int32_t VR_ARMode(void);
 extern "C" bool VR_InLevel(void);
+extern "C" bool VR_MiniatureComes(void);
 extern "C" float gLusUiScale; // (libultraship's Gui.cpp)
 
 namespace ArTable {
@@ -36,6 +39,7 @@ using ArCamera::Trouble;
 constexpr const char* kSwitch = "gMobile.AR";
 constexpr const char* kSize = "gMobile.ARSize";
 constexpr const char* kAbove = "gMobile.ARAbove"; // how far above the table the device was when the place was chosen last (meters)
+constexpr const char* kAround = "gMobile.ARAround"; // how the markers lay around the miniature then: for each its number, x, y, z and turn
 // (1: as in the headset, 1 m wide and 2 m long)
 constexpr float kStandardSize = 0.8f, kSmallest = 0.25f, kLargest = 2.0f;
 constexpr float kOpenTime = 0.25f; // seconds it takes from the game's picture to the camera's, and the miniature to come or go
@@ -98,7 +102,8 @@ Clock::time_point sPut{};     // when it got its place
 // miniature has been put down before that, it moves to where the player has seen it on the table.
 // Such a surface stays where it was when it was found, while the device's sense of its own height drifts: on a dark table by 9 cm in a minute
 // and a half. Then the miniature isn't on the table any more, and slides over it when the device moves. So what counts most is how far away
-// the table is right now, as soon as the depth picture is sure about that. It's measured as long as the miniature is there
+// the table is right now, as soon as the depth picture is sure about that. It's measured as long as the miniature is there.
+// Printed markers on the table tell all of it much better, and not only the height: then the miniature goes by them (sAround)
 enum class Known { Nothing, Guess, Rough, Table };
 // So far below the device a table can be, in shares of how far it was last time. What's lower is the floor or a chair: the service finds those
 // long before a dark table, and doesn't know that it's in front of them. (Whoever wants to play on the floor pushes the plan down to it, and
@@ -109,8 +114,9 @@ constexpr float kReach = 0.15f, kClose = 0.12f;
 Known sKnown = Known::Nothing;
 float sHeight = 0.0f;         // (meters, in the service's world)
 bool sMeasured = false;       // the depth picture was sure about it, so the service's surface doesn't count any more
+bool sByMarkers = false;      // or the markers have told it
 bool sPushed = false;         // the player has moved it before the table was known: what's measured roughly doesn't count any more
-float sByHand = 0.0f;         // and so far since then: that stays, wherever the table is
+float sByHand = 0.0f;         // and so far above the table it is since then: that stays, wherever the table is
 float sSurface = NAN;         // the service's surface, and what the log knows about the table (heights)
 float sTold = 0.0f;
 bool sPlan = false;           // the camera points at it: there
@@ -123,8 +129,25 @@ XrVector3f sSlip = {};        // so far the miniature still is from its better p
 std::optional<XrVector3f> sBetter; // the better place, and from where the player saw it
 XrVector3f sFrom = {};
 Clock::time_point sSearched{}; // when it was looked for last
-float sRise = 0.0f;           // so far above its place the miniature stands, because the table is there now
+XrVector3f sShift = {};       // so far from its place the miniature stands, because the table is there now
+float sShiftTurn = 0.0f;      // (radians)
 bool sRising = false;         // it's on its way there
+ArCamera::Ask sLastAsk;       // the last question
+std::optional<VR::Markers> sAround; // how the markers lie around the miniature
+bool sSettled = false;        // they were well known then
+Clock::time_point sMarked{};  // it went by them last
+std::array<float, VR::kMarkers> sAside = {}; // for so long each of them has been somewhere else than it should be (seconds)
+
+// @table: Where the miniature belongs by the markers, if somebody has put it down before: in a game together whoever did that last, on their own
+// device (CoopNetTable.h), and alone this player, the last time. It goes there as soon as this device sees the markers
+std::optional<VR::Markers> sCommon;
+Net::TablePlace sNewest;          // the newest place in the game together that this copy knows
+std::optional<float> sCommonSize; // in a game together it has the same size for everybody
+float sOwnSize = 0.0f;            // this player's own setting, to see when they change it
+bool sMine = false;               // this player has put it down (and not the markers)
+bool sTells = false;              // the others have to be told
+Clock::time_point sBelongs{};     // since then it's clear where it belongs
+XrPosef sBelongsAt = { { 0.0f, 0.0f, 0.0f, 1.0f }, {} };
 
 float Seconds(Clock::duration time) {
     return std::chrono::duration<float>(time).count();
@@ -139,7 +162,7 @@ float Smooth(float share) {
 }
 
 float Size() {
-    return std::clamp(CVarGetFloat(kSize, kStandardSize), kSmallest, kLargest);
+    return std::clamp(sCommonSize.value_or(CVarGetFloat(kSize, kStandardSize)), kSmallest, kLargest);
 }
 
 // How far something is turned around the vertical
@@ -169,7 +192,22 @@ void StopPlacing() {
     sPlacing = Placing::No;
 }
 
-void StartPlacing() {
+void Save();
+
+// How the markers lie around the miniature, for the next time
+void Remember() {
+    CVarSetString(kAround, sAround ? VR::ToText(*sAround).c_str() : "");
+    Save();
+}
+
+// byHand: the player wants to choose another place
+void StartPlacing(bool byHand) {
+    if (byHand) {
+        sCommon.reset();
+    } else if (!sCommon && !CoopNet_IsOn()) {
+        sCommon = VR::FromText(CVarGetString(kAround, ""));
+    }
+    sBelongs = {};
     {
         std::lock_guard lock(sFingerLock);
         sWishes = {};
@@ -183,7 +221,7 @@ void StartPlacing() {
     sHeight = sTold = again ? sStand.position.y : 0.0f;
     sByHand = again ? sByHand : 0.0f;
     sMeasured = again;
-    sPushed = sPlan = false;
+    sByMarkers = sPushed = sPlan = false;
     sSure = 0.0f;
     sSurface = NAN;
     sBegan = Clock::now();
@@ -197,7 +235,7 @@ void Save() {
 }
 
 const char* HowKnown() {
-    return (sKnown == Known::Table) ? (sMeasured ? "measured" : "the service's surface")
+    return (sKnown == Known::Table) ? (sByMarkers ? "by the markers" : sMeasured ? "measured" : "the service's surface")
            : sPushed                ? "set by the player"
            : (sKnown == Known::Rough) ? "measured roughly"
                                       : "a guess";
@@ -213,10 +251,15 @@ void Put() {
     sPlacing = (sMode != 0) ? Placing::No : Placing::Looking;
     sOnTable = sKnown == Known::Table;
     sTapped = VR::Rotate(VR::Conjugate(place.orientation), { -way.x, -way.y, -way.z });
-    sSlip = {};
+    sSlip = sShift = {};
+    sShiftTurn = 0.0f;
     sBetter.reset();
-    sRise = 0.0f;
-    sRising = false;
+    sRising = sSettled = false;
+    sAround.reset(); // (StayOnTable sees how they lie around it)
+    sMine = true;
+    if (!CoopNet_IsOn()) {
+        sCommon.reset(); // (this player wants it here, and not where it was the last time)
+    }
     CVarSetFloat(kAbove, std::clamp(-way.y, 0.15f, 1.5f));
     SPDLOG_INFO("[ar] it stands {:.2f} m away and {:.3f} m lower than the device, size {:.2f}, {:.1f} s after the beginning. The height is {} "
                 "({:.3f} in the service's world, its surface there {}, pushed by {:.1f} cm)", hypotf(way.x, way.z), -way.y, Size(),
@@ -225,13 +268,31 @@ void Put() {
     Save();
 }
 
+// It has got the place where it belongs by the markers
+void PutBack() {
+    sPlaced = sOnTable = sSettled = true;
+    sTurn = Yaw(sBelongsAt.orientation) - Yaw(sLook.place.orientation);
+    sPut = Clock::now();
+    sPlacing = (sMode != 0) ? Placing::No : Placing::Looking;
+    sSlip = sShift = {};
+    sShiftTurn = 0.0f;
+    sBetter.reset();
+    sRising = sMine = false;
+    sAround = sCommon;
+    sByHand = -VR::TableOf(*sAround);
+    sAside = {};
+    sCommon.reset();
+    Remember();
+    SPDLOG_INFO("[ar] it stands where it belongs by the printed markers, {:.1f} s after the beginning, size {:.2f}", Seconds(sPut - sBegan), Size());
+}
+
 // The table has been found after that: it stands there now
 void PutBetter() {
     const XrPosef before = sStand;
     const float above = sFrom.y - sLook.place.position.y;
     sTurn = Yaw(before.orientation) - Yaw(sLook.place.orientation);
     sSlip = VR::Minus(before.position, sLook.place.position);
-    sRise = 0.0f;
+    sShift = {};
     sOnTable = true;
     SPDLOG_INFO("[ar] the table itself is {:.1f} cm {}, {:.1f} s after the place was chosen (the device was {:.3f} m above it then)",
                 fabsf(sSlip.y) * 100.0f, (sSlip.y > 0.0f) ? "lower" : "higher", Seconds(Clock::now() - sPut), above);
@@ -255,7 +316,10 @@ bool FollowWishes(float passed) {
     const float larger = wishes.larger * expf(-stickY * passed);
     sTwist += wishes.turn - stickX * passed * 1.5f;
     if (larger != 1.0f) {
-        CVarSetFloat(kSize, std::clamp(Size() * larger, kSmallest, kLargest));
+        const float size = std::clamp(Size() * larger, kSmallest, kLargest);
+        CVarSetFloat(kSize, size);
+        sCommonSize = sCommonSize ? std::optional(size) : std::nullopt;
+        sOwnSize = size;
     }
     // (across the whole screen half a meter)
     if (const float lift = wishes.lift * 0.5f + stickUp * passed * 0.25f; (lift != 0.0f) && (sKnown != Known::Nothing)) {
@@ -266,7 +330,7 @@ bool FollowWishes(float passed) {
         if ((sKnown != Known::Table) || (fabsf(sByHand) > kReach)) { // (so far away: that isn't the surface that they want)
             sKnown = (sKnown == Known::Table) ? Known::Guess : sKnown;
             sPushed = true;
-            sMeasured = false;
+            sMeasured = sByMarkers = false;
             sByHand = 0.0f;
         }
     }
@@ -279,7 +343,7 @@ ArCamera::Ask Question(bool take) {
     ArCamera::Ask ask;
     const bool choosing = sPlacing == Placing::Choosing;
     ask.measure = choosing;
-    ask.level = choosing || (sPlaced && (sShows || Places()));
+    ask.level = ask.marks = choosing || (sPlaced && (sShows || Places()));
     if (!sLook.tracked) {
         return ask;
     }
@@ -316,6 +380,10 @@ ArCamera::Ask Question(bool take) {
         ask.low = ask.lowest = ask.from.y - lower * 1.4f;
         ask.high = ask.highest = ask.from.y - lower * 0.7f;
     }
+    if (choosing && (sBelongs != Clock::time_point{}) && (Clock::now() - sBelongs > milliseconds(600))) {
+        ask.take = true; // (the player has seen for a moment where that is)
+        ask.to = sBelongsAt.position;
+    }
     if (ask.take) {
         ask.lowest = ask.to.y - 0.03f;
         ask.highest = ask.to.y + 0.03f;
@@ -323,13 +391,43 @@ ArCamera::Ask Question(bool take) {
     return ask;
 }
 
+// While a place is chosen: whether the markers tell where it belongs
+void LookWhereItBelongs() {
+    XrVector3f at;
+    float turn = 0.0f;
+    // (They needn't be known well for that: it goes on following them, and stands more exactly soon)
+    if (!sCommon || !sLook.marked || (sLook.ago > 0.5f) ||
+        !(CoopNet_IsOn() ? VR::WhereItStands(sLook.markers, *sCommon, at, turn) : VR::LieAsBefore(sLook.markers, *sCommon, at, turn))) {
+        sBelongs = {};
+        return;
+    }
+    sBelongs = (sBelongs == Clock::time_point{}) ? Clock::now() : sBelongs;
+    sBelongsAt = { VR::Turned(turn), at };
+}
+
+// How high the table is by the markers, where the player looks at it from there. (Only around them, else it's another one)
+std::optional<float> HeightByMarkers(const XrVector3f& eye, const XrVector3f& way, float low, float high) {
+    const float height = VR::TableOf(sLook.markers);
+    float nearest = 1.0f; // (stays that if none is known)
+    if (!sLook.marked || (sLook.ago > 20.0f) || (way.y > -0.05f)) {
+        return {};
+    }
+    const XrVector3f spot = Plus(eye, way, (height - eye.y) / way.y);
+    for (const VR::Marker& one : sLook.markers) {
+        nearest = one.known ? std::min(nearest, hypotf(one.at.x - spot.x, one.at.z - spot.z)) : nearest;
+    }
+    return ((height > low) && (height < high) && (nearest < 1.0f)) ? std::optional(height) : std::nullopt;
+}
+
 // What the answer means for the height, and where the ground plan is
 void FollowTable(float passed) {
     const XrVector3f eye = sLook.eye.position, way = Middle();
-    const auto know = [&](Known known, bool measured, float height) {
-        const bool news = (sKnown != known) || (sMeasured != measured) || ((known == Known::Table) && (fabsf(height - sTold) > 0.1f));
+    const auto know = [&](Known known, bool measured, float height, bool marked = false) {
+        const bool news = (sKnown != known) || (sMeasured != measured) || (sByMarkers != marked) ||
+                          ((known == Known::Table) && (fabsf(height - sTold) > 0.1f));
         sKnown = known;
         sMeasured = measured;
+        sByMarkers = marked;
         if (news) {
             sTold = height;
             SPDLOG_INFO("[ar] the height, {:.1f} s after the beginning: {}, {:.3f} m below the device ({:.3f} in the service's world)",
@@ -346,7 +444,11 @@ void FollowTable(float passed) {
     }
     const float found = sHeight - sByHand;
     float to = found, time = 0.1f; // (seconds)
-    if (sLook.exact) {
+    // (they lie on the table for certain. But when the player has pushed the plan somewhere else, they want another one)
+    if (const std::optional<float> height = HeightByMarkers(eye, way, sPushed ? sHeight - kClose : eye.y - 2.0f, sPushed ? sHeight + kClose : eye.y - 0.1f)) {
+        to = *height;
+        know(Known::Table, true, to, true);
+    } else if (sLook.exact) {
         to = sLook.level;
         know(Known::Table, true, to);
     } else if (const bool other = fabsf(sLook.at.y - found) > kReach; sLook.surface && (!sMeasured || other)) {
@@ -381,11 +483,17 @@ void LookForTable() {
         sBetter.reset();
     } else if (!sOnTable && !sBetter) {
         sFrom = Plus(sLook.place.position, VR::Rotate(sLook.place.orientation, sTapped));
-        if (sLook.exact) {
-            const XrVector3f way = VR::Minus(sLook.place.position, sFrom);
-            sBetter = Plus(sFrom, way, (sLook.level - sFrom.y) / way.y);
+        const XrVector3f way = VR::Minus(sLook.place.position, sFrom);
+        // (They lie on the table, however wrong the guess was. But if the player has pushed the plan somewhere else, they wanted it there)
+        const std::optional<float> marked = HeightByMarkers(sFrom, way, sPushed ? sLastAsk.low : sFrom.y - 2.0f, sPushed ? sLastAsk.high : sFrom.y - 0.1f);
+        if (marked || sLook.exact) {
+            sBetter = Plus(sFrom, way, ((marked ? *marked : sLook.level) - sFrom.y) / way.y);
         } else if (sLook.surface && (Clock::now() - sSearched < milliseconds(300))) {
             sBetter = sLook.at;
+        } else if (sLook.marked && (Clock::now() - sPut > std::chrono::seconds(4)) &&
+                   std::any_of(sLook.markers.begin(), sLook.markers.end(), [](const VR::Marker& one) { return one.known && one.good; })) {
+            SPDLOG_INFO("[ar] it isn't on the table with the markers, and stays where it is");
+            sOnTable = true; // (it can go by them there, too)
         }
     }
 }
@@ -441,16 +549,126 @@ bool ShipInPicture() {
     return (fabsf(at.x) < 1.3f) && (fabsf(at.y) < 1.3f);
 }
 
-// The miniature stays on the table, wherever that is now: slowly, and only when it's worth it
-void StayOnTable(float passed) {
-    if (!sOnTable || !sLook.exact || (sShows && !ShipInPicture())) {
+// What the others have to know to put theirs at the same place
+Net::TablePlace ToTell() {
+    Net::TablePlace place;
+    place.size = Size();
+    for (int i = 0; i < VR::kMarkers; i++) {
+        if (const VR::Marker& one = (*sAround)[i]; one.known) {
+            place.known |= 1 << i;
+            place.markers[i] = { one.at.x, one.at.y, one.at.z, one.turn };
+        }
+    }
+    return place;
+}
+
+// A game together: one place and one size for everybody
+void StepTogether() {
+    if (!CoopNet_IsOn()) {
+        if (sNewest.count > 0) { // (it's over)
+            sNewest = {};
+            sCommon.reset();
+            sCommonSize.reset();
+            sTells = false;
+        }
         return;
     }
-    const float off = sLook.level + sByHand - (sLook.place.position.y + sRise);
+    const float size = CVarGetFloat(kSize, kStandardSize);
+    if (Net::TablePlace place; Net::CommonTable(place) && place.Newer(sNewest)) {
+        sNewest = place;
+        if (place.from != CoopNet_OwnPlayer()) {
+            sCommon.emplace();
+            for (int i = 0; i < VR::kMarkers; i++) {
+                const auto& m = place.markers[i];
+                (*sCommon)[i] = { (place.known & (1 << i)) != 0, true, { m[0], m[1], m[2] }, m[3] };
+            }
+            sCommonSize = place.size;
+            sTells = false;
+        }
+    } else if (sPlaced && sAround && sSettled && ((sNewest.count == 0) || (sCommonSize && (size != sOwnSize)))) {
+        sCommonSize = (sNewest.count == 0) ? sCommonSize : std::optional(size); // (this player has changed it in the menu)
+        sTells = true;
+    }
+    sOwnSize = size;
+    if (sTells && sPlaced && sAround && sSettled) {
+        sTells = false;
+        sCommonSize = Size();
+        Net::TellTable(ToTell(), false);
+    }
+}
+
+// The miniature goes by the markers, if there are any. False: there are none, or they aren't known well enough
+bool StayByMarkers(float passed) {
+    if (!sLook.marked) {
+        return false;
+    }
+    const auto now = Clock::now();
+    const float itsTurn = Yaw(sLook.place.orientation) + sTurn;
+    if (sCommon) { // (somebody else has put it down again: it goes there)
+        sAround = sCommon;
+        sCommon.reset();
+        sByHand = -VR::TableOf(*sAround);
+        sBetter.reset();
+        sOnTable = sSettled = true;
+        sMine = false;
+        sAside = {};
+        Remember();
+        SPDLOG_INFO("[ar] somebody has moved it, and it follows");
+    }
+    if (!sAround || !sSettled) {
+        // They have only just been seen. Until they are well known the service's word counts, which is good for some seconds
+        sAround = VR::AroundIt(sLook.markers, Plus(sLook.place.position, sShift), itsTurn + sShiftTurn);
+        sSettled = std::any_of(sLook.markers.begin(), sLook.markers.end(), [](const VR::Marker& one) { return one.known && one.good; });
+        sAside = {};
+        if (sSettled) {
+            SPDLOG_INFO("[ar] it goes by the printed markers from now on");
+            sByHand = -VR::TableOf(*sAround);
+            sTells = sMine;
+            Remember();
+        }
+        return sSettled;
+    }
+    XrVector3f stands;
+    float turned = 0.0f;
+    if (!VR::WhereItStands(sLook.markers, *sAround, stands, turned)) {
+        return false;
+    }
+    sMarked = now;
+    // (what's told of them hardly trembles. A little slower still, and nobody sees that it's corrected)
+    const float part = 1.0f - expf(-passed / 0.3f);
+    sShift = Plus(sShift, VR::Minus(VR::Minus(stands, sLook.place.position), sShift), part);
+    sShiftTurn += remainderf(turned - itsTurn - sShiftTurn, 2.0f * VR::kPi) * part;
+    // Others that have been found since then, and those that somebody has moved: they count from where they are now
+    const VR::Markers here = VR::AroundIt(sLook.markers, stands, turned);
+    for (int i = 0; i < VR::kMarkers; i++) {
+        const VR::Marker &is = here[i], &was = (*sAround)[i];
+        const XrVector3f away = VR::Minus(is.at, was.at);
+        const bool aside = is.known && is.good && (!was.known || (sqrtf(VR::Dot(away, away)) > 0.03f));
+        sAside[i] = aside ? sAside[i] + passed : 0.0f;
+        if (sAside[i] > 2.0f) {
+            (*sAround)[i] = is;
+            if (sMine || !CoopNet_IsOn()) {
+                Remember();
+            }
+            if (sMine && CoopNet_IsOn()) {
+                Net::TellTable(ToTell(), true);
+            }
+        }
+    }
+    return true;
+}
+
+// The miniature stays on the table, wherever that is now. Without markers that's only about its height: slowly, and only when it's worth it
+void StayOnTable(float passed) {
+    if ((!sOnTable && !sCommon) || StayByMarkers(passed) || !sOnTable || (Clock::now() - sMarked < std::chrono::seconds(15)) || !sLook.exact ||
+        (sShows && !ShipInPicture())) {
+        return;
+    }
+    const float off = sLook.level + sByHand - (sLook.place.position.y + sShift.y);
     sRising = fabsf(off) > (sRising ? 0.002f : 0.008f); // (meters)
     if (sRising) {
         const float most = 0.05f * passed; // (at most 5 cm in a second: so nothing jumps, and a mistake doesn't get far)
-        sRise += std::clamp(off * (1.0f - expf(-passed / 0.6f)), -most, most);
+        sShift.y += std::clamp(off * (1.0f - expf(-passed / 0.6f)), -most, most);
     }
 }
 
@@ -464,8 +682,28 @@ void TellShip() {
     const XrVector3f seen = ShipSeen();
     const float wide = 150.0f / (sPart.Now().unitsPerMeter / Size()), screen = (tanf(sLook.fov.angleRight) - tanf(sLook.fov.angleLeft)) * -seen.z;
     SPDLOG_INFO("[ar] the device is {:.2f} m above the table and {:.2f} m from the ship, which takes {:.1f}% of the picture's width. It stands "
-                "{:.1f} cm above its place, and the table {}", sEye.position.y, sqrtf(VR::Dot(seen, seen)), 100.0f * wide / std::max(screen, 0.01f),
-                sRise * 100.0f, sLook.exact ? "is measured" : "isn't measured now");
+                "{:.1f} cm above its place, {:.1f} cm beside it and {:.1f} degrees turned, {}", sEye.position.y, sqrtf(VR::Dot(seen, seen)),
+                100.0f * wide / std::max(screen, 0.01f), sShift.y * 100.0f, hypotf(sShift.x, sShift.z) * 100.0f, sShiftTurn * 180.0f / VR::kPi,
+                (sAround && sLook.marked) ? fmt::format("by the markers, one was seen {:.1f} s ago", sLook.ago)
+                : sLook.exact             ? "and the table is measured"
+                                          : "and the table isn't measured now");
+    if (sLook.marked) {
+        SPDLOG_INFO("[table] {}", VR::TellAround(VR::AroundIt(sLook.markers, sStand.position, Yaw(sStand.orientation)), Size()));
+    }
+}
+
+// The printed markers that it knows, with a frame around each: so the player sees that they help
+void DrawMarkers(ImDrawList* list, const ImGuiViewport* screen, float share) {
+    const Screen on = { screen->Pos, screen->Size };
+    const float turn = Yaw(sStand.orientation), half = 0.062f; // (a little larger than they are)
+    for (const VR::Marker& one : sLook.marked ? VR::AroundIt(sLook.markers, sStand.position, turn) : VR::Markers{}) {
+        for (int i = 0; one.known && (i < 4); i++) {
+            const auto corner = [&](int k) {
+                return Plus(one.at, VR::Rotate(VR::Turned(one.turn), { ((k & 3) % 3 == 0) ? -half : half, 0.0f, ((k & 3) < 2) ? -half : half }));
+            };
+            on.Line(list, corner(i), corner(i + 1), IM_COL32(110, 235, 130, (int)(230 * share)), 2.0f * gLusUiScale);
+        }
+    }
 }
 
 // The ground that it will take. As long as the miniature isn't there itself, with lines every 10 cm (at the headset's size), and a ship
@@ -520,7 +758,7 @@ std::string WordsNow() {
         return "";
     }
     if (sLost && (Clock::now() - sSight < milliseconds(300))) {
-        return "There it is. The game goes on";
+        return CoopNet_IsOn() ? "" : "There it is. The game goes on";
     }
     if (ArCamera::State() != Is::Running) {
         const std::string words = ArCamera::Words();
@@ -536,7 +774,14 @@ std::string WordsNow() {
         return "Here it will stand, in Corneria and in Meteo. Everything else fills the screen";
     }
     if (sLost) {
-        return "The game is out of sight. Point the camera at the table, and it goes on";
+        return CoopNet_IsOn() ? "The game is out of sight, and goes on. Point the camera at the table"
+                              : "The game is out of sight. Point the camera at the table, and it goes on";
+    }
+    if (sBelongs != Clock::time_point{}) {
+        return "There it stands, by the printed markers";
+    }
+    if (sCommon && CoopNet_IsOn()) {
+        return "The game stands on the table already. Point the camera at the printed markers";
     }
     if (!sLook.tracked || !sPlan) {
         return "Point the camera at your table, and move it slowly from side to side";
@@ -546,8 +791,23 @@ std::string WordsNow() {
         return sByPad ? "Press A to put the game here. If it slides over the table while you move, push it up or down with the left stick"
                       : "Tap to put the game here. If it slides over the table while you move, push it up or down with one finger";
     }
-    return sByPad ? "Press A to put the game here. The right stick turns it and changes its size, the left one moves it up or down"
-                  : "Tap to put the game here. Two fingers turn it and change its size, one finger moves it up or down";
+    const std::string kept = sByMarkers ? " The printed markers keep it in place" : "";
+    return (sByPad ? "Press A to put the game here. The right stick turns it and changes its size, the left one moves it up or down."
+                   : "Tap to put the game here. Two fingers turn it and change its size, one finger moves it up or down.") + kept;
+}
+
+// For the menu, in a game together
+std::string WordsTogether() {
+    if (!CoopNet_IsOn() || !sOn) {
+        return "";
+    }
+    const int count = sLook.marked ? (int)std::count_if(sLook.markers.begin(), sLook.markers.end(), [](const VR::Marker& one) { return one.known; }) : 0;
+    if (count == 0) {
+        return "One table: point the camera at the printed markers on it";
+    }
+    const std::string found = fmt::format("One table: {} {} found", count, (count == 1) ? "marker" : "markers");
+    const std::string more = (count == 1) ? ". It stands more exactly when the camera has seen another one, too" : "";
+    return (sPlaced && sAround && sSettled) ? found + fmt::format(", the miniature is at the same place for everybody. Its size is {:.2f}", Size()) + more : found;
 }
 
 } // namespace
@@ -555,11 +815,10 @@ std::string WordsNow() {
 // ---- The game's steps ----------------------------------------------------------------------------------------------------------
 
 void Step() {
-    // (It has a memory, so it's asked in each step. In a game together the miniature would be another view than the game's camera has, and
-    // some of what the game does depends on that. It has to be the same in every copy)
-    const int32_t mode = VR_ARMode();
-    sMode = CoopNet_IsOn() ? 0 : mode;
+    // (it has a memory, so it's asked in each step)
+    sMode = VR_ARMode();
     sPart.Step(sMode);
+    StepTogether();
 
     const auto now = Clock::now();
     const bool on = (CVarGetInteger(kSwitch, 0) != 0) || ArCamera::MadeUp();
@@ -570,10 +829,10 @@ void Step() {
     if (on) {
         sWhyNot.clear();
     }
-    if (chosen && !CoopNet_IsOn()) {
+    if (chosen) {
         sPlaced = false;
         sAsked = true;
-        StartPlacing();
+        StartPlacing(false);
     } else if (!on) {
         StopPlacing();
         sPlaced = sLost = sNotNow = sAsked = false;
@@ -581,15 +840,17 @@ void Step() {
     if (!VR_InLevel()) {
         sNotNow = false;
     }
-    if (sOn && (sMode != 0) && !sPlaced && (sPlacing == Placing::No) && !sNotNow) {
-        StartPlacing();
+    // (The others don't wait for this player, so in a game together it begins when the level does, and not only with the flight)
+    const bool soon = (sMode != 0) || (CoopNet_IsOn() && VR_MiniatureComes());
+    if (sOn && soon && !sPlaced && (sPlacing == Placing::No) && !sNotNow) {
+        StartPlacing(false);
     }
 
     // The camera is on while it's needed, and for some minutes more: then the miniature is still there in the next level
     if ((sPlacing == Placing::Looking) && ((sMode != 0) || (now - sPut > milliseconds(3500)))) {
         StopPlacing();
     }
-    if ((sPlacing != Placing::No) || ((sMode != 0) && !sNotNow)) {
+    if ((sPlacing != Placing::No) || (soon && !sNotNow)) {
         sNeeded = now;
     }
     const bool camera = (sOn && (sNeeded != Clock::time_point{}) && (now - sNeeded < std::chrono::minutes(5))) || sShows || (sRoom > 0.0f);
@@ -643,7 +904,7 @@ bool Places() {
 }
 
 bool Lost() {
-    return sLost;
+    return sLost && !CoopNet_IsOn(); // (together with others the game doesn't wait)
 }
 
 // ---- The pictures -----------------------------------------------------------------------------------------------------------------
@@ -663,11 +924,13 @@ bool Pass(Fast::Fast3dWindow& window) {
     if (sCameraOn) {
         const bool choosing = sPlacing == Placing::Choosing;
         const bool wish = Places() && !Handheld::MenuOpen() && FollowWishes(passed);
-        sLook = ArCamera::Next(window.GetWidth(), window.GetHeight(), Question(wish));
+        sLastAsk = Question(wish);
+        sLook = ArCamera::Next(window.GetWidth(), window.GetHeight(), sLastAsk);
         if (choosing && sLook.taken) {
-            Put();
+            (sBelongs != Clock::time_point{}) ? PutBack() : Put();
         } else if (choosing && sLook.tracked) {
             FollowTable(passed);
+            LookWhereItBelongs();
         } else if (sPlaced && sLook.placed) {
             LookForTable();
             StayOnTable(passed);
@@ -679,17 +942,19 @@ bool Pass(Fast::Fast3dWindow& window) {
             sPlaced = false; // (Step asks for a new one)
         }
     } else {
-        sLook.tracked = sLook.surface = sLook.exact = sLook.placed = false;
+        sLook.tracked = sLook.surface = sLook.exact = sLook.marked = sLook.placed = false;
     }
     sSlip = Plus({}, sSlip, expf(-passed / 0.2f));
 
     // Where all is. (What isn't known stays as it was)
     const bool choosing = sPlacing == Placing::Choosing;
-    const bool sees = sLook.tracked && (choosing ? sPlan : sLook.placed);
+    const bool belongs = choosing && (sBelongs != Clock::time_point{});
+    const bool sees = sLook.tracked && (choosing ? (sPlan || belongs) : sLook.placed);
     if (sees) {
-        sStand = choosing ? XrPosef{ VR::Turned(Heading() + sTwist), sSpot }
-                          : XrPosef{ VR::Turned(Yaw(sLook.place.orientation) + sTurn),
-                                     Plus(sLook.place.position, { sSlip.x, sSlip.y + sRise, sSlip.z }) };
+        sStand = belongs    ? sBelongsAt
+                 : choosing ? XrPosef{ VR::Turned(Heading() + sTwist), sSpot }
+                          : XrPosef{ VR::Turned(Yaw(sLook.place.orientation) + sTurn + sShiftTurn),
+                                     Plus(Plus(sLook.place.position, sSlip), sShift) };
         sSeen = now;
     }
     if (sLook.tracked) {
@@ -758,7 +1023,7 @@ bool Draw(Fast::Fast3dWindow& window, Gfx* commands, const std::unordered_map<Mt
         }
         eye.screenView[3][0] = (eye.tanRight + eye.tanLeft) * 0.5f * kGlass;
         eye.screenView[3][1] = (eye.tanUp + eye.tanDown) * 0.5f * kGlass;
-        if (Places() || sLost) {
+        if (Places() || Lost()) {
             eye.screenView[3][2] = 1000.0f; // (behind the camera: the pause screen would be in the way)
         }
         interpreter->SetVREye(&eye);
@@ -847,7 +1112,7 @@ bool Back() {
     if (!Places()) {
         return false;
     }
-    sNotNow = !sPlaced && (sMode != 0);
+    sNotNow = !sPlaced && ((sMode != 0) || CoopNet_IsOn());
     StopPlacing();
     return true;
 }
@@ -860,6 +1125,7 @@ void Window::Draw() {
     ImDrawList* list = ImGui::GetForegroundDrawList(screen);
     if (Places() && sLook.tracked && ((sPlacing == Placing::Choosing) ? sPlan : sLook.placed)) {
         DrawGround(list, screen, Smooth(sRoom));
+        DrawMarkers(list, screen, Smooth(sRoom));
     }
     if (const std::string words = WordsNow(); !words.empty()) {
         DrawWords(list, screen, words);
@@ -873,11 +1139,12 @@ void DrawMenu() {
     ImGui::Dummy(ImVec2(400.0f, 0.0f));
     UIWidgets::CVarCheckbox("Play on my table (AR)", kSwitch, {
         .tooltip = "Your camera shows your table, and the game stands on it as a miniature: the flights through Corneria and Meteo. Everything "
-                   "else fills the screen as always, and so does a game together with others",
+                   "else fills the screen as always. If you play together at one table, with printed markers on it, the miniature stands at the "
+                   "same place for everybody who has it in AR",
     });
     const bool on = CVarGetInteger(kSwitch, 0) != 0;
-    if (UIWidgets::Button("Choose its place", { .tooltip = "Point the camera at the table, and tap where it should stand", .disabled = !on || CoopNet_IsOn() })) {
-        StartPlacing();
+    if (UIWidgets::Button("Choose its place", { .tooltip = "Point the camera at the table, and tap where it should stand", .disabled = !on })) {
+        StartPlacing(true);
         Handheld::CloseMenu();
     }
     UIWidgets::CVarSliderFloat("Size", kSize, kSmallest, kLargest, kStandardSize, {
@@ -886,6 +1153,9 @@ void DrawMenu() {
         .step = 0.05f,
     });
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 400.0f);
+    if (const std::string words = WordsTogether(); !words.empty()) {
+        ImGui::TextWrapped("%s", words.c_str());
+    }
     if (on && (ArCamera::State() == Is::Starting)) {
         const std::string words = ArCamera::Words();
         ImGui::TextWrapped("%s", words.empty() ? "The camera starts" : words.c_str());
