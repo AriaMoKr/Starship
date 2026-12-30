@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## v1.6 - AriaMoKr's fork (December 2026)
 
 - **AR on phones and tablets:** the flights through Corneria and Meteo stand on your own table, as a miniature in the picture of the
   device's camera. Until now only the Quest 3 had that. Switch it on in the menu under "AR", point the camera at the table, and tap where
