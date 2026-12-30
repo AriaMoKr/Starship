@@ -18,6 +18,19 @@ This fork is Co-op Unleashed v1.0 with [changes of its own](#what-this-fork-chan
 
 > **You need your own SF64 ROM** (US 1.0 or 1.1, `.z64`). No game files are included or downloaded.
 
+## Ways to play
+
+These are sketches, not pictures of the game.
+
+![On your own: on the screen of a PC, tablet or phone; in VR, with the game all around you; AR with the headset, with two of the levels on your own table; AR with a tablet or phone, where the level appears in the camera's picture](docs/ways-to-play/1-on-your-own.jpg)
+
+![Together: split screen for two to four at one PC; one in VR and up to three more on the PC's screen; up to four in the home network, everybody on their own device; headset and tablet at one table, with the same level at the same place](docs/ways-to-play/2-together.jpg)
+
+![More ways, and ideas: somebody films it with a tablet; tablets and phones at one table; only ideas so far are two headsets at one table, and the same level on two tables in two homes](docs/ways-to-play/3-more-ways-and-ideas.jpg)
+
+How to set them up: [split screen and VR on one PC](#vr-and-split-screen-at-the-same-time), [the home network](#playing-over-the-network), and
+[the Quest 3, phones, tablets and AR](android/README.md).
+
 ## What this fork changes
 
 **Co-op**
