@@ -16,6 +16,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -67,10 +68,33 @@ std::deque<FingerEvent> sFingerEvents; // the first finger's
 SDL_FingerID sFinger = 0;
 bool sFingerDown = false;
 
+// Handhelds with a gamepad of their own often have plain buttons for L2 and R2. On Android SDL only takes triggers that can be
+// pressed halfway, so those two did nothing (they brake and boost)
+void FindTriggers(int device) {
+    char* known = SDL_GameControllerMappingForDeviceIndex(device);
+    std::string mapping = (known != nullptr) ? known : "";
+    SDL_free(known);
+    if (mapping.empty() || (mapping.find("trigger:") != std::string::npos)) {
+        return;
+    }
+    if (mapping.back() != ',') {
+        mapping += ',';
+    }
+    mapping += "lefttrigger:b15,righttrigger:b16,"; // (SDL's numbers for Android's L2 and R2)
+    if (SDL_GameControllerAddMapping(mapping.c_str()) >= 0) {
+        const char* name = SDL_GameControllerNameForIndex(device);
+        SPDLOG_INFO("Gamepad \"{}\": its L2 and R2 are buttons", (name != nullptr) ? name : "?");
+    }
+}
+
 // (Android's threads call this)
 int SDLCALL WatchEvents(void*, SDL_Event* event) {
     TouchPad::Watch(event);
     ArTable::Watch(event);
+    if (event->type == SDL_CONTROLLERDEVICEADDED) {
+        FindTriggers(event->cdevice.which);
+        return 0;
+    }
     if (event->type == SDL_CONTROLLERBUTTONDOWN) {
         sBackPresses += (event->cbutton.button == SDL_CONTROLLER_BUTTON_BACK);
         sClosePresses += (event->cbutton.button == SDL_CONTROLLER_BUTTON_B);

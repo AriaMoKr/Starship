@@ -4,6 +4,8 @@
 
 - **The short name:** the apps' messages and the heading of the marker sheets say "SF64" now, as the project page does. The
   markers themselves are the same, so sheets that are already printed stay valid.
+- **Handhelds with a gamepad of their own:** L2 and R2 now brake and boost on Android devices where they are plain buttons, such
+  as the Anbernic RG353V. Until now they did nothing there.
 
 ## v1.6 - AriaMoKr's fork (December 2026)
 
