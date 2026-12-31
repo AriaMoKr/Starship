@@ -140,7 +140,7 @@ GameEngine::GameEngine() {
     } else if (std::filesystem::exists(installedRom) && GenAssetFileFromPath(installedRom)) {
         archiveFiles.push_back(main_path);
     } else {
-        if (ShowYesNoBox("Starship - Asset Extraction", "Please provide a Starfox 64 ROM.\n\nSupported Versions:\nUS 1.0\nUS 1.1\n\nAssets will be extracted into an O2R file.") == IDYES) {
+        if (ShowYesNoBox("Starship - Asset Extraction", "Please provide an SF64 ROM.\n\nSupported Versions:\nUS 1.0\nUS 1.1\n\nAssets will be extracted into an O2R file.") == IDYES) {
             if(!GenAssetFile()){
                 ShowMessage("Error", "An error occured, no O2R file was generated.\n\nExiting...");
                 exit(1);
@@ -378,7 +378,7 @@ bool GameEngine::GenAssetFileFromPath(const std::string& romPath) {
     auto game = extractor->ValidateChecksum();
     if (!game.has_value()) {
         ShowMessage("Unsupported ROM",
-                    "The ROM copied in by the installer (baserom.z64) is not a supported Star Fox 64 ROM.\n\n"
+                    "The ROM copied in by the installer (baserom.z64) is not a supported SF64 ROM.\n\n"
                     "You can pick another one next.");
         return false;
     }

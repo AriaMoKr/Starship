@@ -997,12 +997,12 @@ public final class MainActivity extends Activity
         } else if (problem != null) {
             text = problem;
         } else if (!connected) {
-            text = "Looking for the headset. In Star Fox there, open the menu, AR, and switch on \"Live view on a tablet\". "
+            text = "Looking for the headset. In SF64 there, open the menu, AR, and switch on \"Live view on a tablet\". "
                 + "Both have to be in the same Wi-Fi";
         } else if (tooOld) {
-            text = "Star Fox on the headset is older than this app. Update it there: both have to be of the same version";
+            text = "SF64 on the headset is older than this app. Update it there: both have to be of the same version";
         } else if (!worn) {
-            text = "Connected. Now put the headset on, with Star Fox running: it only shows something while it's worn";
+            text = "Connected. Now put the headset on, with SF64 running: it only shows something while it's worn";
         } else if (live && (picture.still() > 700 * MILLISECOND)) {
             slowSince = System.nanoTime();
             text = slow();
@@ -1046,7 +1046,7 @@ public final class MainActivity extends Activity
                 forHeadset = list(unknown).isEmpty() ? "Found " + both + ". The tablet doesn't see enough of them yet"
                                                      : "Found " + both + ". Look at " + list(unknown) + " from close by, too";
             } else if (eyes.equals("asking")) {
-                text = "Star Fox asks in the headset whether it may use its cameras. With them it finds the markers by itself";
+                text = "SF64 asks in the headset whether it may use its cameras. With them it finds the markers by itself";
             } else if (hasPlaces) {
                 text = (aim.state() == Aim.State.DOES_NOT_FIT)
                            ? "The markers aren't where you've touched them. Show the five places once more, in the game's menu: "
@@ -1055,7 +1055,7 @@ public final class MainActivity extends Activity
                                  + (mine.isEmpty() ? "" : ". It sees " + mine) + ". Without markers: \"Set by hand\"";
             } else {
                 // (only then the menu there has that button)
-                text = "Star Fox can't use the headset's cameras, so show it where things are: in its menu, AR, \"Pictures "
+                text = "SF64 can't use the headset's cameras, so show it where things are: in its menu, AR, \"Pictures "
                     + "from outside: set up\". Then touch five places with the front of the right controller, and pull the "
                     + "trigger at each: the lens of this tablet's camera, and the middle of each marker";
                 forHeadset = "Without the headset's cameras: \"Pictures from outside: set up\", with the tablet and the markers";

@@ -11,17 +11,17 @@
 #endif
 
 std::unordered_map<std::string, std::string> mGameList = {
-    { "d8b1088520f7c5f81433292a9258c1184afa1457", "Star Fox 64 (U) (V1.0)" },
-    { "63b69f0ef36306257481afc250f9bc304c7162b2", "Star Fox 64 (U) (V1.0) (Uncompressed)" },
-    { "09f0d105f476b00efa5303a3ebc42e60a7753b7a", "Star Fox 64 (U) (V1.1)" },
-    { "f7475fb11e7e6830f82883412638e8390791ab87", "Star Fox 64 (U) (V1.1) (Uncompressed)" },
-    { "9bd71afbecf4d0a43146e4e7a893395e19bf3220", "Star Fox 64 (J) (V1.0)" },
-    { "d064229a32cc05ab85e2381ce07744eb3ffaf530", "Star Fox 64 (J) (V1.0) (Uncompressed)" },
-    { "05b307b8804f992af1a1e2fbafbd588501fdf799", "Star Fox 64 (E) (V1.0)" },
-    { "09f5d5c14219fc77a36c5a6ad5e63f7abd8b3385", "Star Fox 64 (E) (V1.0) (Uncompressed)" },
-    { "e6dad7523ff8f83fad6fbdb59d472b4f76340c2b", "Star Fox 64 (E) (V1.0) (Spanish Romhack)" },
-    { "c8a10699dea52f4bb2e2311935c1376dfb352e7a", "Star Fox 64 (C) (V1.1)" },
-    { "3a05aba5549fa71e8b16a0c6e2c8481b070818a9", "Star Fox 64 (C) (V1.1) (Uncompressed)" },
+    { "d8b1088520f7c5f81433292a9258c1184afa1457", "SF64 (U) (V1.0)" },
+    { "63b69f0ef36306257481afc250f9bc304c7162b2", "SF64 (U) (V1.0) (Uncompressed)" },
+    { "09f0d105f476b00efa5303a3ebc42e60a7753b7a", "SF64 (U) (V1.1)" },
+    { "f7475fb11e7e6830f82883412638e8390791ab87", "SF64 (U) (V1.1) (Uncompressed)" },
+    { "9bd71afbecf4d0a43146e4e7a893395e19bf3220", "SF64 (J) (V1.0)" },
+    { "d064229a32cc05ab85e2381ce07744eb3ffaf530", "SF64 (J) (V1.0) (Uncompressed)" },
+    { "05b307b8804f992af1a1e2fbafbd588501fdf799", "SF64 (E) (V1.0)" },
+    { "09f5d5c14219fc77a36c5a6ad5e63f7abd8b3385", "SF64 (E) (V1.0) (Uncompressed)" },
+    { "e6dad7523ff8f83fad6fbdb59d472b4f76340c2b", "SF64 (E) (V1.0) (Spanish Romhack)" },
+    { "c8a10699dea52f4bb2e2311935c1376dfb352e7a", "SF64 (C) (V1.1)" },
+    { "3a05aba5549fa71e8b16a0c6e2c8481b070818a9", "SF64 (C) (V1.1) (Uncompressed)" },
 };
 
 bool GameExtractor::SelectGameFromUI() {

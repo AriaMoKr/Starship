@@ -110,7 +110,7 @@ class Live {
             StopVideo();
             pace = LivePace{};
             VR_LOG_INFO("Live: a tablet has called");
-            link.Send("HELO", nlohmann::json{ { "version", 4 }, { "name", "Star Fox" } }.dump());
+            link.Send("HELO", nlohmann::json{ { "version", 4 }, { "name", "SF64" } }.dump());
         }
         if (sent != places) {
             sent = places;

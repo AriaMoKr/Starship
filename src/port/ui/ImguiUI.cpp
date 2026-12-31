@@ -134,7 +134,7 @@ class GameDataNote : public Ship::GuiMenuBar {
                                    ? "The file sf64.o2r is here, but it is damaged, not complete, or not from this "
                                      "game. Copy it to the headset again:"
                                    : COOP_PRODUCT_NAME " needs one more file, sf64.o2r. The PC version makes it from "
-                                                       "your own Star Fox 64 ROM and keeps it in its folder.");
+                                                       "your own SF64 ROM and keeps it in its folder.");
         ImGui::Spacing();
         ImGui::BulletText("Connect the headset to the PC with a USB cable, and allow the PC to see its files.");
         ImGui::BulletText("Copy sf64.o2r into this folder of the headset:");

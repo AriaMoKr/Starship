@@ -79,7 +79,7 @@ def page(number, marker):
     text(40, h - front - 26, 12, "Fold away from you along both dashed lines.", gray=0.35)
     text(40, h - front - 44, 12, "This strip is the floor that the marker stands on: a coin or two on it keeps it in place.", gray=0.35)
     text(40, 24, 12, "Tape this edge to the upper edge of the marker's side, from behind.", gray=0.35)
-    lines = [f"Marker {number} of 4 - for the live view of Star Fox in your room", "",
+    lines = [f"Marker {number} of 4 - for the live view of SF64 in your room", "",
              "1.  Put the four on the table where the miniature is going to be, about half a meter apart: they",
              "     may lie under it. Flat is fine, also cut out along the black square. Or fold each sheet to a",
              "     stand with three sides, as it says above and below.",

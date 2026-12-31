@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- **The short name:** the apps' messages and the heading of the marker sheets say "SF64" now, as the project page does. The
+  markers themselves are the same, so sheets that are already printed stay valid.
+
 ## v1.6 - AriaMoKr's fork (December 2026)
 
 - **AR on phones and tablets:** the flights through Corneria and Meteo stand on your own table, as a miniature in the picture of the
